@@ -1,0 +1,30 @@
+{
+  "name": "hd2d-action-rpg",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "generate:hero": "tsx scripts/generate-hero.ts",
+    "gen:idle": "tsx scripts/generate-hero.ts --only=idle --force",
+    "gen:walk": "tsx scripts/generate-hero.ts --only=walk --force",
+    "gen:attack": "tsx scripts/generate-hero.ts --only=attack --force",
+    "stitch:hero": "tsx scripts/generate-hero.ts --stitch-only",
+    "gen:char": "tsx scripts/generate-character.ts"
+  },
+  "dependencies": {
+    "postprocessing": "^6.36.4",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.170.0",
+    "dotenv": "^18.0.10",
+    "sharp": "^0.35.5",
+    "tsx": "^4.23.15",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}

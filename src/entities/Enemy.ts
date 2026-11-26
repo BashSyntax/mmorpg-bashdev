@@ -1,0 +1,241 @@
+import * as THREE from 'three';
+import type { GameAssets } from '../assets/PixelArtGenerator';
+import type { ArenaWorld } from '../world/ArenaWorld';
+import { Entity } from './Entity';
+
+export type EnemyKind = 'goblin' | 'minotaur';
+
+export interface EnemyAttackEvent {
+  attacker: Enemy;
+  type: 'goblin-slash' | 'boss-slam' | 'boss-charge';
+  origin: THREE.Vector3;
+  radius: number;
+  damage: number;
+  knockback: number;
+}
+
+type AIState = 'chase' | 'windup' | 'attack' | 'charge' | 'recover';
+
+export class Enemy extends Entity {
+  public readonly kind: EnemyKind;
+  private aiState: AIState = 'chase';
+  private stateTimer = 0;
+  private attackCooldown = 1.0;
+  private chargeDir = new THREE.Vector3(0, 0, 1);
+  private bossPatternIndex = 0;
+  private telegraphMesh: THREE.Mesh;
+
+  constructor(kind: EnemyKind, id: string, spawnPos: THREE.Vector3, assets: GameAssets) {
+    const isBoss = kind === 'minotaur';
+    super({
+      id,
+      name: isBoss ? 'Aurelian, Ironhorn Minotaur' : 'Goblin Raider',
+      team: 'enemy',
+      atlasSet: isBoss ? assets.sprites.minotaur : assets.sprites.goblin,
+      worldWidth: isBoss ? 4.4 : 1.95,
+      worldHeight: isBoss ? 4.4 : 1.95,
+      radius: isBoss ? 1.25 : 0.56,
+      maxHp: isBoss ? 1250 : 155,
+      maxBreak: isBoss ? 180 : 55,
+      isBoss,
+      assets,
+    });
+    this.kind = kind;
+    this.breakDuration = isBoss ? 6.5 : 4.5;
+    this.position.copy(spawnPos);
+    this.position.y = 0.08;
+    this.facingDir.set(0, 0, 1); // Start facing South toward incoming party
+    this.attackCooldown = isBoss ? 1.5 : 0.7 + Math.random() * 0.8;
+
+    const teleRadius = isBoss ? 3.4 : 1.45;
+    const teleGeo = new THREE.RingGeometry(teleRadius * 0.15, teleRadius, 32);
+    const teleMat = new THREE.MeshBasicMaterial({
+      color: '#ff3b4e',
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.telegraphMesh = new THREE.Mesh(teleGeo, teleMat);
+    this.telegraphMesh.rotation.x = -Math.PI / 2;
+    this.telegraphMesh.position.y = 0.15;
+    this.telegraphMesh.visible = false;
+    this.group.add(this.telegraphMesh);
+  }
+
+  override enterBreak(): void {
+    super.enterBreak();
+    this.aiState = 'chase';
+    this.stateTimer = 0;
+    this.telegraphMesh.visible = false;
+    this.sprite.play('hurt', { fps: 4, loop: true, restart: true });
+  }
+
+  updateEnemy(
+    dt: number,
+    party: Entity[],
+    camera: THREE.Camera,
+    world: ArenaWorld,
+  ): EnemyAttackEvent | null {
+    if (!this.alive) {
+      this.telegraphMesh.visible = false;
+      this.velocity.set(0, 0, 0);
+      this.updateBase(dt, camera, world);
+      return null;
+    }
+
+    let attackEvent: EnemyAttackEvent | null = null;
+
+    if (this.isBroken || this.status.isIncapacitated()) {
+      this.velocity.set(0, 0, 0);
+      this.telegraphMesh.visible = false;
+      this.sprite.play('hurt', { fps: 4, loop: true });
+      this.updateBase(dt, camera, world);
+      return null;
+    }
+
+    if (this.attackCooldown > 0) this.attackCooldown -= dt;
+
+    let target: Entity | null = null;
+    let bestDist = Infinity;
+    for (const member of party) {
+      if (!member.alive) continue;
+      const d = this.position.distanceTo(member.position);
+      const weighted = member.id === 'player-knight' ? d * 0.82 : d;
+      if (weighted < bestDist) {
+        bestDist = weighted;
+        target = member;
+      }
+    }
+
+    if (!target) {
+      this.velocity.set(0, 0, 0);
+      this.sprite.play('idle', { fps: 4.5, loop: true });
+      this.updateBase(dt, camera, world);
+      return null;
+    }
+
+    const toTarget = _tmpDir.subVectors(target.position, this.position);
+    toTarget.y = 0;
+    const dist = toTarget.length();
+    if (dist > 0.05 && this.aiState !== 'charge' && this.aiState !== 'attack') {
+      this.facingDir.copy(toTarget).divideScalar(dist);
+    }
+
+    const speedMult = this.status.getSpeedMultiplier();
+    const baseSpeed = (this.isBoss ? 3.2 : 3.9) * speedMult;
+
+    if (this.aiState === 'chase') {
+      this.telegraphMesh.visible = false;
+      const attackRange = this.isBoss ? 3.3 : 1.8;
+
+      if (dist <= attackRange && this.attackCooldown <= 0) {
+        this.aiState = 'windup';
+        this.stateTimer = this.isBoss ? 0.82 : 0.44;
+        this.velocity.set(0, 0, 0);
+        if (dist > 0.01) {
+          this.chargeDir.copy(toTarget).divideScalar(dist);
+          this.setFacingDirection(this.chargeDir, camera);
+        }
+        this.sprite.play('attack', { fps: 5, loop: false, restart: true });
+      } else if (
+        this.isBoss &&
+        dist > 4.2 &&
+        dist < 10.5 &&
+        this.attackCooldown <= 0 &&
+        this.bossPatternIndex % 2 === 1
+      ) {
+        this.aiState = 'windup';
+        this.stateTimer = 0.62;
+        this.velocity.set(0, 0, 0);
+        if (dist > 0.01) {
+          this.chargeDir.copy(toTarget).divideScalar(dist);
+          this.setFacingDirection(this.chargeDir, camera);
+        }
+        this.sprite.play('attack', { fps: 6, loop: false, restart: true });
+      } else if (dist > 0.1) {
+        this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+        if (this.hurtAnimTimer > 0) {
+          this.sprite.play('hurt', { fps: 8, loop: false });
+        } else {
+          this.sprite.play('walk', { fps: this.isBoss ? 6.5 : 9, loop: true });
+        }
+      }
+    } else if (this.aiState === 'windup') {
+      this.velocity.set(0, 0, 0);
+      this.telegraphMesh.visible = true;
+      const pulse = 0.55 + Math.sin(this.animTime * 22) * 0.25;
+      (this.telegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+      this.stateTimer -= dt;
+
+      if (this.stateTimer <= 0) {
+        this.telegraphMesh.visible = false;
+        if (this.isBoss && this.bossPatternIndex % 2 === 1) {
+          this.aiState = 'charge';
+          this.stateTimer = 0.55;
+          this.bossPatternIndex++;
+          this.setFacingDirection(this.chargeDir, camera);
+          this.sprite.play('walk', { fps: 14, loop: true });
+        } else {
+          this.aiState = 'attack';
+          this.stateTimer = 0.28;
+          if (this.isBoss) this.bossPatternIndex++;
+          this.sprite.setFrameColumn(2); // Peak cleave impact frame in active 8-POV row
+          attackEvent = {
+            attacker: this,
+            type: this.isBoss ? 'boss-slam' : 'goblin-slash',
+            origin: this.position.clone(),
+            radius: this.isBoss ? 3.65 : 1.85,
+            damage: this.isBoss ? 34 : 15,
+            knockback: this.isBoss ? 13 : 6.5,
+          };
+        }
+      }
+    } else if (this.aiState === 'charge') {
+      this.facingDir.copy(this.chargeDir);
+      this.sprite.play('walk', { fps: 14, loop: true });
+      this.velocity.copy(this.chargeDir).multiplyScalar(11.8 * speedMult);
+      this.stateTimer -= dt;
+
+      if (dist < 2.2) {
+        attackEvent = {
+          attacker: this,
+          type: 'boss-charge',
+          origin: this.position.clone(),
+          radius: 2.35,
+          damage: 26,
+          knockback: 12,
+        };
+        this.aiState = 'recover';
+        this.stateTimer = 0.65;
+        this.attackCooldown = 2.0;
+      } else if (this.stateTimer <= 0) {
+        this.aiState = 'recover';
+        this.stateTimer = 0.6;
+        this.attackCooldown = 1.8;
+      }
+    } else if (this.aiState === 'attack') {
+      this.sprite.play('attack', { fps: 12, loop: false });
+      this.velocity.set(0, 0, 0);
+      this.stateTimer -= dt;
+      if (this.stateTimer <= 0) {
+        this.aiState = 'recover';
+        this.stateTimer = this.isBoss ? 0.65 : 0.4;
+        this.attackCooldown = this.isBoss ? 1.75 : 1.15;
+      }
+    } else if (this.aiState === 'recover') {
+      this.velocity.set(0, 0, 0);
+      this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'idle', { fps: 5, loop: true });
+      this.stateTimer -= dt;
+      if (this.stateTimer <= 0) {
+        this.aiState = 'chase';
+      }
+    }
+
+    this.updateBase(dt, camera, world);
+    return attackEvent;
+  }
+}
+
+const _tmpDir = new THREE.Vector3();

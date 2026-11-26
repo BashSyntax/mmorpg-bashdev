@@ -1,0 +1,109 @@
+{
+  "schema_version": 2,
+  "art_direction_brief": "docs/art-direction-brief.md",
+  "grid_convention": {
+    "columns": 4,
+    "rows": 8,
+    "row_order": ["S", "SW", "W", "NW", "N", "NE", "E", "SE"],
+    "motions": ["idle", "walk", "attack", "hurt"],
+    "anchor": "bottom-center",
+    "filtering": "nearest",
+    "mipmaps": false,
+    "color_space": "srgb",
+    "data_map_color_space": "linear",
+    "alpha_test": 0.5,
+    "shading": "hue-shifted-4-tone"
+  },
+  "characters": [
+    {
+      "id": "hero",
+      "name": "Vaelen (Knight)",
+      "frame_size": "64x64",
+      "atlas_size": "256x512",
+      "outline_hex": "#15152e",
+      "paths": {
+        "idle": "public/sprites/hero/idle.png",
+        "walk": "public/sprites/hero/walk.png",
+        "attack": "public/sprites/hero/attack.png",
+        "hurt": "public/sprites/hero/hurt.png"
+      },
+      "fallback": "procedural-32bit-64px-8pov"
+    },
+    {
+      "id": "mage",
+      "name": "Lyra (Frost Mage)",
+      "frame_size": "64x64",
+      "atlas_size": "256x512",
+      "outline_hex": "#1c122e",
+      "paths": {
+        "idle": "public/sprites/mage/idle.png",
+        "walk": "public/sprites/mage/walk.png",
+        "attack": "public/sprites/mage/attack.png",
+        "hurt": "public/sprites/mage/hurt.png"
+      },
+      "fallback": "procedural-32bit-64px-8pov"
+    },
+    {
+      "id": "archer",
+      "name": "Rowan (Venom Archer)",
+      "frame_size": "64x64",
+      "atlas_size": "256x512",
+      "outline_hex": "#13211d",
+      "paths": {
+        "idle": "public/sprites/archer/idle.png",
+        "walk": "public/sprites/archer/walk.png",
+        "attack": "public/sprites/archer/attack.png",
+        "hurt": "public/sprites/archer/hurt.png"
+      },
+      "fallback": "procedural-32bit-64px-8pov"
+    },
+    {
+      "id": "goblin",
+      "name": "Goblin Raider",
+      "frame_size": "64x64",
+      "atlas_size": "256x512",
+      "outline_hex": "#241419",
+      "paths": {
+        "idle": "public/sprites/goblin/idle.png",
+        "walk": "public/sprites/goblin/walk.png",
+        "attack": "public/sprites/goblin/attack.png",
+        "hurt": "public/sprites/goblin/hurt.png"
+      },
+      "fallback": "procedural-32bit-64px-8pov"
+    },
+    {
+      "id": "boss",
+      "name": "Aurelian, Ironhorn Minotaur",
+      "frame_size": "128x128",
+      "atlas_size": "512x1024",
+      "outline_hex": "#241419",
+      "paths": {
+        "idle": "public/sprites/boss/idle.png",
+        "walk": "public/sprites/boss/walk.png",
+        "attack": "public/sprites/boss/attack.png",
+        "hurt": "public/sprites/boss/hurt.png"
+      },
+      "fallback": "procedural-32bit-128px-8pov"
+    }
+  ],
+  "environment_tilesets": [
+    { "id": "grasslands", "size": "64x64", "maps": ["color_srgb", "bump_linear", "roughness_linear"] },
+    { "id": "dirt-arena", "size": "64x64", "maps": ["color_srgb", "bump_linear", "roughness_linear"] },
+    { "id": "stone-cliffs", "size": "64x64", "maps": ["color_srgb", "bump_linear", "roughness_linear"] },
+    { "id": "cobble-stairs", "size": "64x64", "maps": ["color_srgb", "bump_linear", "roughness_linear"] },
+    { "id": "rune-pillars", "size": "64x64", "maps": ["color_srgb", "bump_linear", "roughness_linear"] },
+    { "id": "mossy-boulders", "size": "64x64", "maps": ["color_srgb", "bump_linear", "roughness_linear"] }
+  ],
+  "vfx_and_status": [
+    { "id": "hero-slash", "size": "48x48", "frames": 4 },
+    { "id": "mage-slash", "size": "48x48", "frames": 4 },
+    { "id": "boss-slash", "size": "48x48", "frames": 4 },
+    { "id": "arcane-circle", "size": "64x64", "frames": 1 },
+    { "id": "break-seal", "size": "64x64", "frames": 1 },
+    { "id": "finish-seal", "size": "64x64", "frames": 1 },
+    { "id": "status-freeze", "size": "24x24", "frames": 1 },
+    { "id": "status-poison", "size": "24x24", "frames": 1 },
+    { "id": "status-stun", "size": "24x24", "frames": 1 },
+    { "id": "status-sleep", "size": "24x24", "frames": 4 }
+  ]
+}
