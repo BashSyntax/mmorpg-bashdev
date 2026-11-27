@@ -27,14 +27,25 @@ export class Enemy extends Entity {
 
   constructor(kind: EnemyKind, id: string, spawnPos: THREE.Vector3, assets: GameAssets) {
     const isBoss = kind === 'minotaur';
+    const atlasSet = isBoss ? assets.sprites.minotaur : assets.sprites.goblin;
+    const cellAspect =
+      atlasSet.idle.frameHeight > 0
+        ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight
+        : 1;
+    const worldHeight = isBoss ? 4.6 : 1.95;
+    const worldWidth = worldHeight * cellAspect;
+    // Compensate for slight bottom alpha padding in boss-orc-horn PNG cells so boots sit flush on the floor
+    const spriteYOffset = isBoss && atlasSet.idle.source === 'png' ? -0.09 : 0;
+
     super({
       id,
       name: isBoss ? 'Aurelian, Ironhorn Minotaur' : 'Goblin Raider',
       team: 'enemy',
-      atlasSet: isBoss ? assets.sprites.minotaur : assets.sprites.goblin,
-      worldWidth: isBoss ? 4.4 : 1.95,
-      worldHeight: isBoss ? 4.4 : 1.95,
-      radius: isBoss ? 1.25 : 0.56,
+      atlasSet,
+      worldWidth,
+      worldHeight,
+      spriteYOffset,
+      radius: isBoss ? 1.38 : 0.56,
       maxHp: isBoss ? 1250 : 155,
       maxBreak: isBoss ? 180 : 55,
       isBoss,
@@ -43,11 +54,11 @@ export class Enemy extends Entity {
     this.kind = kind;
     this.breakDuration = isBoss ? 6.5 : 4.5;
     this.position.copy(spawnPos);
-    this.position.y = 0.08;
+    this.position.y = 0.09;
     this.facingDir.set(0, 0, 1); // Start facing South toward incoming party
     this.attackCooldown = isBoss ? 1.5 : 0.7 + Math.random() * 0.8;
 
-    const teleRadius = isBoss ? 3.4 : 1.45;
+    const teleRadius = isBoss ? 3.8 : 1.45;
     const teleGeo = new THREE.RingGeometry(teleRadius * 0.15, teleRadius, 32);
     const teleMat = new THREE.MeshBasicMaterial({
       color: '#ff3b4e',
@@ -128,7 +139,7 @@ export class Enemy extends Entity {
 
     if (this.aiState === 'chase') {
       this.telegraphMesh.visible = false;
-      const attackRange = this.isBoss ? 3.3 : 1.8;
+      const attackRange = this.isBoss ? 3.55 : 1.8;
 
       if (dist <= attackRange && this.attackCooldown <= 0) {
         this.aiState = 'windup';
@@ -138,10 +149,11 @@ export class Enemy extends Entity {
           this.chargeDir.copy(toTarget).divideScalar(dist);
           this.setFacingDirection(this.chargeDir, camera);
         }
-        this.sprite.play('attack', { fps: 5, loop: false, restart: true });
+        // Hold Col 0 -> Col 1 during telegraph windup so Col 2 lands right on impact
+        this.sprite.play('attack', { fps: this.isBoss ? 1.8 : 5, loop: false, restart: true });
       } else if (
         this.isBoss &&
-        dist > 4.2 &&
+        dist > 4.4 &&
         dist < 10.5 &&
         this.attackCooldown <= 0 &&
         this.bossPatternIndex % 2 === 1
@@ -153,7 +165,7 @@ export class Enemy extends Entity {
           this.chargeDir.copy(toTarget).divideScalar(dist);
           this.setFacingDirection(this.chargeDir, camera);
         }
-        this.sprite.play('attack', { fps: 6, loop: false, restart: true });
+        this.sprite.play('attack', { fps: 2.2, loop: false, restart: true });
       } else if (dist > 0.1) {
         this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
         if (this.hurtAnimTimer > 0) {
@@ -186,7 +198,7 @@ export class Enemy extends Entity {
             attacker: this,
             type: this.isBoss ? 'boss-slam' : 'goblin-slash',
             origin: this.position.clone(),
-            radius: this.isBoss ? 3.65 : 1.85,
+            radius: this.isBoss ? 3.85 : 1.85,
             damage: this.isBoss ? 34 : 15,
             knockback: this.isBoss ? 13 : 6.5,
           };
@@ -198,12 +210,12 @@ export class Enemy extends Entity {
       this.velocity.copy(this.chargeDir).multiplyScalar(11.8 * speedMult);
       this.stateTimer -= dt;
 
-      if (dist < 2.2) {
+      if (dist < 2.4) {
         attackEvent = {
           attacker: this,
           type: 'boss-charge',
           origin: this.position.clone(),
-          radius: 2.35,
+          radius: 2.55,
           damage: 26,
           knockback: 12,
         };
@@ -216,7 +228,7 @@ export class Enemy extends Entity {
         this.attackCooldown = 1.8;
       }
     } else if (this.aiState === 'attack') {
-      this.sprite.play('attack', { fps: 12, loop: false });
+      this.sprite.play('attack', { fps: this.isBoss ? 7 : 12, loop: false });
       this.velocity.set(0, 0, 0);
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {

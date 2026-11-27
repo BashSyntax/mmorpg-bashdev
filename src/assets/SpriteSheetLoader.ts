@@ -102,8 +102,8 @@ export async function loadSpriteSheet(
       texture,
       cols,
       rows,
-      frameWidth: Math.floor(width / cols),
-      frameHeight: Math.floor(height / rows),
+      frameWidth: width / cols,
+      frameHeight: height / rows,
       source: 'png',
     };
   } catch (err) {

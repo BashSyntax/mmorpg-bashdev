@@ -50,7 +50,7 @@ export async function loadGameAssets(): Promise<GameAssets> {
     loadCharacterAtlasSet('mage', createMageAtlasSet64),
     loadCharacterAtlasSet('archer', createArcherAtlasSet64),
     loadCharacterAtlasSet('goblin', createGoblinAtlasSet64),
-    loadCharacterAtlasSet('boss', createMinotaurAtlasSet128),
+    loadCharacterAtlasSet('boss-orc-horn', createMinotaurAtlasSet128),
   ]);
 
   return {

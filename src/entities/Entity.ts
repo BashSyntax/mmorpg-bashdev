@@ -14,6 +14,7 @@ export interface EntityConfig {
   atlasSet: CharacterAtlasSet;
   worldWidth: number;
   worldHeight: number;
+  spriteYOffset?: number;
   radius: number;
   maxHp: number;
   maxBreak?: number;
@@ -32,6 +33,7 @@ export class Entity {
 
   public readonly radius: number;
   public readonly height: number;
+  private readonly spriteYOffset: number;
 
   public maxHp: number;
   public hp: number;
@@ -62,7 +64,8 @@ export class Entity {
     this.team = cfg.team;
     this.isBoss = cfg.isBoss ?? false;
     this.radius = cfg.radius;
-    this.height = cfg.worldHeight;
+    this.spriteYOffset = cfg.spriteYOffset ?? 0;
+    this.height = cfg.worldHeight + this.spriteYOffset;
 
     this.maxHp = cfg.maxHp;
     this.hp = cfg.maxHp;
@@ -70,14 +73,16 @@ export class Entity {
     this.breakGauge = this.maxBreak;
 
     this.sprite = new SpriteAnimator(cfg.atlasSet, cfg.worldWidth, cfg.worldHeight);
+    this.sprite.mesh.position.y = this.spriteYOffset;
     this.group.add(this.sprite.mesh);
 
     this.status = new StatusController(
       cfg.assets.vfx,
-      cfg.worldHeight + 0.38,
+      this.height + 0.36,
       cfg.worldWidth,
       cfg.worldHeight,
     );
+    this.status.iceShellMesh.position.y = this.spriteYOffset;
     this.group.add(this.status.iconGroup);
     this.group.add(this.status.iceShellMesh);
 
@@ -197,6 +202,19 @@ export class Entity {
 
     this.sprite.setStatusTint(this.status.getTintColor());
     this.sprite.update(dt);
+
+    // Subtle visual recoil shake on hit or BREAK! stagger (especially effective when hurt reuses idle.png)
+    if (this.alive && this.hurtAnimTimer > 0) {
+      const amp = this.isBoss ? 0.11 : 0.08;
+      this.sprite.mesh.position.x = Math.sin(this.animTime * 62) * amp;
+    } else if (this.alive && this.isBroken) {
+      const amp = this.isBoss ? 0.065 : 0.045;
+      this.sprite.mesh.position.x = Math.sin(this.animTime * 28) * amp;
+    } else {
+      this.sprite.mesh.position.x = 0;
+    }
+    this.sprite.mesh.position.y = this.spriteYOffset;
+
     this.sprite.billboardToCamera(camera);
   }
 
