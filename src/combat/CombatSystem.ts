@@ -302,7 +302,7 @@ export class CombatSystem {
     this.audio.playFinish();
     this.hitStopTimer = 0.065;
     this.engine.addScreenShake(0.88, 6.0);
-    this.engine.triggerCinematicPulse(0.24, 1.9);
+    this.engine.triggerCinematicPulse(0.24);
 
     this.callbacks.onBanner(
       'FINISH',
@@ -609,7 +609,7 @@ export class CombatSystem {
         this.audio.playBreak();
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.06);
         this.engine.addScreenShake(0.55, 7);
-        this.engine.triggerCinematicPulse(0.12, 1.55);
+        this.engine.triggerCinematicPulse(0.12);
         this.spawnRotatingMagicCircle(
           enemy.position.clone().setY(0.175),
           enemy.isBoss ? 8.8 : 4.6,
@@ -634,7 +634,7 @@ export class CombatSystem {
       if (enemy.isBoss) {
         this.hitStopTimer = 0.065;
         this.engine.addScreenShake(0.9, 5);
-        this.engine.triggerCinematicPulse(0.22, 1.85);
+        this.engine.triggerCinematicPulse(0.22);
       }
     }
   }

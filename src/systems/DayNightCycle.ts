@@ -16,11 +16,6 @@ export interface TimePhaseKeyframe {
   rimColor: THREE.Color;
   rimIntensity: number;
   skyColor: THREE.Color;
-  fogColor: THREE.Color;
-  fogDensity: number;
-  bloomIntensity: number;
-  bloomThreshold: number;
-  vignetteDarkness: number;
   /** Direction vector from arena focus to the sun/moon (normalized internally). */
   sunDirection: THREE.Vector3;
   /** 0 = lanterns/braziers dimmed or off, 1 = full cozy night glow. */
@@ -34,16 +29,16 @@ export interface TimePhaseKeyframe {
 export interface DayNightState {
   /** Current dominant phase id for HUD & gameplay hooks. */
   phaseId: TimePhaseId;
-  /** Display label for HUD ('DAY' | 'SUNSET' | 'NIGHT' | 'MORNING'). */
+  /** Display label for HUD ('DAY' | 'AFTERNOON' | 'NIGHT' | 'MORNING'). */
   phaseLabel: string;
-  /** Dominant phase index (0=day, 1=sunset, 2=night, 3=morning). */
+  /** Dominant phase index (0=day, 1=sunset/afternoon, 2=night, 3=morning). */
   phaseIndex: number;
-  /** Normalized cycle position in [0, 4). 0=Day, 1=Sunset, 2=Night, 3=Morning. */
+  /** Normalized cycle position in [0, 4). 0=Day, 1=Afternoon, 2=Night, 3=Morning. */
   cyclePosition: number;
   /** Progress [0, 1) within the current phase interval. */
   phaseProgress: number;
 
-  // Interpolated lighting & atmosphere state (mutated in-place, zero GC)
+  // Interpolated pure lighting & sky state (mutated in-place, zero GC)
   sunColor: THREE.Color;
   sunIntensity: number;
   hemiSkyColor: THREE.Color;
@@ -52,11 +47,6 @@ export interface DayNightState {
   rimColor: THREE.Color;
   rimIntensity: number;
   skyColor: THREE.Color;
-  fogColor: THREE.Color;
-  fogDensity: number;
-  bloomIntensity: number;
-  bloomThreshold: number;
-  vignetteDarkness: number;
   /** World-space offset from focus target to place the directional sun/moon light. */
   sunOffset: THREE.Vector3;
   /** World-space offset from focus target for the opposite rim light. */
@@ -72,106 +62,88 @@ export interface DayNightState {
 const SUN_ARC_RADIUS = 30;
 
 const PHASE_KEYFRAMES: readonly TimePhaseKeyframe[] = [
-  // 0: DAY (Midday — Starting State): Bright, crisp, vibrant neutral-white sunlight
+  // 0: DAY (Siang — Starting State): Pure neutral white lighting (#FFFFFF) balanced to ~1.0x
+  // linear diffuse on vertical sprites so every character renders its exact 100% original PNG colors.
   {
     id: 'day',
     label: 'DAY',
-    sunColor: new THREE.Color('#FFFDF5'),
-    sunIntensity: 3.15,
-    hemiSkyColor: new THREE.Color('#B8E6FF'),
-    hemiGroundColor: new THREE.Color('#5A7B62'),
-    hemiIntensity: 1.28,
-    rimColor: new THREE.Color('#D8F0FF'),
-    rimIntensity: 0.44,
+    sunColor: new THREE.Color('#FFFFFF'),
+    sunIntensity: 1.95,
+    hemiSkyColor: new THREE.Color('#FFFFFF'),
+    hemiGroundColor: new THREE.Color('#FFFFFF'),
+    hemiIntensity: 2.02,
+    rimColor: new THREE.Color('#FFFFFF'),
+    rimIntensity: 0.0,
     skyColor: new THREE.Color('#87CEEB'),
-    fogColor: new THREE.Color('#9AD6F0'),
-    fogDensity: 0.0082,
-    bloomIntensity: 0.42,
-    bloomThreshold: 0.9,
-    vignetteDarkness: 0.25,
-    sunDirection: new THREE.Vector3(8, 27.5, 9).normalize(),
+    sunDirection: new THREE.Vector3(8, 22, 16).normalize(),
     propLightFactor: 0.0,
-    runeGlowFactor: 0.24,
+    runeGlowFactor: 0.18,
     dustColor: new THREE.Color('#FFFFFF'),
-    dustOpacity: 0.36,
+    dustOpacity: 0.16,
   },
-  // 1: AFTERNOON / SUNSET (Sore): Warm golden-orange sun at a lower western angle
+  // 1: AFTERNOON (Sore): Warm golden directional sunlight (#FFB36B) at a lower western angle
+  // for crisp long shadows while keeping sprites razor-sharp and vivid.
   {
     id: 'sunset',
-    label: 'SUNSET',
-    sunColor: new THREE.Color('#FF9E5E'),
-    sunIntensity: 2.65,
-    hemiSkyColor: new THREE.Color('#FFB884'),
-    hemiGroundColor: new THREE.Color('#4C3B54'),
-    hemiIntensity: 0.94,
-    rimColor: new THREE.Color('#A892FF'),
-    rimIntensity: 0.56,
-    skyColor: new THREE.Color('#E89668'),
-    fogColor: new THREE.Color('#DE8E64'),
-    fogDensity: 0.0132,
-    bloomIntensity: 0.92,
-    bloomThreshold: 0.76,
-    vignetteDarkness: 0.44,
-    sunDirection: new THREE.Vector3(-25, 13.5, 9.5).normalize(),
-    propLightFactor: 0.72,
-    runeGlowFactor: 0.56,
-    dustColor: new THREE.Color('#FFD99A'),
-    dustOpacity: 0.68,
+    label: 'AFTERNOON',
+    sunColor: new THREE.Color('#FFB36B'),
+    sunIntensity: 2.35,
+    hemiSkyColor: new THREE.Color('#FFF0E0'),
+    hemiGroundColor: new THREE.Color('#D6C8BE'),
+    hemiIntensity: 1.85,
+    rimColor: new THREE.Color('#FFE0C2'),
+    rimIntensity: 0.12,
+    skyColor: new THREE.Color('#E59A6C'),
+    sunDirection: new THREE.Vector3(-24, 11.5, 13.5).normalize(),
+    propLightFactor: 0.55,
+    runeGlowFactor: 0.45,
+    dustColor: new THREE.Color('#FFE2B0'),
+    dustOpacity: 0.34,
   },
-  // 2: NIGHT (Malam): Cool silvery-blue moonlight, deep indigo sky, readable & cozy
+  // 2: NIGHT (Malam): Cool crisp moonlight (#8FB2FF) with dimmed ambient light & glowing lanterns/braziers.
   {
     id: 'night',
     label: 'NIGHT',
-    sunColor: new THREE.Color('#7FA6FF'),
-    sunIntensity: 1.38,
-    hemiSkyColor: new THREE.Color('#4E6BB0'),
-    hemiGroundColor: new THREE.Color('#212B4A'),
-    hemiIntensity: 0.92,
-    rimColor: new THREE.Color('#789EFF'),
-    rimIntensity: 0.64,
-    skyColor: new THREE.Color('#141B34'),
-    fogColor: new THREE.Color('#182240'),
-    fogDensity: 0.0148,
-    bloomIntensity: 1.08,
-    bloomThreshold: 0.68,
-    vignetteDarkness: 0.52,
-    sunDirection: new THREE.Vector3(-12, 24, 13.5).normalize(),
+    sunColor: new THREE.Color('#8FB2FF'),
+    sunIntensity: 1.65,
+    hemiSkyColor: new THREE.Color('#8CA8E6'),
+    hemiGroundColor: new THREE.Color('#5B6C94'),
+    hemiIntensity: 1.15,
+    rimColor: new THREE.Color('#7EA4FF'),
+    rimIntensity: 0.25,
+    skyColor: new THREE.Color('#10172E'),
+    sunDirection: new THREE.Vector3(-12, 22, 15).normalize(),
     propLightFactor: 1.0,
-    runeGlowFactor: 0.9,
+    runeGlowFactor: 0.85,
     dustColor: new THREE.Color('#A6DBFF'),
-    dustOpacity: 0.8,
+    dustOpacity: 0.48,
   },
-  // 3: MORNING / DAWN (Pagi): Soft pale-gold/pinkish sunlight rising from the opposite (east) angle
+  // 3: MORNING (Pagi): Fresh, soft daylight (#FFF0DC) rising from the opposite (east) angle.
   {
     id: 'morning',
     label: 'MORNING',
-    sunColor: new THREE.Color('#FFE6CC'),
-    sunIntensity: 2.55,
-    hemiSkyColor: new THREE.Color('#CDE4F7'),
-    hemiGroundColor: new THREE.Color('#546B65'),
-    hemiIntensity: 1.1,
-    rimColor: new THREE.Color('#B5D8FF'),
-    rimIntensity: 0.48,
-    skyColor: new THREE.Color('#B8D8F0'),
-    fogColor: new THREE.Color('#C4DCF0'),
-    fogDensity: 0.011,
-    bloomIntensity: 0.6,
-    bloomThreshold: 0.84,
-    vignetteDarkness: 0.31,
-    sunDirection: new THREE.Vector3(24, 15, 10).normalize(),
-    propLightFactor: 0.1,
-    runeGlowFactor: 0.34,
-    dustColor: new THREE.Color('#FFF3E6'),
-    dustOpacity: 0.5,
+    sunColor: new THREE.Color('#FFF0DC'),
+    sunIntensity: 2.15,
+    hemiSkyColor: new THREE.Color('#F2F7FF'),
+    hemiGroundColor: new THREE.Color('#E6E8E4'),
+    hemiIntensity: 1.95,
+    rimColor: new THREE.Color('#FFF4E6'),
+    rimIntensity: 0.08,
+    skyColor: new THREE.Color('#B5DCFA'),
+    sunDirection: new THREE.Vector3(24, 14, 13.5).normalize(),
+    propLightFactor: 0.0,
+    runeGlowFactor: 0.24,
+    dustColor: new THREE.Color('#FFF6EB'),
+    dustOpacity: 0.22,
   },
 ];
 
 const _tmpDir = new THREE.Vector3();
 
 /**
- * Modular Day–Night Cycle manager.
- * Loops continuously through Day → Sunset → Night → Morning → Day with smooth
- * color, intensity, sky/fog, bloom, prop-light, and 3D sun/moon arc interpolation.
+ * Pure lighting-only Day–Night Cycle manager.
+ * Loops smoothly through Day → Afternoon → Night → Morning → Day by adjusting only
+ * light color, light intensity, sun/moon angle, sky background color, and reactive prop lights.
  */
 export class DayNightCycle {
   public readonly phaseDuration: number;
@@ -201,11 +173,6 @@ export class DayNightCycle {
       rimColor: start.rimColor.clone(),
       rimIntensity: start.rimIntensity,
       skyColor: start.skyColor.clone(),
-      fogColor: start.fogColor.clone(),
-      fogDensity: start.fogDensity,
-      bloomIntensity: start.bloomIntensity,
-      bloomThreshold: start.bloomThreshold,
-      vignetteDarkness: start.vignetteDarkness,
       sunOffset: start.sunDirection.clone().multiplyScalar(SUN_ARC_RADIUS),
       rimOffset: new THREE.Vector3(),
       propLightFactor: start.propLightFactor,
@@ -226,7 +193,7 @@ export class DayNightCycle {
     return this.state;
   }
 
-  /** Immediately jump to the next time phase (Day → Sunset → Night → Morning → Day). */
+  /** Immediately jump to the next time phase (Day → Afternoon → Night → Morning → Day). */
   advancePhase(): DayNightState {
     const nextIdx = (this.state.phaseIndex + 1) % PHASE_KEYFRAMES.length;
     this.elapsedSeconds = nextIdx * this.phaseDuration;
@@ -295,12 +262,6 @@ export class DayNightCycle {
     s.rimIntensity = THREE.MathUtils.lerp(a.rimIntensity, b.rimIntensity, t);
 
     s.skyColor.copy(a.skyColor).lerp(b.skyColor, t);
-    s.fogColor.copy(a.fogColor).lerp(b.fogColor, t);
-    s.fogDensity = THREE.MathUtils.lerp(a.fogDensity, b.fogDensity, t);
-
-    s.bloomIntensity = THREE.MathUtils.lerp(a.bloomIntensity, b.bloomIntensity, t);
-    s.bloomThreshold = THREE.MathUtils.lerp(a.bloomThreshold, b.bloomThreshold, t);
-    s.vignetteDarkness = THREE.MathUtils.lerp(a.vignetteDarkness, b.vignetteDarkness, t);
 
     // Spherical arc interpolation keeps the sun/moon at constant radius and smooth elevation
     _tmpDir.copy(a.sunDirection).lerp(b.sunDirection, t).normalize();

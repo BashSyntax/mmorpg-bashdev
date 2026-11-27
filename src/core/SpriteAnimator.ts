@@ -77,8 +77,9 @@ export class SpriteAnimator {
       alphaTest: 0.5,
       transparent: false,
       side: THREE.DoubleSide,
-      roughness: 0.78,
-      metalness: 0.08,
+      fog: false,
+      roughness: 1.0,
+      metalness: 0.0,
       emissive: new THREE.Color(0x000000),
       emissiveIntensity: 1.0,
     });

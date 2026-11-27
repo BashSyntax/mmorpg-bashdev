@@ -1,21 +1,10 @@
 import * as THREE from 'three';
-import {
-  BloomEffect,
-  DepthOfFieldEffect,
-  EffectComposer,
-  EffectPass,
-  RenderPass,
-  ToneMappingEffect,
-  ToneMappingMode,
-  VignetteEffect,
-} from 'postprocessing';
 import type { DayNightState } from '../systems/DayNightCycle';
 
 export class Engine {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
-  public readonly composer: EffectComposer;
 
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
@@ -24,10 +13,6 @@ export class Engine {
   public readonly breakSpotTarget: THREE.Object3D;
 
   private readonly skyColor: THREE.Color;
-  private readonly fog: THREE.FogExp2;
-  private readonly dofEffect: DepthOfFieldEffect;
-  private readonly bloomEffect: BloomEffect;
-  private readonly vignetteEffect: VignetteEffect;
 
   // Camera rig: 30° narrow FOV, ~35° isometric-like elevation tilt
   private readonly baseOffset = new THREE.Vector3(0, 14.5, 20.7); // atan2(14.5, 20.7) ≈ 35.0°
@@ -35,13 +20,12 @@ export class Engine {
   private readonly currentLookAt = new THREE.Vector3(0, 0.8, 0);
   private readonly shakeOffset = new THREE.Vector3();
 
-  // Dynamic Day–Night lighting targets (modulated cleanly by cinematic pulses)
-  private readonly sunOffset = new THREE.Vector3(8, 27.5, 9).normalize().multiplyScalar(30);
+  // Pure lighting-driven Day–Night targets (zero fog or blurry screen filters)
+  private readonly sunOffset = new THREE.Vector3(8, 22, 16).normalize().multiplyScalar(30);
   private readonly rimOffset = new THREE.Vector3(-12, 11.5, -14);
-  private baseSunIntensity = 3.15;
-  private baseHemiIntensity = 1.28;
-  private baseRimIntensity = 0.44;
-  private baseBloomIntensity = 0.42;
+  private baseSunIntensity = 1.95;
+  private baseHemiIntensity = 2.02;
+  private baseRimIntensity = 0.0;
 
   private shakeMagnitude = 0;
   private shakeDecay = 8;
@@ -53,21 +37,21 @@ export class Engine {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       powerPreference: 'high-performance',
-      antialias: false,
+      antialias: true,
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping; // Handled by postprocessing ToneMappingEffect
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
 
     this.scene = new THREE.Scene();
-    // Bright, crisp azure Daytime sky & light atmospheric mist by default
+    // Crisp clear Daytime azure sky with zero scene fog veil
     this.skyColor = new THREE.Color('#87CEEB');
     this.scene.background = this.skyColor;
-    this.fog = new THREE.FogExp2('#9AD6F0', 0.0082);
-    this.scene.fog = this.fog;
+    this.scene.fog = null;
 
     this.camera = new THREE.PerspectiveCamera(
       30,
@@ -78,12 +62,12 @@ export class Engine {
     this.camera.position.copy(this.cameraTarget).add(this.baseOffset);
     this.camera.lookAt(this.cameraTarget);
 
-    // Cool bright daytime hemisphere fill light (no yellow wash)
-    this.hemiLight = new THREE.HemisphereLight('#B8E6FF', '#5A7B62', this.baseHemiIntensity);
+    // Pure neutral white hemisphere fill light during Day for exact 100% original PNG colors
+    this.hemiLight = new THREE.HemisphereLight('#FFFFFF', '#FFFFFF', this.baseHemiIntensity);
     this.scene.add(this.hemiLight);
 
-    // Crisp neutral-white directional sunlight with tightly fitted real-time shadows
-    this.sunLight = new THREE.DirectionalLight('#FFFDF5', this.baseSunIntensity);
+    // Pure neutral white directional sunlight with tightly fitted real-time 3D shadows
+    this.sunLight = new THREE.DirectionalLight('#FFFFFF', this.baseSunIntensity);
     this.sunLight.position.copy(this.currentLookAt).add(this.sunOffset);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
@@ -100,8 +84,8 @@ export class Engine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Clean opposite-side rim fill light (orbits opposite the sun/moon)
-    this.rimLight = new THREE.DirectionalLight('#D8F0FF', this.baseRimIntensity);
+    // Subtle opposite-side rim fill light (used gently in Afternoon/Night/Morning)
+    this.rimLight = new THREE.DirectionalLight('#FFFFFF', this.baseRimIntensity);
     this.rimLight.position.copy(this.currentLookAt).add(this.rimOffset);
     this.scene.add(this.rimLight);
 
@@ -114,54 +98,12 @@ export class Engine {
     this.breakSpotLight.target = this.breakSpotTarget;
     this.scene.add(this.breakSpotLight);
 
-    // Post-Processing Composer: Subtle Bloom + Tilt-Shift DepthOfField + Vignette + ACES ToneMapping
-    this.composer = new EffectComposer(this.renderer, {
-      multisampling: 4,
-    });
-    const renderPass = new RenderPass(this.scene, this.camera);
-    this.composer.addPass(renderPass);
-
-    this.dofEffect = new DepthOfFieldEffect(this.camera, {
-      worldFocusDistance: 25.3,
-      worldFocusRange: 10.5,
-      bokehScale: 2.1,
-    });
-    this.dofEffect.target = this.currentLookAt;
-
-    this.bloomEffect = new BloomEffect({
-      luminanceThreshold: 0.9,
-      luminanceSmoothing: 0.25,
-      intensity: this.baseBloomIntensity,
-      mipmapBlur: true,
-    });
-
-    this.vignetteEffect = new VignetteEffect({
-      eskil: false,
-      offset: 0.26,
-      darkness: 0.25,
-    });
-
-    const toneMappingEffect = new ToneMappingEffect({
-      mode: ToneMappingMode.ACES_FILMIC,
-    });
-
-    const effectPass = new EffectPass(
-      this.camera,
-      this.dofEffect,
-      this.bloomEffect,
-      this.vignetteEffect,
-      toneMappingEffect,
-    );
-    this.composer.addPass(effectPass);
-
     window.addEventListener('resize', this.onResize);
   }
 
-  /** Apply interpolated Day–Night Cycle lighting, sky/fog, bloom, vignette, and sun/moon arc. */
+  /** Apply interpolated Day–Night Cycle lighting, sky background color, and sun/moon arc. */
   applyDayNight(state: DayNightState): void {
     this.skyColor.copy(state.skyColor);
-    this.fog.color.copy(state.fogColor);
-    this.fog.density = state.fogDensity;
 
     this.sunLight.color.copy(state.sunColor);
     this.baseSunIntensity = state.sunIntensity;
@@ -172,10 +114,6 @@ export class Engine {
 
     this.rimLight.color.copy(state.rimColor);
     this.baseRimIntensity = state.rimIntensity;
-
-    this.baseBloomIntensity = state.bloomIntensity;
-    this.bloomEffect.luminanceMaterial.threshold = state.bloomThreshold;
-    this.vignetteEffect.darkness = state.vignetteDarkness;
 
     this.sunOffset.copy(state.sunOffset);
     this.rimOffset.copy(state.rimOffset);
@@ -201,9 +139,8 @@ export class Engine {
     this.shakeDecay = decay;
   }
 
-  triggerCinematicPulse(zoomAmount = 0.22, bloomSpike = 1.65): void {
+  triggerCinematicPulse(zoomAmount = 0.22): void {
     this.zoomBoost = Math.max(this.zoomBoost, zoomAmount);
-    this.bloomEffect.intensity = bloomSpike;
     this.ambientDimFactor = 0.42;
   }
 
@@ -227,13 +164,8 @@ export class Engine {
     const followSpeed = 1 - Math.exp(-7.5 * dt);
     this.currentLookAt.lerp(this.cameraTarget, followSpeed);
 
-    // Smoothly recover zoom boost & cinematic bloom/ambient dim toward current Day–Night targets
+    // Smoothly recover zoom boost & cinematic ambient dim toward current Day–Night targets
     this.zoomBoost = THREE.MathUtils.lerp(this.zoomBoost, 0, 1 - Math.exp(-4.5 * dt));
-    this.bloomEffect.intensity = THREE.MathUtils.lerp(
-      this.bloomEffect.intensity,
-      this.baseBloomIntensity,
-      1 - Math.exp(-5.0 * dt),
-    );
     this.ambientDimFactor = THREE.MathUtils.lerp(
       this.ambientDimFactor,
       1.0,
@@ -281,8 +213,8 @@ export class Engine {
     return { x, y, visible };
   }
 
-  render(dt: number): void {
-    this.composer.render(dt);
+  render(_dt = 0): void {
+    this.renderer.render(this.scene, this.camera);
   }
 
   private onResize = (): void => {
@@ -290,13 +222,12 @@ export class Engine {
     const h = window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
   };
 
   dispose(): void {
     window.removeEventListener('resize', this.onResize);
-    this.composer.dispose();
     this.renderer.dispose();
   }
 }

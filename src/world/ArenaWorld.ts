@@ -158,7 +158,7 @@ export class ArenaWorld {
       [16.9, 1.8, -3, 5, 3.6, 22],
       [19.3, 3.4, -6, 5, 4.0, 16],
       [16.3, 1.2, 10, 5, 2.4, 10],
-      // Low foreground rock outcrops (softly blurred by tilt-shift DepthOfField!)
+      // Low foreground rock outcrops framing the arena edge
       [-12.6, 0.75, 16.6, 9, 1.5, 3.2],
       [12.6, 0.75, 16.6, 9, 1.5, 3.2],
       [0, 0.45, 17.8, 14, 0.9, 2.2],
