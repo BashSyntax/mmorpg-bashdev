@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import type { Engine } from '../core/Engine';
-import type { Entity } from '../entities/Entity';
-import type { Player } from '../entities/Player';
-import type { Companion } from '../entities/Companion';
+import type { PartyMember } from '../entities/PartyMember';
 import type { Enemy } from '../entities/Enemy';
 import type { FloatingNumberEvent } from '../combat/CombatSystem';
+import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
+
+const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
+  day: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="19.1" y1="4.9" x2="17.3" y2="6.7"/><line x1="6.7" y1="17.3" x2="4.9" y2="19.1"/></g></svg>`,
+  sunset: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 16a7 7 0 0 1 14 0" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="2.5" y1="18.5" x2="21.5" y2="18.5"/><line x1="6" y1="21.5" x2="18" y2="21.5"/><line x1="12" y1="4" x2="12" y2="6.5"/><line x1="5.2" y1="7.5" x2="6.9" y2="9.2"/><line x1="18.8" y1="7.5" x2="17.1" y2="9.2"/></g></svg>`,
+  night: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z" fill="currentColor"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="14.5" cy="4.2" r="0.85" fill="currentColor"/></svg>`,
+  morning: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17a6 6 0 0 1 12 0" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="19.5" x2="21" y2="19.5"/><line x1="12" y1="3.5" x2="12" y2="7"/><polyline points="9.5 6 12 3.5 14.5 6" fill="none"/><line x1="4.8" y1="10.2" x2="6.8" y2="11.4"/><line x1="19.2" y1="10.2" x2="17.2" y2="11.4"/></g></svg>`,
+};
 
 interface FloatingItem {
   el: HTMLDivElement;
@@ -30,12 +36,20 @@ export class HUD {
   // Party HUD elements
   private readonly partyRows = new Map<
     string,
-    { fill: HTMLDivElement; text: HTMLDivElement; row: HTMLDivElement }
+    { fill: HTMLDivElement; text: HTMLDivElement; row: HTMLDivElement; tag: HTMLSpanElement }
   >();
+  private readonly onSelectPartyMember: (index: number) => void;
   private readonly skillCard: HTMLDivElement;
   private readonly skillFill: HTMLDivElement;
   private readonly skillLabel: HTMLDivElement;
   private readonly skillSub: HTMLDivElement;
+
+  // Time-of-Day indicator elements
+  private readonly timeBadgeBtn: HTMLButtonElement;
+  private readonly timeIconEl: HTMLSpanElement;
+  private readonly timeLabelEl: HTMLSpanElement;
+  private readonly timeProgressEl: HTMLDivElement;
+  private lastTimePhase: TimePhaseId | null = null;
 
   // Combo & screen flash & outcome modal
   private readonly comboEl: HTMLDivElement;
@@ -55,13 +69,31 @@ export class HUD {
   constructor(
     container: HTMLElement,
     private readonly engine: Engine,
-    callbacks: { onRestart: () => void; onToggleMute: () => boolean },
+    callbacks: {
+      onRestart: () => void;
+      onToggleMute: () => boolean;
+      onAdvanceTime: () => void;
+      onSelectPartyMember: (index: number) => void;
+    },
   ) {
     this.root = container;
+    this.onSelectPartyMember = callbacks.onSelectPartyMember;
     this.root.innerHTML = `
       <div class="screen-flash" id="hud-flash"></div>
       <div class="world-layer" id="hud-enemy-bars"></div>
       <div class="world-layer" id="hud-floating"></div>
+
+      <!-- TOP LEFT: MINIMAL JRPG TIME-OF-DAY INDICATOR -->
+      <button class="time-badge phase-day" id="hud-time-badge" title="Advance Time Phase (T)">
+        <span class="time-icon" id="hud-time-icon">${TIME_PHASE_ICONS.day}</span>
+        <span class="time-meta">
+          <span class="time-label" id="hud-time-label">DAY</span>
+          <span class="time-progress-track">
+            <span class="time-progress-fill" id="hud-time-progress"></span>
+          </span>
+        </span>
+        <kbd class="time-key">T</kbd>
+      </button>
 
       <!-- TOP CENTER: BOSS HP + BREAK GAUGE -->
       <div class="boss-panel" id="hud-boss-panel">
@@ -113,9 +145,11 @@ export class HUD {
       <div class="controls-guide">
         <div class="ctrl-title">CONTROLS</div>
         <div class="ctrl-row"><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> <span>Move</span></div>
-        <div class="ctrl-row"><kbd>SPACE</kbd> / <kbd>J</kbd> <span>Sword Combo</span></div>
-        <div class="ctrl-row"><kbd>K</kbd> <span>Skill / <b>FINISH!</b></span></div>
-        <div class="ctrl-row"><kbd>SHIFT</kbd> <span>Dash</span></div>
+        <div class="ctrl-row"><kbd>J</kbd> / <kbd>LMB</kbd> <span>Basic Attack</span></div>
+        <div class="ctrl-row"><kbd>K</kbd> / <kbd>RMB</kbd> <span>Class Skill / <b>FINISH!</b></span></div>
+        <div class="ctrl-row"><kbd>SPACE</kbd> <span>Dash</span></div>
+        <div class="ctrl-row"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> / <kbd>TAB</kbd> <span>Switch Party</span></div>
+        <div class="ctrl-row"><kbd>T</kbd> <span>Next Time Phase</span></div>
       </div>
 
       <!-- VICTORY / DEFEAT OVERLAY -->
@@ -143,6 +177,11 @@ export class HUD {
     this.skillLabel = this.root.querySelector('#hud-skill-label')!;
     this.skillSub = this.root.querySelector('#hud-skill-sub')!;
 
+    this.timeBadgeBtn = this.root.querySelector('#hud-time-badge')!;
+    this.timeIconEl = this.root.querySelector('#hud-time-icon')!;
+    this.timeLabelEl = this.root.querySelector('#hud-time-label')!;
+    this.timeProgressEl = this.root.querySelector('#hud-time-progress')!;
+
     this.comboEl = this.root.querySelector('#hud-combo')!;
     this.comboNumEl = this.root.querySelector('#hud-combo-num')!;
     this.screenFlashEl = this.root.querySelector('#hud-flash')!;
@@ -151,6 +190,7 @@ export class HUD {
     this.modalSub = this.root.querySelector('#hud-modal-sub')!;
     this.muteBtn = this.root.querySelector('#hud-mute-btn')!;
 
+    this.timeBadgeBtn.addEventListener('click', callbacks.onAdvanceTime);
     this.root.querySelector('#hud-restart-btn')!.addEventListener('click', callbacks.onRestart);
     this.root.querySelector('#hud-modal-restart')!.addEventListener('click', callbacks.onRestart);
     this.muteBtn.addEventListener('click', () => {
@@ -159,40 +199,59 @@ export class HUD {
     });
   }
 
-  initParty(player: Player, companions: Companion[]): void {
+  updateTimeOfDay(state: DayNightState): void {
+    if (this.lastTimePhase !== state.phaseId) {
+      this.lastTimePhase = state.phaseId;
+      this.timeBadgeBtn.className = `time-badge phase-${state.phaseId}`;
+      this.timeIconEl.innerHTML = TIME_PHASE_ICONS[state.phaseId];
+      this.timeLabelEl.textContent = state.phaseLabel;
+    }
+    const pct = Math.max(0, Math.min(100, state.phaseProgress * 100));
+    this.timeProgressEl.style.width = `${pct.toFixed(1)}%`;
+  }
+
+  initParty(party: readonly PartyMember[]): void {
     const list = this.root.querySelector('#hud-party-list')!;
     list.innerHTML = '';
     this.partyRows.clear();
 
-    const members: Array<{ entity: Entity; role: string; badgeClass: string }> = [
-      { entity: player, role: 'KNIGHT', badgeClass: 'role-knight' },
-      ...companions.map((c) => ({
-        entity: c,
-        role: c.role === 'mage' ? 'MAGE' : 'ARCHER',
-        badgeClass: c.role === 'mage' ? 'role-mage' : 'role-archer',
-      })),
-    ];
+    party.forEach((member, idx) => {
+      const badgeClass =
+        member.role === 'warrior'
+          ? 'role-warrior'
+          : member.role === 'mage'
+            ? 'role-mage'
+            : 'role-archer';
 
-    for (const m of members) {
       const row = document.createElement('div');
-      row.className = 'party-member';
+      row.className = `party-member ${member.isPlayerControlled ? 'member-active' : ''}`;
+      row.dataset.role = member.role;
+      row.title = `Switch to ${member.spec.classLabel} (${member.spec.keybind})`;
       row.innerHTML = `
         <div class="member-meta">
-          <span class="member-name">${m.entity.name}</span>
-          <span class="member-role ${m.badgeClass}">${m.role}</span>
+          <div class="member-identity">
+            <span class="member-active-pip" aria-hidden="true">▶</span>
+            <span class="member-role ${badgeClass}">[${member.spec.keybind}] ${member.spec.classLabel}</span>
+            <span class="member-name">${member.name}</span>
+          </div>
+          <span class="member-control-tag">${member.isPlayerControlled ? 'ACTIVE' : 'AI'}</span>
         </div>
         <div class="member-hp-track">
           <div class="member-hp-fill"></div>
-          <div class="member-hp-text">${m.entity.hp} / ${m.entity.maxHp}</div>
+          <div class="member-hp-text">${member.hp} / ${member.maxHp}</div>
         </div>
       `;
+      row.addEventListener('click', () => {
+        this.onSelectPartyMember(idx);
+      });
       list.appendChild(row);
-      this.partyRows.set(m.entity.id, {
+      this.partyRows.set(member.id, {
         row,
         fill: row.querySelector('.member-hp-fill')!,
         text: row.querySelector('.member-hp-text')!,
+        tag: row.querySelector('.member-control-tag')!,
       });
-    }
+    });
   }
 
   spawnFloatingNumber(evt: FloatingNumberEvent): void {
@@ -252,7 +311,7 @@ export class HUD {
     this.modalTitle.textContent = victory ? 'VICTORY!' : 'DEFEATED';
     this.modalSub.textContent = victory
       ? 'Aurelian and his goblin raiders have fallen. The sanctuary is safe!'
-      : 'Your knight has fallen in battle. Rise again and strike true!';
+      : 'Your entire party has fallen in battle. Rise again and strike true!';
   }
 
   hideOutcome(): void {
@@ -268,13 +327,12 @@ export class HUD {
 
   update(
     dt: number,
-    player: Player,
-    companions: Companion[],
+    party: readonly PartyMember[],
+    activeMember: PartyMember,
     enemies: Enemy[],
     hasBrokenEnemyInRange: boolean,
   ): void {
-    // 1. Update Party HP bars
-    const party: Entity[] = [player, ...companions];
+    // 1. Update Party HP bars & active controlled character highlight
     for (const m of party) {
       const ui = this.partyRows.get(m.id);
       if (!ui) continue;
@@ -283,26 +341,30 @@ export class HUD {
       ui.fill.classList.toggle('hp-low', pct < 30);
       ui.text.textContent = m.alive ? `${Math.ceil(m.hp)} / ${m.maxHp}` : 'REVIVING...';
       ui.row.classList.toggle('member-down', !m.alive);
+      ui.row.classList.toggle('member-active', m.isPlayerControlled && m.alive);
+      ui.tag.textContent = !m.alive ? 'DOWN' : m.isPlayerControlled ? 'ACTIVE' : 'AI';
+      ui.tag.classList.toggle('tag-active', m.isPlayerControlled && m.alive);
     }
 
-    // 2. Update Finisher / Special [K] cooldown card
-    const cdFrac = 1 - player.specialCooldown / player.specialMaxCooldown;
+    // 2. Update Class Skill / FINISH! [K] cooldown card for the active character
+    const skillName = activeMember.spec.skillName;
+    const cdFrac = 1 - activeMember.specialCooldown / activeMember.specialMaxCooldown;
     if (hasBrokenEnemyInRange) {
       this.skillCard.classList.add('skill-finish-ready');
       this.skillCard.classList.remove('skill-cooling');
       this.skillLabel.textContent = 'FINISH!';
       this.skillSub.textContent = 'STRIKE BROKEN FOE!';
       this.skillFill.style.width = '100%';
-    } else if (player.specialCooldown <= 0) {
+    } else if (activeMember.specialCooldown <= 0) {
       this.skillCard.classList.remove('skill-finish-ready', 'skill-cooling');
-      this.skillLabel.textContent = 'AETHER SLASH';
+      this.skillLabel.textContent = skillName;
       this.skillSub.textContent = 'READY';
       this.skillFill.style.width = '100%';
     } else {
       this.skillCard.classList.remove('skill-finish-ready');
       this.skillCard.classList.add('skill-cooling');
-      this.skillLabel.textContent = 'AETHER SLASH';
-      this.skillSub.textContent = `${player.specialCooldown.toFixed(1)}s`;
+      this.skillLabel.textContent = skillName;
+      this.skillSub.textContent = `${activeMember.specialCooldown.toFixed(1)}s`;
       this.skillFill.style.width = `${Math.max(0, Math.min(100, cdFrac * 100))}%`;
     }
 

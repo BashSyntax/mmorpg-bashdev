@@ -32,10 +32,11 @@ export class Enemy extends Entity {
       atlasSet.idle.frameHeight > 0
         ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight
         : 1;
-    const worldHeight = isBoss ? 4.6 : 1.95;
+    const worldHeight = isBoss ? 4.6 : 1.85;
     const worldWidth = worldHeight * cellAspect;
-    // Compensate for slight bottom alpha padding in boss-orc-horn PNG cells so boots sit flush on the floor
-    const spriteYOffset = isBoss && atlasSet.idle.source === 'png' ? -0.09 : 0;
+    // Compensate for slight bottom alpha padding in PNG cells so boots sit flush on the floor
+    const spriteYOffset =
+      atlasSet.idle.source === 'png' ? (isBoss ? -0.09 : -0.11) : 0;
 
     super({
       id,
@@ -113,7 +114,7 @@ export class Enemy extends Entity {
     for (const member of party) {
       if (!member.alive) continue;
       const d = this.position.distanceTo(member.position);
-      const weighted = member.id === 'player-knight' ? d * 0.82 : d;
+      const weighted = member.id === 'party-warrior' ? d * 0.82 : d;
       if (weighted < bestDist) {
         bestDist = weighted;
         target = member;

@@ -4,14 +4,15 @@ import { createPixelCanvas, PixelPainter } from './PixelCanvas';
 
 export interface VfxAssets {
   /** Multi-frame (4 cols) 48x48 pixel-art crescent slash sheets */
-  heroSlashSheet: THREE.CanvasTexture;
+  warriorSlashSheet: THREE.CanvasTexture;
   mageSlashSheet: THREE.CanvasTexture;
   bossSlashSheet: THREE.CanvasTexture;
 
-  /** Rotating 64x64 ground-projected pixel-art magic circles */
+  /** Rotating 64x64 ground-projected pixel-art magic circles & active selection ring */
   arcaneCircle: THREE.CanvasTexture;
   breakSeal: THREE.CanvasTexture;
   finishSeal: THREE.CanvasTexture;
+  selectionRing: THREE.CanvasTexture;
 
   /** Crisp pixel particle & effect sprites */
   sparkSprite: THREE.CanvasTexture;
@@ -312,14 +313,64 @@ function createSleepIconSheet24(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Crisp 64x64 glowing double-ring selection indicator for the active controlled party member
+ */
+function createSelectionRing64(): THREE.CanvasTexture {
+  const size = 64;
+  const { canvas, ctx } = createPixelCanvas(size, size);
+  const p = new PixelPainter(ctx, size, size);
+  const cx = 32;
+  const cy = 32;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - cx + 0.5;
+      const dy = y - cy + 0.5;
+      const dist = Math.hypot(dx, dy);
+
+      // Soft outer halo + crisp bright ring + delicate inner ring
+      if (dist >= 23 && dist <= 29) {
+        const ringDelta = Math.abs(dist - 26);
+        if (ringDelta < 1.35) {
+          p.px(x, y, '#ffffff', 240);
+        } else if (ringDelta < 2.4) {
+          p.px(x, y, '#e6f7ff', 145);
+        } else {
+          p.px(x, y, '#b8ecff', 65);
+        }
+      } else if (dist >= 17.5 && dist <= 19.5) {
+        p.px(x, y, '#ffffff', 120);
+      } else if (dist < 17.5) {
+        // Very subtle floor glow inside the ring
+        const falloff = Math.max(0, 1 - dist / 17.5);
+        p.px(x, y, '#d8f4ff', Math.round(falloff * 38));
+      }
+    }
+  }
+
+  // 4 crisp cardinal diamond pips on the outer ring so slow rotation reads cleanly
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const px = Math.round(cx + Math.cos(a) * 26);
+    const py = Math.round(cy + Math.sin(a) * 26);
+    p.rect(px - 2, py - 1, 5, 3, '#ffffff', 255);
+    p.rect(px - 1, py - 2, 3, 5, '#ffffff', 255);
+  }
+
+  p.flush();
+  return toCrispVfxTexture(canvas);
+}
+
 export function generateVfxAssets(): VfxAssets {
   return {
-    heroSlashSheet: createSlashSheet('#1e88e5', '#78f0ff', '#fffef2'),
+    warriorSlashSheet: createSlashSheet('#1e88e5', '#78f0ff', '#fffef2'),
     mageSlashSheet: createSlashSheet('#5c2be0', '#ff9447', '#fff9d6'),
     bossSlashSheet: createSlashSheet('#9e1b32', '#ff643d', '#fff0a8'),
     arcaneCircle: createMagicCircle64('#38b6ff', '#7ef5ff', '#ffffff', 6),
     breakSeal: createMagicCircle64('#e0941e', '#ffe066', '#fffef2', 8),
     finishSeal: createMagicCircle64('#ffe066', '#78f0ff', '#ffffff', 8),
+    selectionRing: createSelectionRing64(),
     sparkSprite: createSparkSprite16(),
     dustPuffSprite: createDustPuff16(),
     finishPillarTex: createFinishPillarTex(),

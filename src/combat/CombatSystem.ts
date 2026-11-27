@@ -3,8 +3,7 @@ import type { VfxAssets } from '../assets/VfxTexturePainter';
 import type { Engine } from '../core/Engine';
 import type { AudioSynth } from '../core/AudioSynth';
 import type { Entity } from '../entities/Entity';
-import type { Player, PlayerActionRequest } from '../entities/Player';
-import type { Companion, CompanionAttackEvent } from '../entities/Companion';
+import type { PartyActionRequest, PartyMember } from '../entities/PartyMember';
 import type { Enemy, EnemyAttackEvent } from '../entities/Enemy';
 import type { StatusType } from './StatusEffects';
 
@@ -28,6 +27,8 @@ interface Projectile {
   breakDamage: number;
   radius: number;
   color: number;
+  piercing: boolean;
+  hitEnemyIds: Set<string>;
   statusEffect?: { type: StatusType; chance: number; duration: number };
 }
 
@@ -90,12 +91,13 @@ export class CombatSystem {
     this.engine.setBreakSpotlight(false);
   }
 
-  findBrokenFinisherTarget(player: Player, enemies: Enemy[], maxRange = 7.8): Enemy | null {
+  findBrokenFinisherTarget(actor: PartyMember, enemies: Enemy[], maxRange = 8.2): Enemy | null {
+    const effectiveRange = actor.role === 'warrior' ? maxRange : Math.max(maxRange, 10.5);
     let best: Enemy | null = null;
-    let bestDist = maxRange;
+    let bestDist = effectiveRange;
     for (const enemy of enemies) {
       if (!enemy.alive || !enemy.isBroken) continue;
-      const d = player.position.distanceTo(enemy.position);
+      const d = actor.position.distanceTo(enemy.position);
       if (d <= bestDist) {
         bestDist = d;
         best = enemy;
@@ -104,37 +106,46 @@ export class CombatSystem {
     return best;
   }
 
-  handlePlayerAction(action: PlayerActionRequest, player: Player, enemies: Enemy[]): void {
+  handlePartyAction(action: PartyActionRequest, enemies: Enemy[]): void {
+    const actor = action.actor;
+    const isPlayer = actor.isPlayerControlled;
+
     if (action.type === 'dash') {
       this.audio.playDash();
-      this.spawnDustPuffs(player.position.clone().add(new THREE.Vector3(0, 0.45, 0)), 7, 4.2);
-      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 0.8, 0)), 0x7beeff, 6, 4.5);
+      this.spawnDustPuffs(actor.position.clone().add(new THREE.Vector3(0, 0.45, 0)), 7, 4.2);
+      this.spawnPixelSparks(
+        actor.position.clone().add(new THREE.Vector3(0, 0.8, 0)),
+        actor.spec.ringColor,
+        6,
+        4.5,
+      );
       return;
     }
 
-    if (action.type === 'melee') {
-      const step = action.comboStep ?? 0;
+    if (action.type === 'warrior-melee') {
+      const step = action.comboStep;
       const isFinisherHit = step === 2;
       this.audio.playSwing(step);
 
       // Multi-frame crisp pixel-art crescent slash aligned to exact 8-POV attack vector
       this.spawnPixelSlashArc(
-        player.position.clone().add(new THREE.Vector3(0, 1.05, 0)),
+        actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)),
         action.direction,
         isFinisherHit ? 3.8 : 2.9,
-        this.vfx.heroSlashSheet,
+        this.vfx.warriorSlashSheet,
         isFinisherHit ? 0xffe485 : 0xffffff,
         isFinisherHit ? 0.28 : 0.2,
       );
 
       const range = isFinisherHit ? 3.2 : 2.6;
-      const baseDmg = step === 0 ? 34 : step === 1 ? 42 : 68;
-      const breakDmg = step === 0 ? 15 : step === 1 ? 20 : 32;
+      const aiScale = isPlayer ? 1.0 : 0.78;
+      const baseDmg = Math.round((step === 0 ? 34 : step === 1 ? 42 : 68) * aiScale);
+      const breakDmg = Math.round((step === 0 ? 15 : step === 1 ? 20 : 32) * aiScale);
       let hitAny = false;
 
       for (const enemy of enemies) {
         if (!enemy.alive) continue;
-        const toEnemy = _tmpV.subVectors(enemy.position, player.position);
+        const toEnemy = _tmpV.subVectors(enemy.position, actor.position);
         toEnemy.y = 0;
         const dist = toEnemy.length();
         if (dist <= range + enemy.radius) {
@@ -150,42 +161,144 @@ export class CombatSystem {
         }
       }
 
-      if (hitAny && isFinisherHit) {
+      if (isPlayer && hitAny && isFinisherHit) {
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.055);
         this.engine.addScreenShake(0.32, 9);
-      } else if (hitAny) {
+      } else if (isPlayer && hitAny) {
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.028);
         this.engine.addScreenShake(0.12, 11);
       }
       return;
     }
 
-    if (action.type === 'special') {
-      const brokenTarget = this.findBrokenFinisherTarget(player, enemies, 8.2);
-      if (brokenTarget) {
-        this.executeFinishAttack(player, brokenTarget, enemies);
-      } else {
-        this.executeWhirlwindSkill(player, enemies);
+    if (action.type === 'warrior-skill') {
+      if (isPlayer) {
+        const brokenTarget = this.findBrokenFinisherTarget(actor, enemies, 8.2);
+        if (brokenTarget) {
+          this.executeFinishAttack(actor, brokenTarget, enemies);
+          return;
+        }
       }
+      this.executeWhirlwindSkill(actor, enemies);
+      return;
+    }
+
+    if (action.type === 'mage-bolt') {
+      const baseDir = action.direction.clone().setY(0).normalize();
+      this.audio.playMagic();
+      this.spawnRotatingMagicCircle(
+        action.origin.clone().setY(0.165),
+        isPlayer ? 2.6 : 2.9,
+        this.vfx.arcaneCircle,
+        action.spreadCount > 1 ? 0xb48cff : 0x6beeff,
+        0.42,
+      );
+      this.spawnPixelSlashArc(action.origin, baseDir, 2.2, this.vfx.mageSlashSheet, 0xffffff, 0.22);
+
+      const count = action.spreadCount;
+      for (let i = 0; i < count; i++) {
+        const spreadAngle = count === 1 ? 0 : (i - (count - 1) * 0.5) * 0.16;
+        const dir = baseDir.clone().applyAxisAngle(_upAxis, spreadAngle);
+        const isSleepBolt = count > 1 && i === 1;
+        const color = isSleepBolt ? 0xb8a6ff : 0x5eeeff;
+        const mat = new THREE.MeshBasicMaterial({ color });
+        const mesh = new THREE.Mesh(this.orbGeo, mat);
+        mesh.position.copy(action.origin);
+        mesh.rotation.y = Math.atan2(dir.x, dir.z);
+        this.vfxGroup.add(mesh);
+
+        this.projectiles.push({
+          mesh,
+          velocity: dir.multiplyScalar(isPlayer ? 17.5 : 15.0),
+          life: 1.4,
+          damage: isPlayer ? 36 : 28,
+          breakDamage: isPlayer ? 18 : 15,
+          radius: 0.46,
+          color,
+          piercing: false,
+          hitEnemyIds: new Set<string>(),
+          statusEffect: isSleepBolt
+            ? { type: 'sleep', chance: 0.55, duration: 3.6 }
+            : { type: 'freeze', chance: 0.48, duration: 3.8 },
+        });
+      }
+      return;
+    }
+
+    if (action.type === 'mage-burst') {
+      if (isPlayer) {
+        const brokenTarget = this.findBrokenFinisherTarget(actor, enemies, 10.5);
+        if (brokenTarget) {
+          this.executeFinishAttack(actor, brokenTarget, enemies);
+          return;
+        }
+      }
+      this.executeArcaneBurstSkill(actor, action.targetPos, enemies);
+      return;
+    }
+
+    if (action.type === 'archer-shot') {
+      const baseDir = action.direction.clone().setY(0).normalize();
+      this.audio.playArrow();
+
+      const count = action.spreadCount;
+      for (let i = 0; i < count; i++) {
+        const spreadAngle = count === 1 ? 0 : (i - (count - 1) * 0.5) * 0.16;
+        const dir = baseDir.clone().applyAxisAngle(_upAxis, spreadAngle);
+        const color = 0xb3ff66;
+        const mat = new THREE.MeshBasicMaterial({ color });
+        const mesh = new THREE.Mesh(this.arrowGeo, mat);
+        mesh.position.copy(action.origin);
+        mesh.rotation.y = Math.atan2(dir.x, dir.z);
+        this.vfxGroup.add(mesh);
+
+        this.projectiles.push({
+          mesh,
+          velocity: dir.multiplyScalar(isPlayer ? 25.0 : 22.0),
+          life: 1.3,
+          damage: isPlayer ? 30 : 24,
+          breakDamage: isPlayer ? 14 : 12,
+          radius: 0.36,
+          color,
+          piercing: action.piercing,
+          hitEnemyIds: new Set<string>(),
+          statusEffect: { type: 'poison', chance: 0.52, duration: 5.2 },
+        });
+      }
+      return;
+    }
+
+    if (action.type === 'archer-skill') {
+      if (isPlayer) {
+        const brokenTarget = this.findBrokenFinisherTarget(actor, enemies, 10.5);
+        if (brokenTarget) {
+          this.executeFinishAttack(actor, brokenTarget, enemies);
+          return;
+        }
+      }
+      this.executeTriplePierceSkill(actor, action.origin, action.direction);
     }
   }
 
   /** Dramatic FINISH! cinematic attack against a BREAK! enemy */
-  private executeFinishAttack(player: Player, target: Enemy, enemies: Enemy[]): void {
-    const toTarget = _tmpV.subVectors(target.position, player.position);
+  private executeFinishAttack(actor: PartyMember, target: Enemy, enemies: Enemy[]): void {
+    const toTarget = _tmpV.subVectors(target.position, actor.position);
     toTarget.y = 0;
     const dist = toTarget.length();
     if (dist > 0.1) {
       toTarget.normalize();
-      player.setFacingDirection(toTarget, this.engine.camera);
-      const standDist = target.radius + player.radius + 0.65;
-      if (dist > standDist) {
-        player.position.copy(target.position).addScaledVector(toTarget, -standDist);
-        player.position.y = 0.09;
+      actor.setFacingDirection(toTarget, this.engine.camera);
+      // Warrior leaps directly into melee; Mage & Archer stay at safe ranged distance
+      if (actor.role === 'warrior') {
+        const standDist = target.radius + actor.radius + 0.65;
+        if (dist > standDist) {
+          actor.position.copy(target.position).addScaledVector(toTarget, -standDist);
+          actor.position.y = 0.09;
+        }
       }
     }
 
-    player.invulnTimer = 0.65;
+    actor.invulnTimer = 0.65;
     this.audio.playFinish();
     this.hitStopTimer = 0.065;
     this.engine.addScreenShake(0.88, 6.0);
@@ -202,7 +315,7 @@ export class CombatSystem {
     this.spawnPixelSparks(impactCenter, 0x7eeeff, 18, 9.5);
     this.spawnDustPuffs(target.position.clone().add(new THREE.Vector3(0, 0.4, 0)), 10, 7.5);
 
-    this.applyHitToEnemy(target, 255, 0, player.facingDir, {
+    this.applyHitToEnemy(target, 255, 0, actor.facingDir, {
       knockback: 14,
       heavy: true,
       isFinish: true,
@@ -222,32 +335,36 @@ export class CombatSystem {
     }
   }
 
-  /** Standard K Special Skill (Aether Whirlwind): rotating pixel magic circle + high Break */
-  private executeWhirlwindSkill(player: Player, enemies: Enemy[]): void {
+  /** Warrior K Skill (Aether Whirlwind): heavy AoE slash + rotating magic circle + high Break */
+  private executeWhirlwindSkill(actor: PartyMember, enemies: Enemy[]): void {
+    const isPlayer = actor.isPlayerControlled;
     this.audio.playSwing(2);
     this.audio.playMagic();
-    this.engine.addScreenShake(0.36, 8);
-    this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+    if (isPlayer) {
+      this.engine.addScreenShake(0.36, 8);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+    }
 
-    const floorCenter = player.position.clone().setY(0.17);
+    const floorCenter = actor.position.clone().setY(0.17);
     this.spawnRotatingMagicCircle(floorCenter, 7.8, this.vfx.arcaneCircle, 0x78f0ff, 0.52);
     this.spawnPixelSlashArc(
-      player.position.clone().add(new THREE.Vector3(0, 1.05, 0)),
-      player.facingDir,
+      actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)),
+      actor.facingDir,
       4.4,
-      this.vfx.heroSlashSheet,
+      this.vfx.warriorSlashSheet,
       0x99f6ff,
       0.32,
     );
-    this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7eeeff, 20, 8.5);
-    this.spawnDustPuffs(player.position.clone().add(new THREE.Vector3(0, 0.35, 0)), 8, 5.5);
+    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x7eeeff, 20, 8.5);
+    this.spawnDustPuffs(actor.position.clone().add(new THREE.Vector3(0, 0.35, 0)), 8, 5.5);
 
+    const dmgScale = isPlayer ? 1.0 : 0.78;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
-      const dist = enemy.position.distanceTo(player.position);
+      const dist = enemy.position.distanceTo(actor.position);
       if (dist <= 4.3 + enemy.radius) {
-        const dir = enemy.position.clone().sub(player.position).setY(0).normalize();
-        this.applyHitToEnemy(enemy, 86, 44, dir, {
+        const dir = enemy.position.clone().sub(actor.position).setY(0).normalize();
+        this.applyHitToEnemy(enemy, Math.round(86 * dmgScale), Math.round(44 * dmgScale), dir, {
           knockback: 9.5,
           heavy: true,
           isFinish: false,
@@ -257,50 +374,95 @@ export class CombatSystem {
     }
   }
 
-  handleCompanionAttack(evt: CompanionAttackEvent): void {
-    const baseDir = evt.targetPos.clone().sub(evt.origin).setY(0).normalize();
-    const isMage = evt.role === 'mage';
-    if (isMage) {
-      this.audio.playMagic();
-      // Rotating ground pixel magic circle & fiery/arcane rune slash under Mage when casting!
-      this.spawnRotatingMagicCircle(
-        evt.origin.clone().setY(0.165),
-        2.9,
-        this.vfx.arcaneCircle,
-        evt.spreadCount > 1 ? 0xb48cff : 0x6beeff,
-        0.48,
-      );
-      this.spawnPixelSlashArc(evt.origin, baseDir, 2.2, this.vfx.mageSlashSheet, 0xffffff, 0.24);
-    } else {
-      this.audio.playArrow();
+  /** Mage K Skill (Arcane Nova): high-impact ranged AoE arcane burst + Freeze/Sleep */
+  private executeArcaneBurstSkill(actor: PartyMember, targetPos: THREE.Vector3, enemies: Enemy[]): void {
+    const isPlayer = actor.isPlayerControlled;
+    this.audio.playMagic();
+    this.audio.playHit(true);
+    if (isPlayer) {
+      this.engine.addScreenShake(0.34, 8.5);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.04);
     }
 
-    const count = evt.spreadCount;
-    for (let i = 0; i < count; i++) {
-      const spreadAngle = count === 1 ? 0 : (i - (count - 1) * 0.5) * 0.16;
-      const dir = baseDir.clone().applyAxisAngle(_upAxis, spreadAngle);
+    const blastFloor = targetPos.clone().setY(0.175);
+    const blastAir = targetPos.clone().setY(1.1);
+    this.spawnRotatingMagicCircle(blastFloor, 8.4, this.vfx.arcaneCircle, 0x8ef7ff, 0.62);
+    this.spawnRotatingMagicCircle(blastFloor.clone().setY(0.19), 5.2, this.vfx.finishSeal, 0xc38bff, 0.5);
+    this.spawnPixelSlashArc(
+      actor.position.clone().add(new THREE.Vector3(0, 1.1, 0)),
+      actor.facingDir,
+      3.0,
+      this.vfx.mageSlashSheet,
+      0xbef7ff,
+      0.28,
+    );
+    this.spawnPixelSparks(blastAir, 0x70f4ff, 26, 9.5);
+    this.spawnPixelSparks(blastAir, 0xc494ff, 14, 7.5);
+    this.spawnDustPuffs(targetPos.clone().setY(0.35), 8, 5.0);
 
-      const isSleepBolt = isMage && count > 1 && i === 1;
-      const color = isSleepBolt ? 0xb8a6ff : isMage ? 0x5eeeff : 0xb3ff66;
+    const dmgScale = isPlayer ? 1.0 : 0.8;
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const dist = enemy.position.distanceTo(targetPos);
+      if (dist <= 4.35 + enemy.radius) {
+        const dir = enemy.position.clone().sub(targetPos).setY(0);
+        if (dir.lengthSq() > 0.001) dir.normalize();
+        else dir.copy(actor.facingDir);
+        this.applyHitToEnemy(enemy, Math.round(82 * dmgScale), Math.round(40 * dmgScale), dir, {
+          knockback: 7.5,
+          heavy: true,
+          isFinish: false,
+          statusEffect: { type: 'freeze', chance: 0.75, duration: 4.0 },
+        });
+      }
+    }
+  }
+
+  /** Archer K Skill (Triple Pierce): 3 high-velocity piercing emerald-gold arrows in a fan spread */
+  private executeTriplePierceSkill(
+    actor: PartyMember,
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+  ): void {
+    const isPlayer = actor.isPlayerControlled;
+    const baseDir = direction.clone().setY(0).normalize();
+    this.audio.playArrow();
+    this.audio.playSwing(1);
+    if (isPlayer) {
+      this.engine.addScreenShake(0.24, 9.5);
+    }
+
+    this.spawnPixelSparks(origin, 0xa8ff6e, 14, 7.0);
+    this.spawnRotatingMagicCircle(
+      actor.position.clone().setY(0.165),
+      3.4,
+      this.vfx.arcaneCircle,
+      0x9eff6b,
+      0.38,
+    );
+
+    const angles = [-0.2, 0, 0.2];
+    for (const spreadAngle of angles) {
+      const dir = baseDir.clone().applyAxisAngle(_upAxis, spreadAngle);
+      const color = spreadAngle === 0 ? 0xffe86e : 0x9bff66;
       const mat = new THREE.MeshBasicMaterial({ color });
-      const mesh = new THREE.Mesh(isMage ? this.orbGeo : this.arrowGeo, mat);
-      mesh.position.copy(evt.origin);
+      const mesh = new THREE.Mesh(this.arrowGeo, mat);
+      mesh.scale.set(1.45, 1.45, 1.65);
+      mesh.position.copy(origin);
       mesh.rotation.y = Math.atan2(dir.x, dir.z);
       this.vfxGroup.add(mesh);
 
       this.projectiles.push({
         mesh,
-        velocity: dir.multiplyScalar(isMage ? 14.5 : 19.5),
-        life: 1.4,
-        damage: isMage ? 28 : 24,
-        breakDamage: isMage ? 15 : 12,
-        radius: isMage ? 0.44 : 0.34,
+        velocity: dir.multiplyScalar(28.0),
+        life: 1.45,
+        damage: isPlayer ? 54 : 42,
+        breakDamage: isPlayer ? 28 : 22,
+        radius: 0.48,
         color,
-        statusEffect: isSleepBolt
-          ? { type: 'sleep', chance: 0.55, duration: 3.6 }
-          : isMage
-            ? { type: 'freeze', chance: 0.48, duration: 3.8 }
-            : { type: 'poison', chance: 0.52, duration: 5.2 },
+        piercing: true,
+        hitEnemyIds: new Set<string>(),
+        statusEffect: { type: 'poison', chance: 0.78, duration: 5.5 },
       });
     }
   }
@@ -336,8 +498,10 @@ export class CombatSystem {
       if (!member.alive || member.invulnTimer > 0) continue;
       const dist = member.position.distanceTo(evt.origin);
       if (dist <= evt.radius + member.radius) {
+        const isControlled =
+          'isPlayerControlled' in member && Boolean((member as PartyMember).isPlayerControlled);
         member.hp = Math.max(0, member.hp - evt.damage);
-        member.invulnTimer = member.id === 'player-knight' ? 0.55 : 0.4;
+        member.invulnTimer = isControlled ? 0.55 : 0.4;
         member.sprite.triggerHitFlash(0.16);
         member.triggerHurtRecoil(0.24);
 
@@ -349,7 +513,7 @@ export class CombatSystem {
         this.audio.playHit(isBoss);
         this.spawnPixelSparks(member.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xff4d5a, 9, 5.5);
 
-        if (member.id === 'player-knight') {
+        if (isControlled) {
           this.engine.addScreenShake(isBoss ? 0.35 : 0.18, 10);
         }
 
@@ -360,8 +524,8 @@ export class CombatSystem {
         });
 
         if (member.hp <= 0) {
-          if ('markDefeated' in member && typeof (member as Companion).markDefeated === 'function') {
-            (member as Companion).markDefeated();
+          if ('markDefeated' in member && typeof (member as PartyMember).markDefeated === 'function') {
+            (member as PartyMember).markDefeated();
           } else {
             member.alive = false;
             member.group.visible = false;
@@ -540,27 +704,30 @@ export class CombatSystem {
       p.mesh.position.addScaledVector(p.velocity, dt);
       p.mesh.rotation.z += dt * 9;
 
-      let hit = false;
+      let hitNonPiercing = false;
       for (const enemy of enemies) {
-        if (!enemy.alive) continue;
+        if (!enemy.alive || p.hitEnemyIds.has(enemy.id)) continue;
         const dx = enemy.position.x - p.mesh.position.x;
         const dz = enemy.position.z - p.mesh.position.z;
         const r = enemy.radius + p.radius;
         if (dx * dx + dz * dz <= r * r) {
-          hit = true;
+          p.hitEnemyIds.add(enemy.id);
           const dir = p.velocity.clone().setY(0).normalize();
           this.applyHitToEnemy(enemy, p.damage, p.breakDamage, dir, {
-            knockback: 3.5,
-            heavy: false,
+            knockback: p.piercing ? 5.2 : 3.5,
+            heavy: p.piercing,
             isFinish: false,
             statusEffect: p.statusEffect,
           });
-          this.spawnPixelSparks(p.mesh.position, p.color, 6, 4.5);
-          break;
+          this.spawnPixelSparks(p.mesh.position, p.color, p.piercing ? 9 : 6, p.piercing ? 6.0 : 4.5);
+          if (!p.piercing) {
+            hitNonPiercing = true;
+            break;
+          }
         }
       }
 
-      if (hit || p.life <= 0) {
+      if (hitNonPiercing || p.life <= 0) {
         this.vfxGroup.remove(p.mesh);
         (p.mesh.material as THREE.Material).dispose();
         this.projectiles.splice(i, 1);

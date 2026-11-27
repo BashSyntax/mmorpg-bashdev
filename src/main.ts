@@ -5,11 +5,11 @@ import { Engine } from './core/Engine';
 import { InputManager } from './core/Input';
 import { AudioSynth } from './core/AudioSynth';
 import { ArenaWorld } from './world/ArenaWorld';
-import { Player } from './entities/Player';
-import { Companion } from './entities/Companion';
+import { PartyController } from './entities/PartyController';
 import { Enemy } from './entities/Enemy';
 import { CombatSystem } from './combat/CombatSystem';
 import { HUD } from './ui/HUD';
+import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
 
 class HD2DActionRPG {
   private readonly engine: Engine;
@@ -17,9 +17,9 @@ class HD2DActionRPG {
   private readonly audio: AudioSynth;
   private readonly assets: GameAssets;
   private readonly world: ArenaWorld;
+  private readonly dayNight: DayNightCycle;
 
-  private readonly player: Player;
-  private readonly companions: Companion[];
+  private readonly party: PartyController;
   private enemies: Enemy[] = [];
 
   private readonly combat: CombatSystem;
@@ -37,30 +37,37 @@ class HD2DActionRPG {
     }
 
     this.engine = new Engine(canvas);
-    this.input = new InputManager();
+    this.input = new InputManager(canvas);
     this.audio = new AudioSynth();
+    this.dayNight = new DayNightCycle(PHASE_DURATION_SECONDS);
 
     // 3D HD-2D Arena World
     this.world = new ArenaWorld(this.assets);
     this.engine.scene.add(this.world.group);
 
-    // Party: Hero Knight + 2 AI Companions (Frost Mage & Venom Archer)
-    this.player = new Player(this.assets);
-    this.companions = [
-      new Companion('mage', this.assets),
-      new Companion('archer', this.assets),
-    ];
-    this.engine.scene.add(this.player.group);
-    for (const c of this.companions) {
-      this.engine.scene.add(c.group);
+    // Apply starting Daytime (Midday) lighting immediately before the first frame
+    this.engine.applyDayNight(this.dayNight.state);
+    this.world.applyDayNight(this.dayNight.state);
+
+    // Unified 3-Character Party: Warrior (1), Mage (2), Archer (3)
+    this.party = new PartyController(this.assets);
+    for (const member of this.party.members) {
+      this.engine.scene.add(member.group);
     }
 
     // HUD & Combat System
     this.hud = new HUD(hudRoot, this.engine, {
       onRestart: () => this.resetBattle(),
       onToggleMute: () => this.audio.toggleMute(),
+      onAdvanceTime: () => this.advanceTimePhase(),
+      onSelectPartyMember: (index) => {
+        if (this.party.switchToIndex(index)) {
+          this.audio.playSwitch();
+        }
+      },
     });
-    this.hud.initParty(this.player, this.companions);
+    this.hud.initParty(this.party.members);
+    this.hud.updateTimeOfDay(this.dayNight.state);
 
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
       onFloatingText: (evt) => this.hud.spawnFloatingNumber(evt),
@@ -70,19 +77,29 @@ class HD2DActionRPG {
 
     this.spawnEncounter();
 
-    // Expose debug inspection handle (per threejs-materials-lighting skill verify pattern)
+    // Expose debug inspection handle
     Object.assign(window, {
       __GAME_DEBUG__: {
         renderer: this.engine.renderer,
         scene: this.engine.scene,
         camera: this.engine.camera,
-        player: this.player,
-        companions: this.companions,
+        getCameraLookAt: () => this.engine.getCameraLookAt(),
+        dayNight: this.dayNight,
+        assets: this.assets,
+        party: this.party,
+        getActiveMember: () => this.party.activeMember,
         getEnemies: () => this.enemies,
       },
     });
 
     requestAnimationFrame(this.loop);
+  }
+
+  private advanceTimePhase(): void {
+    const state = this.dayNight.advancePhase();
+    this.engine.applyDayNight(state);
+    this.world.applyDayNight(state);
+    this.hud.updateTimeOfDay(state);
   }
 
   private spawnEncounter(): void {
@@ -117,10 +134,7 @@ class HD2DActionRPG {
     this.battleEnded = false;
     this.hud.hideOutcome();
     this.combat.reset();
-    this.player.reset();
-    for (const c of this.companions) {
-      c.reset(this.player.position);
-    }
+    this.party.resetAll();
     this.spawnEncounter();
   }
 
@@ -134,6 +148,26 @@ class HD2DActionRPG {
       this.resetBattle();
     }
 
+    if (this.input.consumeAdvanceTime()) {
+      this.advanceTimePhase();
+    }
+
+    // Real-time Party Character Switching: [1] Warrior, [2] Mage, [3] Archer, [Tab] Cycle Alive
+    const requestedSlot = this.input.consumeSwitchSlot();
+    if (requestedSlot !== null) {
+      if (this.party.switchToIndex(requestedSlot)) {
+        this.audio.playSwitch();
+      }
+    } else if (this.input.consumeCycleParty()) {
+      if (this.party.cycleNextAlive()) {
+        this.audio.playSwitch();
+      }
+    }
+
+    // Smooth continuous Day–Night Cycle update
+    const dayNightState = this.dayNight.update(rawDt);
+    this.engine.applyDayNight(dayNightState);
+
     // Brief hit-stop freeze frame on heavy hits, BREAK!, and FINISH!
     const isHitStopped = this.combat.hitStopTimer > 0;
     if (isHitStopped) {
@@ -141,71 +175,74 @@ class HD2DActionRPG {
     }
     const simDt = isHitStopped ? 0 : rawDt;
 
+    const activeLeader = this.party.activeMember;
     const brokenTargetNearby =
-      this.combat.findBrokenFinisherTarget(this.player, this.enemies, 8.2) !== null;
+      this.combat.findBrokenFinisherTarget(activeLeader, this.enemies, 8.2) !== null;
 
     if (simDt > 0) {
-      const party = [this.player, ...this.companions];
+      const partyList = [...this.party.members];
 
-      // 1. Update Player & execute 8-directional combat actions
-      const playerActions = this.player.updatePlayer(
-        simDt,
-        this.input,
-        this.engine.camera,
-        this.world,
-        this.enemies,
-        brokenTargetNearby,
-      );
-      for (const act of playerActions) {
-        this.combat.handlePlayerAction(act, this.player, this.enemies);
-      }
-
-      // 2. Update AI Party Companions (formation follow + Frost Magic / Venom Arrows)
-      for (const companion of this.companions) {
-        const atk = companion.updateAI(
-          simDt,
-          this.player,
-          this.enemies,
-          this.engine.camera,
-          this.world,
-        );
-        if (atk) {
-          this.combat.handleCompanionAttack(atk);
+      // 1. Update all 3 Party Members (Active = Player Input, Inactive = Class-Specific AI Bot)
+      for (const member of this.party.members) {
+        const actions = member.updateMember({
+          dt: simDt,
+          input: this.input,
+          camera: this.engine.camera,
+          world: this.world,
+          enemies: this.enemies,
+          leader: activeLeader,
+          party: this.party.members,
+          hasBrokenEnemyNearby: member.isPlayerControlled && brokenTargetNearby,
+        });
+        for (const act of actions) {
+          this.combat.handlePartyAction(act, this.enemies);
         }
       }
 
-      // 3. Update Enemies (Goblins + Minotaur Boss AI) & process status ticks
+      // 2. Update Enemies (Goblins + Minotaur Boss AI) & process status ticks
       for (const enemy of this.enemies) {
-        const enemyAtk = enemy.updateEnemy(simDt, party, this.engine.camera, this.world);
+        const enemyAtk = enemy.updateEnemy(simDt, partyList, this.engine.camera, this.world);
         if (enemyAtk) {
-          this.combat.handleEnemyAttack(enemyAtk, party);
+          this.combat.handleEnemyAttack(enemyAtk, partyList);
         }
         this.combat.processEntityStatusTicks(enemy, simDt, this.engine.camera);
       }
-      for (const member of party) {
+      for (const member of this.party.members) {
         this.combat.processEntityStatusTicks(member, simDt, this.engine.camera);
       }
 
-      // 4. Update Combat projectiles, VFX, particles & world ambience
-      this.combat.update(simDt, this.enemies);
-      this.world.update(simDt, this.engine.camera);
+      // Auto-handover if the active character falls while another party member still stands
+      if (!this.party.activeMember.alive && this.party.isAnyAlive()) {
+        if (this.party.ensureAliveActiveMember()) {
+          this.audio.playSwitch();
+        }
+      }
 
-      // 5. Check Victory / Defeat conditions
+      // 3. Update Combat projectiles, VFX, particles & world ambience
+      this.combat.update(simDt, this.enemies);
+      this.world.update(simDt, this.engine.camera, dayNightState);
+
+      // 4. Check Victory / Defeat conditions
       if (!this.battleEnded) {
         const anyEnemyAlive = this.enemies.some((e) => e.alive);
         if (!anyEnemyAlive) {
           this.battleEnded = true;
           this.hud.showOutcome(true);
-        } else if (!this.player.alive) {
+        } else if (!this.party.isAnyAlive()) {
           this.battleEnded = true;
           this.hud.showOutcome(false);
         }
       }
     }
 
-    // Camera (including screen shake) & HUD always update smoothly even during hit-stop
-    this.engine.updateCamera(this.player.position, rawDt);
-    this.hud.update(rawDt, this.player, this.companions, this.enemies, brokenTargetNearby);
+    // Camera smoothly interpolates (lerp) to follow whichever party member is currently controlled
+    if (simDt === 0) {
+      this.world.applyDayNight(dayNightState);
+    }
+    const currentActive = this.party.activeMember;
+    this.engine.updateCamera(currentActive.position, rawDt);
+    this.hud.updateTimeOfDay(dayNightState);
+    this.hud.update(rawDt, this.party.members, currentActive, this.enemies, brokenTargetNearby);
     this.engine.render(rawDt);
 
     this.input.endFrame();
@@ -218,4 +255,3 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap();
-

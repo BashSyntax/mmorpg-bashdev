@@ -7,7 +7,7 @@ the built-in 32-bit procedural 8-POV atlases automatically on load:
   public/sprites/{character}/{motion}.png
 
 Characters:
-  hero    -> Vaelen (Knight)          [64x64 per frame -> 256x512 PNG]
+  warrior -> Vaelen (Warrior)         [64x64 per frame -> 256x512 PNG]
   mage    -> Lyra (Frost Mage)        [64x64 per frame -> 256x512 PNG]
   archer  -> Rowan (Venom Archer)     [64x64 per frame -> 256x512 PNG]
   goblin  -> Goblin Raider            [64x64 per frame -> 256x512 PNG]

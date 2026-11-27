@@ -21,6 +21,8 @@ export interface SpriteSheetOptions {
   cols?: number;
   /** Direction POV rows (default 8: S, SW, W, NW, N, NE, E, SE) */
   rows?: number;
+  /** Optional alternate PNG filenames to try inside `/sprites/{characterKey}/` if `{motion}.png` is absent */
+  motionFileCandidates?: Partial<Record<MotionName, string[]>>;
 }
 
 type PixelCanvas = OffscreenCanvas | HTMLCanvasElement;
@@ -63,7 +65,7 @@ export function buildGridTexture(
 
 /**
  * Loads a pre-exported transparent PNG motion atlas directly from `url`
- * (e.g. `/sprites/hero/idle.png`) via `THREE.TextureLoader`, preserving its exact
+ * (e.g. `/sprites/warrior/idle.png`) via `THREE.TextureLoader`, preserving its exact
  * native RGB colors and alpha channel untouched (zero chroma-keying or pixel edits).
  */
 export async function loadSpriteSheet(
@@ -114,9 +116,10 @@ export async function loadSpriteSheet(
 
 /**
  * Loads all 4 motion atlases (`idle`, `walk`, `attack`, `hurt`) for a character from
- * `public/sprites/{characterKey}/{motion}.png` directly via `THREE.TextureLoader`
- * with native alpha preserved, falling back seamlessly per motion to the procedural
- * 8-POV canvas atlas if a PNG is not yet provided.
+ * `public/sprites/{characterKey}/` directly via `THREE.TextureLoader` with native alpha
+ * preserved (no chroma-keying). Tries `{motion}.png` first, then any configured alternate
+ * filenames in `options.motionFileCandidates`. If `hurt.png` is absent while `idle` PNG
+ * loaded, reuses `idle` PNG instead of falling back to procedural sprites.
  */
 export async function loadCharacterAtlasSet(
   characterKey: string,
@@ -124,18 +127,26 @@ export async function loadCharacterAtlasSet(
   options?: SpriteSheetOptions,
 ): Promise<CharacterAtlasSet> {
   const results = await Promise.all(
-    ALL_MOTIONS.map((motion) =>
-      loadSpriteSheet(`/sprites/${characterKey}/${motion}.png`, {
-        cols: 4,
-        rows: 8,
-        ...options,
-      }),
-    ),
+    ALL_MOTIONS.map(async (motion) => {
+      const candidates = [
+        `${motion}.png`,
+        ...(options?.motionFileCandidates?.[motion] ?? []),
+      ];
+      for (const fileName of candidates) {
+        const url = `/sprites/${encodeURIComponent(characterKey)}/${encodeURIComponent(fileName)}`;
+        const asset = await loadSpriteSheet(url, {
+          cols: 4,
+          rows: 8,
+          ...options,
+        });
+        if (asset) return asset;
+      }
+      return null;
+    }),
   );
 
-  // If idle.png was loaded from external PNGs but hurt.png was not generated yet,
-  // reuse idle.png for hurt (which already flashes & recoils cleanly) so there is
-  // never a visual mismatch between PNG and procedural sprites.
+  // If idle PNG loaded but hurt.png is absent, reuse idle PNG (paired with hit-flash & recoil)
+  // so the character never mixes PNG and procedural art.
   const idlePng = results[0];
   const resolvedHurt = results[3] ?? idlePng;
 
@@ -155,10 +166,10 @@ export async function loadCharacterAtlasSet(
     console.info(
       `[SpriteSheetLoader] Character "${characterKey}" native PNG textures bound:`,
       {
-        idle: `${idleAsset.source} (${idleAsset.texture.uuid.slice(0, 8)})`,
-        walk: `${walkAsset.source} (${walkAsset.texture.uuid.slice(0, 8)})`,
-        attack: `${attackAsset.source} (${attackAsset.texture.uuid.slice(0, 8)})`,
-        hurt: `${hurtAsset.source} (${hurtAsset.texture.uuid.slice(0, 8)})`,
+        idle: `${idleAsset.source} (${Math.round(idleAsset.frameWidth)}x${Math.round(idleAsset.frameHeight)})`,
+        walk: `${walkAsset.source} (${Math.round(walkAsset.frameWidth)}x${Math.round(walkAsset.frameHeight)})`,
+        attack: `${attackAsset.source} (${Math.round(attackAsset.frameWidth)}x${Math.round(attackAsset.frameHeight)})`,
+        hurt: `${hurtAsset.source} (${Math.round(hurtAsset.frameWidth)}x${Math.round(hurtAsset.frameHeight)})`,
       },
     );
   }

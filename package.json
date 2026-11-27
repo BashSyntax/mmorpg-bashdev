@@ -7,11 +7,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "generate:hero": "tsx scripts/generate-hero.ts",
+    "generate:warrior": "tsx scripts/generate-hero.ts",
     "gen:idle": "tsx scripts/generate-hero.ts --only=idle --force",
     "gen:walk": "tsx scripts/generate-hero.ts --only=walk --force",
     "gen:attack": "tsx scripts/generate-hero.ts --only=attack --force",
-    "stitch:hero": "tsx scripts/generate-hero.ts --stitch-only",
+    "stitch:warrior": "tsx scripts/generate-hero.ts --stitch-only",
     "gen:char": "tsx scripts/generate-character.ts",
     "generate:prompt": "tsx scripts/prompt-generator/cli.ts"
   },

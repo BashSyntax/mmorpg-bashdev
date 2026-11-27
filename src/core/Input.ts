@@ -3,17 +3,27 @@ import * as THREE from 'three';
 export class InputManager {
   private keysDown = new Set<string>();
   private keysPressed = new Set<string>();
+  private mouseLeftPressed = false;
+  private mouseRightPressed = false;
+  private readonly canvas: HTMLCanvasElement | null;
 
-  constructor() {
+  constructor(canvas?: HTMLCanvasElement) {
+    this.canvas = canvas ?? null;
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+
+    if (this.canvas) {
+      this.canvas.addEventListener('mousedown', this.onMouseDown);
+      this.canvas.addEventListener('contextmenu', this.onContextMenu);
+    }
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
     const code = e.code;
     if (
       code === 'Space' ||
+      code === 'Tab' ||
       code === 'ArrowUp' ||
       code === 'ArrowDown' ||
       code === 'ArrowLeft' ||
@@ -31,9 +41,23 @@ export class InputManager {
     this.keysDown.delete(e.code);
   };
 
+  private onMouseDown = (e: MouseEvent): void => {
+    if (e.button === 0) {
+      this.mouseLeftPressed = true;
+    } else if (e.button === 2) {
+      this.mouseRightPressed = true;
+    }
+  };
+
+  private onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault();
+  };
+
   private onBlur = (): void => {
     this.keysDown.clear();
     this.keysPressed.clear();
+    this.mouseLeftPressed = false;
+    this.mouseRightPressed = false;
   };
 
   isDown(code: string): boolean {
@@ -56,30 +80,59 @@ export class InputManager {
     return out;
   }
 
+  /** Basic Attack: J or Left Click on game canvas */
   consumeAttack(): boolean {
-    return this.wasPressed('Space') || this.wasPressed('KeyJ');
+    return this.wasPressed('KeyJ') || this.mouseLeftPressed;
   }
 
+  /** Class Skill / FINISH!: K or Right Click on game canvas */
   consumeSpecial(): boolean {
-    return this.wasPressed('KeyK');
+    return this.wasPressed('KeyK') || this.mouseRightPressed;
   }
 
+  /** Dash: Space (with Shift alias) */
   consumeDash(): boolean {
-    return this.wasPressed('ShiftLeft') || this.wasPressed('ShiftRight');
+    return (
+      this.wasPressed('Space') ||
+      this.wasPressed('ShiftLeft') ||
+      this.wasPressed('ShiftRight')
+    );
+  }
+
+  /** Direct Party Switch: 1 -> Warrior (0), 2 -> Mage (1), 3 -> Archer (2) */
+  consumeSwitchSlot(): number | null {
+    if (this.wasPressed('Digit1')) return 0;
+    if (this.wasPressed('Digit2')) return 1;
+    if (this.wasPressed('Digit3')) return 2;
+    return null;
+  }
+
+  /** Cycle to next alive party member: Tab */
+  consumeCycleParty(): boolean {
+    return this.wasPressed('Tab');
   }
 
   consumeRestart(): boolean {
     return this.wasPressed('KeyR');
   }
 
+  consumeAdvanceTime(): boolean {
+    return this.wasPressed('KeyT');
+  }
+
   endFrame(): void {
     this.keysPressed.clear();
+    this.mouseLeftPressed = false;
+    this.mouseRightPressed = false;
   }
 
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    if (this.canvas) {
+      this.canvas.removeEventListener('mousedown', this.onMouseDown);
+      this.canvas.removeEventListener('contextmenu', this.onContextMenu);
+    }
   }
 }
-

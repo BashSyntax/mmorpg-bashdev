@@ -30,11 +30,11 @@ GEMINI_API_KEY=your_gemini_api_key_here
 # Optional: override the Gemini image model (default: gemini-2.5-flash-image)
 GEMINI_IMAGE_MODEL=gemini-2.5-flash-image
 
-# Optional: for `npm run generate:hero` (PixelLab.ai v1 API; auto-falls back locally if omitted)
+# Optional: for `npm run generate:warrior` (PixelLab.ai v1 API; auto-falls back locally if omitted)
 PIXELLAB_API_KEY=your_pixellab_api_key_here
 ```
 
-> **Note:** `.env` and `.cache/` are listed in `.gitignore` and are never committed. If `PIXELLAB_API_KEY` is omitted, `generate:hero --provider=auto` automatically falls back to the free local 8-POV generator.
+> **Note:** `.env` and `.cache/` are listed in `.gitignore` and are never committed. If `PIXELLAB_API_KEY` is omitted, `generate:warrior --provider=auto` automatically falls back to the free local 8-POV generator.
 
 ---
 
@@ -47,11 +47,11 @@ PIXELLAB_API_KEY=your_pixellab_api_key_here
 | `npm run dev` | `vite` | Start the Vite dev server (`http://localhost:5173/`). |
 | `npm run build` | `tsc --noEmit && vite build` | Run TypeScript type-checking and production bundle build. |
 | `npm run preview` | `vite preview` | Serve the production build from `dist/`. |
-| `npm run generate:hero` | `tsx scripts/generate-hero.ts` | Run the full 8-POV Hero pipeline (`--provider=auto`, preserves cached frames). |
+| `npm run generate:warrior` | `tsx scripts/generate-hero.ts` | Run the full 8-POV Warrior pipeline (`--provider=auto`, preserves cached frames). |
 | `npm run gen:idle` | `tsx scripts/generate-hero.ts --only=idle --force` | Clear and regenerate **only** `idle` frames from `base/`, then re-stitch `idle.png`. |
 | `npm run gen:walk` | `tsx scripts/generate-hero.ts --only=walk --force` | Clear and regenerate **only** `walk` frames from `base/`, then re-stitch `walk.png`. |
 | `npm run gen:attack` | `tsx scripts/generate-hero.ts --only=attack --force` | Clear and regenerate **only** `attack` frames from `base/`, then re-stitch `attack.png`. |
-| `npm run stitch:hero` | `tsx scripts/generate-hero.ts --stitch-only` | Skip all generation and re-stitch `public/sprites/hero/{idle,walk,attack}.png` from cached frames. |
+| `npm run stitch:warrior` | `tsx scripts/generate-hero.ts --stitch-only` | Skip all generation and re-stitch `public/sprites/warrior/{idle,walk,attack}.png` from cached frames. |
 | `npm run gen:char` | `tsx scripts/generate-character.ts` | Generate a brand-new 8-POV 32-bit anime JRPG character via **Google Gemini Image API** (`@google/genai`) + `sharp` pixel-art cleanup. |
 
 ### Supported CLI Flags (`scripts/generate-hero.ts`)
@@ -64,8 +64,8 @@ Pass flags to any npm script after `--`:
 | `--provider=<mode>` | `auto` *(default)* \| `local` \| `pixellab` | **`auto`**: use PixelLab cache & API first, auto-switching to `scripts/local-skill-generator.ts` on quota/credit/rate limits (`402`/`403`/`429`) or missing key.<br>**`local`**: skip PixelLab completely and generate all frames locally (unlimited, free).<br>**`pixellab`**: strict PixelLab API only (exits on quota/limit error). |
 | `--only=<targets>` | `all` *(default)* or comma-separated `base`, `idle`, `walk`, `attack` | Process **only** the listed target(s). Untargeted folders (e.g., `base/` or `attack/`) are never modified or deleted; `base/` is read strictly read-only when omitted. |
 | `--force` | boolean *(off)* | Clear and regenerate cached PNGs **only** inside the folder(s) selected by `--only`. |
-| `--stitch-only` | boolean *(off)* | Skip all API/local generation and immediately re-stitch `public/sprites/hero/<motion>.png` from existing cached PNGs (can be combined with `--only=idle`). |
-| `--out-dir=<path>` | `public/sprites/hero` *(default)* | Write stitched PNG atlases to a custom output folder (handy for testing without overwriting live sprites). |
+| `--stitch-only` | boolean *(off)* | Skip all API/local generation and immediately re-stitch `public/sprites/warrior/<motion>.png` from existing cached PNGs (can be combined with `--only=idle`). |
+| `--out-dir=<path>` | `public/sprites/warrior` *(default)* | Write stitched PNG atlases to a custom output folder (handy for testing without overwriting live sprites). |
 
 ### Gemini AI 8-POV Character Generator (`scripts/generate-character.ts`)
 
@@ -113,7 +113,7 @@ Create authentic **32-bit Japanese Anime JRPG** characters (*Octopath Traveler*,
 │       ├── walk/{S..SE}_{0..3}.png        # 32 cleaned isolated walk frames
 │       └── attack/{S..SE}_{0..3}.png      # 32 cleaned isolated attack frames
 ├── public/sprites/
-│   ├── hero/                              # Hero stitched atlases auto-loaded by Three.js
+│   ├── warrior/                           # Warrior stitched atlases auto-loaded by Three.js
 │   │   ├── idle.png                       # 256x512px RGBA (4 cols x 8 rows @ 64x64px)
 │   │   ├── walk.png                       # 256x512px RGBA (4 cols x 8 rows @ 64x64px)
 │   │   └── attack.png                     # 256x512px RGBA (4 cols x 8 rows @ 64x64px)
@@ -123,7 +123,7 @@ Create authentic **32-bit Japanese Anime JRPG** characters (*Octopath Traveler*,
 │       └── attack.png
 ├── scripts/
 │   ├── generate-hero.ts                   # PixelLab + auto-fallback CLI orchestrator & sharp stitcher
-│   ├── local-skill-generator.ts           # Offline 64x64px 8-POV hero fallback generator
+│   ├── local-skill-generator.ts           # Offline 64x64px 8-POV warrior fallback generator
 │   └── generate-character.ts              # Gemini AI (@google/genai) 2-step 8-POV character generator & sharp cleaner
 └── src/                                   # Game runtime (core, assets, world, entities, combat, ui)
 ```
@@ -141,7 +141,7 @@ Create authentic **32-bit Japanese Anime JRPG** characters (*Octopath Traveler*,
 | `6` | `east` (`E`) | Side-Right |
 | `7` | `south-east` (`SE`) | Front-Right diagonal |
 
-All loaded textures use `THREE.NearestFilter`, `generateMipmaps = false`, `alphaTest: 0.5`, and synchronized `MeshDepthMaterial` shadows (`castShadow = true`). If any PNG is missing from `public/sprites/hero/`, the game automatically falls back to built-in 64×64px procedural 8-POV atlases.
+All loaded textures use `THREE.NearestFilter`, `generateMipmaps = false`, `alphaTest: 0.5`, and synchronized `MeshDepthMaterial` shadows (`castShadow = true`). If any PNG is missing from `public/sprites/warrior/`, the game automatically falls back to built-in 64×64px procedural 8-POV atlases.
 
 ---
 
@@ -149,7 +149,7 @@ All loaded textures use `THREE.NearestFilter`, `generateMipmaps = false`, `alpha
 
 ### Preview the pipeline without spending API credits
 ```bash
-npm run generate:hero -- --dry-run
+npm run generate:warrior -- --dry-run
 ```
 
 ### Regenerate ONLY `idle` or `walk` (leaving `base/` & `attack/` untouched)
@@ -161,21 +161,21 @@ npm run gen:idle
 npm run gen:walk
 
 # Regenerate & re-stitch both idle.png and walk.png together
-npm run generate:hero -- --only=idle,walk --force
+npm run generate:warrior -- --only=idle,walk --force
 ```
 
 ### Manually edit a cached frame and re-stitch into the game (0 API calls)
 ```bash
 # 1. Edit any 64x64 frame inside .cache/pixellab/idle/ (or walk/ / attack/)
 # 2. Re-stitch all 3 atlases (or only the motion you edited):
-npm run stitch:hero
-npm run stitch:hero -- --only=idle
+npm run stitch:warrior
+npm run stitch:warrior -- --only=idle
 ```
 
 ### Generate completely offline / free using the local 8-POV skill
 ```bash
-# Generate all 3 hero sheets locally (samples palette from .cache/pixellab/base/south.png if present)
-npm run generate:hero -- --provider=local
+# Generate all 3 warrior sheets locally (samples palette from .cache/pixellab/base/south.png if present)
+npm run generate:warrior -- --provider=local
 
 # Regenerate only idle locally without touching attack.png
 npm run gen:idle -- --provider=local
@@ -216,9 +216,14 @@ npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, hel
 
 | Input | Action |
 | :--- | :--- |
-| `W` `A` `S` `D` / `Arrow Keys` | Move in 8 camera-relative directions |
-| `Space` / `J` | 3-Hit directional sword combo (soft-locks onto nearby targets) |
-| `K` | Special Skill (**Aether Whirlwind**) — triggers **`FINISH!`** execution on `BREAK!` enemies |
-| `Shift` | Dash with brief invulnerability frames |
+| `W` `A` `S` `D` / `Arrow Keys` | Move active party member in 8 camera-relative directions |
+| `Space` (or `Shift`) | Dash with brief invulnerability frames |
+| `J` / `Left Click` | **Basic Attack** — **Warrior:** 3-hit sword combo · **Mage:** directional magic bolt · **Archer:** fast directional arrow shot |
+| `K` / `Right Click` | **Class Skill** (**Warrior:** Aether Slash AoE · **Mage:** Arcane Nova AoE burst · **Archer:** Triple-Spread Piercing Shot) — triggers **`FINISH!`** execution on `BREAK!` enemies |
+| `1` | Switch control to **Warrior** (inactive members seamlessly switch to class AI) |
+| `2` | Switch control to **Mage** (inactive members seamlessly switch to class AI) |
+| `3` | Switch control to **Archer** (inactive members seamlessly switch to class AI) |
+| `Tab` | Cycle control to the next alive party member (`Warrior → Mage → Archer → Warrior`) |
+| `T` | Advance Time-of-Day phase (`Day → Sunset → Night → Morning`) |
 | `R` | Restart battle |
 

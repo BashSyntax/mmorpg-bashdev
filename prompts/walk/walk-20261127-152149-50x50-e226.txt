@@ -1,0 +1,34 @@
+Gunakan desain karakter, warna, proporsi tubuh, perlengkapan, dan gaya 32-bit pixel art yang SAMA PERSIS dengan gambar referensi ini untuk membuat sprite sheet animasi BERJALAN (walk).
+
+Detail animasi: langkah berjalan normal yang stabil dan natural sesuai karakteristik karakter pada referensi.
+
+Aturan wajib:
+- Layout grid ketat: 4 kolom x 8 baris (total tepat 32 sprite), dimensi tiap sel seragam 50x50 piksel (total kanvas sprite sheet 200x400 piksel).
+- Ukuran, proporsi tubuh, dan titik pivot karakter harus konsisten, sejajar rapi di tengah setiap sel.
+- 1 baris = 1 arah hadap (POV) yang TERKUNCI SAMA di ke-4 kolomnya (JANGAN memutar arah hadap karakter ke samping/belakang antar frame dalam satu baris, termasuk saat melakukan serangan atau gerakan dinamis).
+- 4 kolom mewakili 4 frame animasi secara berurutan dari kiri ke kanan.
+- Animasi di 4 kolom:
+  - Kolom 1: kaki kiri melangkah ke depan.
+  - Kolom 2: transisi gerakan langkah.
+  - Kolom 3: kaki kanan melangkah ke depan.
+  - Kolom 4: transisi kembali menuju frame pertama.
+- Gerakan kaki harus terlihat jelas di setiap arah hadap.
+- Pakaian, rambut, jubah, dan aksesori bergerak natural mengikuti langkah apabila tersedia.
+- Senjata atau perlengkapan tetap dipegang dengan tenang di posisi siap dan TIDAK menyerang.
+- Urutan 8 baris dari atas ke bawah wajib mengikuti standar arah hadap persis seperti gambar referensi (S, SW, W, NW, N, NE, E, SE):
+  1. Baris 1: Hadap Depan (South / S).
+  2. Baris 2: Hadap Serong Depan-Kiri (South-West / SW).
+  3. Baris 3: Hadap Kiri (West / W).
+  4. Baris 4: Hadap Serong Belakang-Kiri (North-West / NW).
+  5. Baris 5: Hadap Belakang (North / N).
+  6. Baris 6: Hadap Serong Belakang-Kanan (North-East / NE).
+  7. Baris 7: Hadap Kanan (East / E).
+  8. Baris 8: Hadap Serong Depan-Kanan (South-East / SE).
+- Khusus baris 4, 5, dan 6 (NW, N, NE), karakter wajib tetap memperlihatkan bagian punggung pada seluruh 4 kolom; jika karakter memiliki jubah, tas, sayap, atau perlengkapan punggung, bagian belakangnya harus selalu terlihat jelas.
+- Pertahankan desain karakter, warna, proporsi tubuh, anatomi, dan perlengkapan asli persis seperti gambar idle referensi.
+- Jangan mengubah desain karakter atau menambahkan senjata, pakaian, maupun aksesori yang tidak diminta.
+- Animasi harus seamless loop (transisi dari Kolom 4 kembali ke Kolom 1 terasa halus dan menyambung).
+- Senjata, anggota tubuh, dan efek visual tidak boleh melewati batas sel masing-masing; tidak boleh ada sprite yang terpotong atau bertumpuk.
+- Tidak ada background / background benar-benar transparan dengan alpha channel (format PNG RGBA).
+- Tanpa garis grid, tanpa bayangan lantai, tanpa teks, tanpa watermark, dan tanpa nomor frame.
+- Crisp pixel art dengan pinggiran piksel tajam, tanpa blur atau efek antialiasing berlebihan.

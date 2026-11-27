@@ -11,17 +11,17 @@ import {
 } from './local-skill-generator';
 
 /* ============================================================================
- * PIXELLAB.AI v1 8-POV HERO SPRITE GENERATOR (SELECTIVE + AUTO LOCAL FALLBACK)
+ * PIXELLAB.AI v1 8-POV WARRIOR SPRITE GENERATOR (SELECTIVE + AUTO LOCAL FALLBACK)
  *
  * Usage:
- *   npm run generate:hero                                   # Full auto pipeline
- *   npm run gen:idle                                        # Regenerate & stitch ONLY idle
- *   npm run gen:walk                                        # Regenerate & stitch ONLY walk
- *   npm run gen:attack                                      # Regenerate & stitch ONLY attack
- *   npm run stitch:hero                                     # Re-stitch from existing cache (0 API)
- *   npm run generate:hero -- --only=idle,walk --force       # Selective multi-motion regen
- *   npm run generate:hero -- --only=idle --provider=local   # Free local regen for idle only
- *   npm run generate:hero -- --stitch-only --only=idle      # Re-stitch idle.png only
+ *   npm run generate:warrior                                   # Full auto pipeline
+ *   npm run gen:idle                                           # Regenerate & stitch ONLY idle
+ *   npm run gen:walk                                           # Regenerate & stitch ONLY walk
+ *   npm run gen:attack                                         # Regenerate & stitch ONLY attack
+ *   npm run stitch:warrior                                     # Re-stitch from existing cache (0 API)
+ *   npm run generate:warrior -- --only=idle,walk --force       # Selective multi-motion regen
+ *   npm run generate:warrior -- --only=idle --provider=local   # Free local regen for idle only
+ *   npm run generate:warrior -- --stitch-only --only=idle      # Re-stitch idle.png only
  * ==========================================================================*/
 
 const API_BASE = 'https://api.pixellab.ai/v1';
@@ -35,7 +35,7 @@ const SEED = 4242;
 const PIXELLAB_CACHE_ROOT = path.resolve(process.cwd(), '.cache/pixellab');
 const PIXELLAB_BASE_DIR = path.join(PIXELLAB_CACHE_ROOT, 'base');
 const LOCAL_CACHE_ROOT = path.resolve(process.cwd(), '.cache/local-fallback');
-const DEFAULT_OUTPUT_DIR = path.resolve(process.cwd(), 'public/sprites/hero');
+const DEFAULT_OUTPUT_DIR = path.resolve(process.cwd(), 'public/sprites/warrior');
 
 /** Exact 8-POV row order matching src/entities/Direction8.ts (Row 0..7) */
 const DIRECTIONS: readonly LocalDirection[] = [

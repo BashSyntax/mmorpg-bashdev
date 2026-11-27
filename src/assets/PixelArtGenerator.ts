@@ -29,7 +29,7 @@ export type {
 
 export interface GameAssets {
   sprites: {
-    knight: CharacterAtlasSet;
+    warrior: CharacterAtlasSet;
     mage: CharacterAtlasSet;
     archer: CharacterAtlasSet;
     goblin: CharacterAtlasSet;
@@ -41,12 +41,12 @@ export interface GameAssets {
 
 /**
  * Loads 8-POV motion atlases from `public/sprites/{character}/{motion}.png` if present,
- * falling back seamlessly per motion to our 32-bit 64x64 (heroes/goblins) & 128x128 (Boss)
+ * falling back seamlessly per motion to our 32-bit 64x64 (party/goblins) & 128x128 (Boss)
  * hue-shifted 8-POV atlases, along with 64x64 PBR terrain tilesets, props, and pixel VFX.
  */
 export async function loadGameAssets(): Promise<GameAssets> {
-  const [knight, mage, archer, goblin, minotaur] = await Promise.all([
-    loadCharacterAtlasSet('hero', createKnightAtlasSet64),
+  const [warrior, mage, archer, goblin, minotaur] = await Promise.all([
+    loadCharacterAtlasSet('warrior', createKnightAtlasSet64),
     loadCharacterAtlasSet('mage', createMageAtlasSet64),
     loadCharacterAtlasSet('archer', createArcherAtlasSet64),
     loadCharacterAtlasSet('goblin', createGoblinAtlasSet64),
@@ -55,7 +55,7 @@ export async function loadGameAssets(): Promise<GameAssets> {
 
   return {
     sprites: {
-      knight,
+      warrior,
       mage,
       archer,
       goblin,

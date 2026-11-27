@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
+import type { DayNightState } from '../systems/DayNightCycle';
 
 export interface CircleObstacle {
   x: number;
@@ -9,7 +10,15 @@ export interface CircleObstacle {
 
 interface BrazierAnim {
   fireMesh: THREE.Mesh;
+  fireMat: THREE.MeshBasicMaterial;
   fireTex: THREE.CanvasTexture;
+  coalMat: THREE.MeshBasicMaterial;
+  light: THREE.PointLight;
+  phase: number;
+}
+
+interface LanternAnim {
+  glassMat: THREE.MeshStandardMaterial;
   light: THREE.PointLight;
   phase: number;
 }
@@ -20,6 +29,11 @@ interface FootprintItem {
   life: number;
   maxLife: number;
 }
+
+const COAL_OFF_COLOR = new THREE.Color('#2b2326');
+const COAL_LIT_COLOR = new THREE.Color('#ff8a2b');
+const LANTERN_GLASS_OFF = new THREE.Color('#4a5568');
+const LANTERN_GLASS_LIT = new THREE.Color('#ffd478');
 
 function makeTilesetMaterial(
   tileset: PBRPixelTileset,
@@ -49,7 +63,11 @@ export class ArenaWorld {
   private readonly billboardProps: THREE.Mesh[] = [];
   private readonly swayingFoliage: Array<{ mesh: THREE.Mesh; phase: number; amp: number }> = [];
   private readonly braziers: BrazierAnim[] = [];
+  private readonly lanterns: LanternAnim[] = [];
+  private readonly pillarRuneMats: THREE.MeshBasicMaterial[] = [];
+  private arcaneRingMat!: THREE.MeshBasicMaterial;
   private readonly dustParticles: THREE.Points;
+  private readonly dustMat: THREE.PointsMaterial;
   private readonly dustBasePositions: Float32Array;
   private elapsed = 0;
 
@@ -61,6 +79,7 @@ export class ArenaWorld {
     this.buildFoliage(assets);
     const dust = this.buildSunlightDust();
     this.dustParticles = dust.points;
+    this.dustMat = dust.material;
     this.dustBasePositions = dust.basePositions;
     this.group.add(this.dustParticles);
   }
@@ -104,17 +123,17 @@ export class ArenaWorld {
       this.group.add(stepMesh);
     }
 
-    // 5. Subtle glowing pixel arcane inlay ring at center courtyard (y = 0.11)
+    // 5. Reactive glowing pixel arcane inlay ring at center courtyard (y = 0.11)
     const ringGeo = new THREE.PlaneGeometry(7.8, 7.8);
-    const ringMat = new THREE.MeshBasicMaterial({
+    this.arcaneRingMat = new THREE.MeshBasicMaterial({
       map: assets.vfx.arcaneCircle,
-      color: '#63d2ff',
+      color: '#73dcff',
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.24,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
+    const ring = new THREE.Mesh(ringGeo, this.arcaneRingMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.11;
     this.group.add(ring);
@@ -192,10 +211,23 @@ export class ArenaWorld {
       cap.receiveShadow = true;
       this.group.add(cap);
 
+      // Carved glowing arcane rune strip on front face of each ancient pillar
+      const runeMat = new THREE.MeshBasicMaterial({
+        color: '#78e8ff',
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const runeStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.24, Math.min(1.6, p.h * 0.55)), runeMat);
+      runeStrip.position.set(p.x, 0.42 + p.h * 0.54, p.z + 0.545);
+      this.group.add(runeStrip);
+      this.pillarRuneMats.push(runeMat);
+
       this.obstacles.push({ x: p.x, z: p.z, radius: 0.95 });
     }
 
-    // 2. Glowing Medieval Iron Braziers / Lanterns with Animated Pixel Fire + Flickering PointLight!
+    // 2. Reactive Medieval Iron Braziers with Animated Pixel Fire + Flickering PointLight
     const brazierCoords: Array<[number, number]> = [
       [-6.8, -6.4],
       [6.8, -6.4],
@@ -218,15 +250,13 @@ export class ArenaWorld {
       bowl.receiveShadow = true;
       this.group.add(bowl);
 
-      // Glowing ember coals inside bowl
-      const coal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.42, 0.08, 8),
-        new THREE.MeshBasicMaterial({ color: '#ff7b29' }),
-      );
+      // Ember coals inside bowl (dark charcoal by day, glowing hot embers at sunset/night)
+      const coalMat = new THREE.MeshBasicMaterial({ color: COAL_OFF_COLOR.clone() });
+      const coal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 8), coalMat);
       coal.position.set(bx, 1.26, bz);
       this.group.add(coal);
 
-      // Animated 4-frame crisp pixel fire billboard
+      // Animated 4-frame crisp pixel fire billboard (hidden in bright daytime)
       const fireTex = assets.env.brazierFireSheet.clone();
       fireTex.needsUpdate = true;
       fireTex.magFilter = THREE.NearestFilter;
@@ -239,18 +269,67 @@ export class ArenaWorld {
         map: fireTex,
         alphaTest: 0.35,
         transparent: true,
+        opacity: 0,
         side: THREE.DoubleSide,
       });
       const fireMesh = new THREE.Mesh(fireGeo, fireMat);
       fireMesh.position.set(bx, 1.24, bz);
+      fireMesh.visible = false;
       this.group.add(fireMesh);
 
-      const light = new THREE.PointLight('#ff9a3b', 4.6, 11.5, 1.6);
+      const light = new THREE.PointLight('#ff9a3b', 0, 14.5, 1.5);
       light.position.set(bx, 2.05, bz);
       this.group.add(light);
 
-      this.braziers.push({ fireMesh, fireTex, light, phase: idx * 1.7 });
+      this.braziers.push({ fireMesh, fireMat, fireTex, coalMat, light, phase: idx * 1.7 });
       this.obstacles.push({ x: bx, z: bz, radius: 0.62 });
+    });
+
+    // 2b. Medieval Iron Shrine Lantern Posts flanking the North Stone Steps
+    const lanternCoords: Array<[number, number]> = [
+      [-3.1, -10.2],
+      [3.1, -10.2],
+    ];
+    lanternCoords.forEach(([lx, lz], idx) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 2.55, 6), ironMat);
+      post.position.set(lx, 1.28, lz);
+      post.castShadow = true;
+      post.receiveShadow = true;
+      this.group.add(post);
+
+      const inwardSign = lx < 0 ? 1 : -1;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.09, 0.09), ironMat);
+      arm.position.set(lx + inwardSign * 0.28, 2.48, lz);
+      arm.castShadow = true;
+      this.group.add(arm);
+
+      const lanternX = lx + inwardSign * 0.52;
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.22, 6), ironMat);
+      hood.position.set(lanternX, 2.34, lz);
+      hood.castShadow = true;
+      this.group.add(hood);
+
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: LANTERN_GLASS_OFF.clone(),
+        emissive: new THREE.Color('#ffaa38'),
+        emissiveIntensity: 0,
+        roughness: 0.35,
+        metalness: 0.1,
+      });
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.36, 6), glassMat);
+      glass.position.set(lanternX, 2.08, lz);
+      this.group.add(glass);
+
+      const bottomCap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.08, 6), ironMat);
+      bottomCap.position.set(lanternX, 1.87, lz);
+      this.group.add(bottomCap);
+
+      const light = new THREE.PointLight('#ffb14a', 0, 13, 1.5);
+      light.position.set(lanternX, 2.08, lz);
+      this.group.add(light);
+
+      this.lanterns.push({ glassMat, light, phase: idx * 2.3 + 0.9 });
+      this.obstacles.push({ x: lx, z: lz, radius: 0.36 });
     });
 
     // 3. Weathered Wooden Signpost near arena entrance
@@ -415,7 +494,11 @@ export class ArenaWorld {
     }
   }
 
-  private buildSunlightDust(): { points: THREE.Points; basePositions: Float32Array } {
+  private buildSunlightDust(): {
+    points: THREE.Points;
+    material: THREE.PointsMaterial;
+    basePositions: Float32Array;
+  } {
     const count = 95;
     const positions = new Float32Array(count * 3);
     const basePositions = new Float32Array(count * 3);
@@ -434,14 +517,14 @@ export class ArenaWorld {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const mat = new THREE.PointsMaterial({
-      color: '#ffe9a8',
+      color: '#ffffff',
       size: 0.16,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.36,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    return { points: new THREE.Points(geo, mat), basePositions };
+    return { points: new THREE.Points(geo, mat), material: mat, basePositions };
   }
 
   /** Spawns a crisp fading pixel footprint decal on the sandy/grassy arena floor */
@@ -486,7 +569,65 @@ export class ArenaWorld {
     }
   }
 
-  update(dt: number, camera: THREE.Camera): void {
+  /** Immediately sync reactive braziers, shrine lanterns, magic runes, and motes to time of day. */
+  applyDayNight(dayNight: DayNightState): void {
+    const glow = dayNight.propLightFactor;
+    const runeGlow = dayNight.runeGlowFactor;
+    const runePulse = 0.5 + 0.5 * Math.sin(this.elapsed * 2.4);
+
+    // 1. Medieval Braziers: dimmed/off in Day & Morning, roaring warm flicker at Sunset & Night
+    for (const b of this.braziers) {
+      const lit = glow > 0.03;
+      b.fireMesh.visible = lit;
+      b.coalMat.color.copy(COAL_OFF_COLOR).lerp(COAL_LIT_COLOR, glow);
+
+      if (lit) {
+        const frame = Math.floor(this.elapsed * 9 + b.phase * 3) % 4;
+        b.fireTex.offset.x = frame * 0.25;
+        const scale = 0.45 + glow * 0.6;
+        b.fireMesh.scale.setScalar(scale);
+        b.fireMat.opacity = Math.min(1, glow * 1.45);
+
+        const flicker =
+          Math.sin(this.elapsed * 14 + b.phase) * 0.65 +
+          Math.cos(this.elapsed * 23 + b.phase * 1.7) * 0.4;
+        b.light.intensity = Math.max(0, glow * (6.4 + flicker));
+        b.light.distance = 10.5 + glow * 5.0;
+      } else {
+        b.fireMat.opacity = 0;
+        b.light.intensity = 0;
+      }
+    }
+
+    // 2. Medieval Iron Shrine Lanterns
+    for (const l of this.lanterns) {
+      l.glassMat.color.copy(LANTERN_GLASS_OFF).lerp(LANTERN_GLASS_LIT, glow);
+      if (glow > 0.03) {
+        const flicker =
+          Math.sin(this.elapsed * 11 + l.phase) * 0.35 +
+          Math.cos(this.elapsed * 19 + l.phase * 1.3) * 0.22;
+        l.glassMat.emissiveIntensity = glow * (2.1 + flicker * 0.35);
+        l.light.intensity = Math.max(0, glow * (5.0 + flicker));
+        l.light.distance = 9.5 + glow * 4.5;
+      } else {
+        l.glassMat.emissiveIntensity = 0;
+        l.light.intensity = 0;
+      }
+    }
+
+    // 3. Glowing Magic Runes (courtyard arcane circle + carved pillar sigils)
+    this.arcaneRingMat.opacity = 0.14 + runeGlow * (0.64 + runePulse * 0.14);
+    const pillarOpacity = 0.08 + runeGlow * (0.76 + runePulse * 0.14);
+    for (const runeMat of this.pillarRuneMats) {
+      runeMat.opacity = pillarOpacity;
+    }
+
+    // 4. Atmospheric dust / firefly motes
+    this.dustMat.color.copy(dayNight.dustColor);
+    this.dustMat.opacity = dayNight.dustOpacity;
+  }
+
+  update(dt: number, camera: THREE.Camera, dayNight: DayNightState): void {
     this.elapsed += dt;
 
     // Billboard foliage & wooden props toward camera
@@ -501,19 +642,14 @@ export class ArenaWorld {
       f.mesh.rotation.z = Math.sin(this.elapsed * 2.3 + f.phase) * f.amp;
     }
 
-    // Animated 4-frame medieval brazier pixel flames + warm PointLight flicker
+    // Billboard brazier flame quads toward camera
     for (const b of this.braziers) {
       const dx = camera.position.x - b.fireMesh.position.x;
       const dz = camera.position.z - b.fireMesh.position.z;
       b.fireMesh.rotation.y = Math.atan2(dx, dz);
-
-      const frame = Math.floor(this.elapsed * 9 + b.phase * 3) % 4;
-      b.fireTex.offset.x = frame * 0.25;
-      b.light.intensity =
-        4.4 +
-        Math.sin(this.elapsed * 14 + b.phase) * 0.55 +
-        Math.cos(this.elapsed * 23 + b.phase * 1.7) * 0.35;
     }
+
+    this.applyDayNight(dayNight);
 
     // Fade & clean up pixel footprints
     for (let i = this.footprints.length - 1; i >= 0; i--) {
@@ -528,7 +664,7 @@ export class ArenaWorld {
       }
     }
 
-    // Drifting golden sunlit dust motes
+    // Drifting atmospheric sunlit dust / night firefly motes
     const posAttr = this.dustParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < posAttr.count; i++) {
       const bx = this.dustBasePositions[i * 3];
