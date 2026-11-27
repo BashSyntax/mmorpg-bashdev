@@ -18,12 +18,15 @@ type AIState = 'chase' | 'windup' | 'attack' | 'charge' | 'recover';
 
 export class Enemy extends Entity {
   public readonly kind: EnemyKind;
+  public readonly expReward: number;
   private aiState: AIState = 'chase';
   private stateTimer = 0;
   private attackCooldown = 1.0;
   private chargeDir = new THREE.Vector3(0, 0, 1);
   private bossPatternIndex = 0;
   private telegraphMesh: THREE.Mesh;
+  private spawnFadeTimer = 0;
+  private spawnFadeDuration = 0;
 
   constructor(kind: EnemyKind, id: string, spawnPos: THREE.Vector3, assets: GameAssets) {
     const isBoss = kind === 'minotaur';
@@ -40,7 +43,7 @@ export class Enemy extends Entity {
 
     super({
       id,
-      name: isBoss ? 'Aurelian, Ironhorn Minotaur' : 'Goblin Raider',
+      name: isBoss ? 'Ironhorn Orc Boss' : 'Goblin Raider',
       team: 'enemy',
       atlasSet,
       worldWidth,
@@ -53,6 +56,7 @@ export class Enemy extends Entity {
       assets,
     });
     this.kind = kind;
+    this.expReward = isBoss ? 185 : 35;
     this.breakDuration = isBoss ? 6.5 : 4.5;
     this.position.copy(spawnPos);
     this.position.y = 0.09;
@@ -76,6 +80,16 @@ export class Enemy extends Entity {
     this.group.add(this.telegraphMesh);
   }
 
+  /** Smooth fade-in + rise animation when auto-respawned by SpawnerSystem */
+  startSpawnFadeIn(duration = 0.65): void {
+    this.spawnFadeDuration = duration;
+    this.spawnFadeTimer = duration;
+    this.invulnTimer = Math.max(this.invulnTimer, duration * 0.65);
+    this.sprite.material.transparent = true;
+    this.sprite.material.opacity = 0.05;
+    this.sprite.mesh.scale.set(0.75, 0.35, 1);
+  }
+
   override enterBreak(): void {
     super.enterBreak();
     this.aiState = 'chase';
@@ -93,6 +107,24 @@ export class Enemy extends Entity {
     if (!this.alive) {
       this.telegraphMesh.visible = false;
       this.velocity.set(0, 0, 0);
+      this.updateBase(dt, camera, world);
+      return null;
+    }
+
+    // Handle smooth respawn fade-in animation before engaging AI
+    if (this.spawnFadeTimer > 0) {
+      this.spawnFadeTimer = Math.max(0, this.spawnFadeTimer - dt);
+      const t = 1 - this.spawnFadeTimer / Math.max(0.01, this.spawnFadeDuration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      this.sprite.material.opacity = eased;
+      this.sprite.mesh.scale.set(0.75 + 0.25 * eased, 0.35 + 0.65 * eased, 1);
+      if (this.spawnFadeTimer <= 0) {
+        this.sprite.material.opacity = 1;
+        this.sprite.material.transparent = false;
+        this.sprite.mesh.scale.set(1, 1, 1);
+      }
+      this.velocity.set(0, 0, 0);
+      this.sprite.play('idle', { fps: 5, loop: true });
       this.updateBase(dt, camera, world);
       return null;
     }

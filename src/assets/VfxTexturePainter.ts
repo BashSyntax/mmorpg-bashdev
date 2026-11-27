@@ -27,6 +27,16 @@ export interface VfxAssets {
     stun: THREE.CanvasTexture;
     sleep: THREE.CanvasTexture; // 4-frame animated ZZZ sheet!
   };
+
+  /** 24x24 crisp pixel-art 2.5D world loot drop sprites & ground glow */
+  lootSprites: {
+    gold: THREE.CanvasTexture;
+    hpPotion: THREE.CanvasTexture;
+    mpPotion: THREE.CanvasTexture;
+    bagCommon: THREE.CanvasTexture;
+    bagRare: THREE.CanvasTexture;
+    aura: THREE.CanvasTexture;
+  };
 }
 
 function toCrispVfxTexture(canvas: OffscreenCanvas | HTMLCanvasElement): THREE.CanvasTexture {
@@ -362,6 +372,116 @@ function createSelectionRing64(): THREE.CanvasTexture {
   return toCrispVfxTexture(canvas);
 }
 
+/* ============================================================================
+ * 24x24px CRISP PIXEL-ART WORLD LOOT DROP SPRITES
+ * ==========================================================================*/
+
+function createLootGold24(): THREE.CanvasTexture {
+  const size = 24;
+  const { canvas, ctx } = createPixelCanvas(size, size);
+  const p = new PixelPainter(ctx, size, size);
+  const goldRamp = {
+    deep: '#78440a',
+    mid: '#c27b14',
+    base: '#f2b829',
+    light: '#ffe46b',
+    spec: '#fffbd4',
+  };
+  // Clustered gleaming coin stack
+  p.shadedEllipse(9, 16, 5, 4, goldRamp);
+  p.shadedEllipse(15, 16, 5, 4, goldRamp);
+  p.shadedEllipse(12, 12, 5, 4, goldRamp);
+  p.rect(10, 9, 2, 2, '#fffbd4');
+  p.rect(7, 14, 2, 1, '#fffbd4');
+  p.rect(14, 14, 2, 1, '#ffe46b');
+  // Sparkle glint
+  p.px(18, 6, '#ffffff');
+  p.px(18, 5, '#ffe46b');
+  p.px(18, 7, '#ffe46b');
+  p.px(17, 6, '#ffe46b');
+  p.px(19, 6, '#ffe46b');
+  p.outlineCell(OUTLINES.espresso);
+  p.flush();
+  return toCrispVfxTexture(canvas);
+}
+
+function createLootPotion24(variant: 'hp' | 'mp'): THREE.CanvasTexture {
+  const size = 24;
+  const { canvas, ctx } = createPixelCanvas(size, size);
+  const p = new PixelPainter(ctx, size, size);
+  const liquid =
+    variant === 'hp'
+      ? { deep: '#6e0d1e', mid: '#b81d38', base: '#eb3856', light: '#ff7a92', spec: '#ffd9e2' }
+      : { deep: '#0e286e', mid: '#1c54bd', base: '#2e90fa', light: '#7ad4ff', spec: '#dcf7ff' };
+
+  // Cork stopper
+  p.rect(10, 4, 4, 3, '#c48f52');
+  p.rect(10, 4, 4, 1, '#e6b87a');
+  // Glass neck
+  p.rect(9, 7, 6, 3, '#b8d8eb');
+  p.rect(10, 7, 4, 3, '#e3f4ff');
+  // Rounded potion flask belly
+  p.shadedEllipse(12, 15, 6, 6, liquid);
+  // Glass specular highlight
+  p.rect(8, 12, 2, 4, '#ffffff', 220);
+  p.px(9, 16, '#ffffff', 180);
+  p.outlineCell(OUTLINES.indigo);
+  p.flush();
+  return toCrispVfxTexture(canvas);
+}
+
+function createLootBag24(rare: boolean): THREE.CanvasTexture {
+  const size = 24;
+  const { canvas, ctx } = createPixelCanvas(size, size);
+  const p = new PixelPainter(ctx, size, size);
+  const bodyRamp = rare
+    ? { deep: '#35145e', mid: '#6326a8', base: '#8e44e3', light: '#c38bff', spec: '#f0dbff' }
+    : { deep: '#4a2b16', mid: '#7d4b24', base: '#a86a38', light: '#cfa06b', spec: '#ebd0a4' };
+  const trim = rare ? '#ffe16b' : '#d9a134';
+  const clasp = rare ? '#fffbd4' : '#ffe46b';
+
+  // Top gathered pouch ruffle
+  p.shadedPoly([[9, 4], [15, 4], [14, 9], [10, 9]], bodyRamp);
+  // Tie cord
+  p.rect(9, 9, 6, 2, trim);
+  p.rect(11, 9, 2, 2, clasp);
+  // Rounded loot sack body
+  p.shadedEllipse(12, 15, 6, 5, bodyRamp);
+  // Decorative trim & buckle
+  p.rect(7, 14, 10, 2, trim);
+  p.rect(11, 13, 2, 4, clasp);
+  if (rare) {
+    // Sparkling stars on rare boss loot bag
+    p.px(5, 6, '#fffbd4');
+    p.px(19, 7, '#ffe16b');
+    p.px(18, 6, '#ffffff');
+  }
+  p.outlineCell(OUTLINES.espresso);
+  p.flush();
+  return toCrispVfxTexture(canvas);
+}
+
+function createLootAura32(): THREE.CanvasTexture {
+  const size = 32;
+  const { canvas, ctx } = createPixelCanvas(size, size);
+  const p = new PixelPainter(ctx, size, size);
+  p.setClipPadding(0);
+  const cx = 16;
+  const cy = 16;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dist = Math.hypot(x - cx + 0.5, y - cy + 0.5);
+      if (dist > 15) continue;
+      const frac = 1 - dist / 15;
+      const ring = Math.abs(dist - 11.5) < 1.3 ? 190 : 0;
+      const alpha = Math.min(255, Math.round(frac * frac * 175 + ring));
+      p.px(x, y, dist < 5 ? '#ffffff' : '#ffe89e', alpha);
+    }
+  }
+  p.flush();
+  return toCrispVfxTexture(canvas);
+}
+
 export function generateVfxAssets(): VfxAssets {
   return {
     warriorSlashSheet: createSlashSheet('#1e88e5', '#78f0ff', '#fffef2'),
@@ -380,6 +500,14 @@ export function generateVfxAssets(): VfxAssets {
       poison: createPoisonIcon24(),
       stun: createStunIcon24(),
       sleep: createSleepIconSheet24(),
+    },
+    lootSprites: {
+      gold: createLootGold24(),
+      hpPotion: createLootPotion24('hp'),
+      mpPotion: createLootPotion24('mp'),
+      bagCommon: createLootBag24(false),
+      bagRare: createLootBag24(true),
+      aura: createLootAura32(),
     },
   };
 }

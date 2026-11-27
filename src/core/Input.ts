@@ -5,6 +5,8 @@ export class InputManager {
   private keysPressed = new Set<string>();
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
+  private virtualAttackPressed = false;
+  private virtualSpecialPressed = false;
   private readonly canvas: HTMLCanvasElement | null;
 
   constructor(canvas?: HTMLCanvasElement) {
@@ -80,14 +82,41 @@ export class InputManager {
     return out;
   }
 
-  /** Basic Attack: J or Left Click on game canvas */
+  /** Basic Attack: J or Left Click on game canvas or Hotbar click */
   consumeAttack(): boolean {
-    return this.wasPressed('KeyJ') || this.mouseLeftPressed;
+    return this.wasPressed('KeyJ') || this.mouseLeftPressed || this.virtualAttackPressed;
   }
 
-  /** Class Skill / FINISH!: K or Right Click on game canvas */
+  /** Class Skill / FINISH!: K or Right Click on game canvas or Hotbar click */
   consumeSpecial(): boolean {
-    return this.wasPressed('KeyK') || this.mouseRightPressed;
+    return this.wasPressed('KeyK') || this.mouseRightPressed || this.virtualSpecialPressed;
+  }
+
+  triggerVirtualAttack(): void {
+    this.virtualAttackPressed = true;
+  }
+
+  triggerVirtualSpecial(): void {
+    this.virtualSpecialPressed = true;
+  }
+
+  /** Use Health Potion: Q */
+  consumeHealthPotion(): boolean {
+    return this.wasPressed('KeyQ');
+  }
+
+  /** Use Mana Potion: E */
+  consumeManaPotion(): boolean {
+    return this.wasPressed('KeyE');
+  }
+
+  /** Toggle Inventory & Equipment Modal: I */
+  consumeInventoryToggle(): boolean {
+    return this.wasPressed('KeyI');
+  }
+
+  consumeEscape(): boolean {
+    return this.wasPressed('Escape');
   }
 
   /** Dash: Space (with Shift alias) */
@@ -124,6 +153,8 @@ export class InputManager {
     this.keysPressed.clear();
     this.mouseLeftPressed = false;
     this.mouseRightPressed = false;
+    this.virtualAttackPressed = false;
+    this.virtualSpecialPressed = false;
   }
 
   dispose(): void {
