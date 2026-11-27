@@ -11,11 +11,31 @@ import type { Enemy } from './entities/Enemy';
 import { CombatSystem } from './combat/CombatSystem';
 import { HUD } from './ui/HUD';
 import { InventoryModal } from './ui/InventoryModal';
+import { TouchControls } from './ui/TouchControls';
+import { LoadingScreen } from './ui/LoadingScreen';
+import {
+  MobileFullscreenGate,
+  enterFullscreenAndLandscape,
+  isDocumentFullscreen,
+  toggleFullscreenLandscape,
+} from './ui/MobileFullscreenGate';
 import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
 import { ProgressionSystem } from './systems/ProgressionSystem';
 import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
+import { SettingsManager } from './systems/Settings';
 import type { EquipSlot } from './systems/Items';
+
+interface CoreServices {
+  canvas: HTMLCanvasElement;
+  hudRoot: HTMLElement;
+  engine: Engine;
+  input: InputManager;
+  audio: AudioSynth;
+  dayNight: DayNightCycle;
+  settings: SettingsManager;
+  progression: ProgressionSystem;
+}
 
 class HD2DActionRPG {
   private readonly engine: Engine;
@@ -25,6 +45,7 @@ class HD2DActionRPG {
   private readonly world: ArenaWorld;
   private readonly dayNight: DayNightCycle;
 
+  private readonly settings: SettingsManager;
   private readonly progression: ProgressionSystem;
   private readonly loot: LootSystem;
   private readonly spawner: SpawnerSystem;
@@ -35,24 +56,23 @@ class HD2DActionRPG {
   private readonly combat: CombatSystem;
   private readonly hud: HUD;
   private readonly inventoryModal: InventoryModal;
+  private readonly touchControls: TouchControls;
+  private readonly mobileGate: MobileFullscreenGate;
 
   private partyDefeated = false;
   private lastTimestamp = performance.now();
   private vitalsSaveTimer = 0;
 
-  constructor(assets: GameAssets) {
+  constructor(core: CoreServices, assets: GameAssets) {
     this.assets = assets;
-    const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
-    const hudRoot = document.querySelector<HTMLElement>('#hud-root');
-    if (!canvas || !hudRoot) {
-      throw new Error('Missing #game-canvas or #hud-root in index.html');
-    }
+    const { hudRoot } = core;
 
-    this.engine = new Engine(canvas);
-    this.input = new InputManager(canvas);
-    this.audio = new AudioSynth();
-    this.dayNight = new DayNightCycle(PHASE_DURATION_SECONDS);
-    this.progression = new ProgressionSystem(true);
+    this.engine = core.engine;
+    this.input = core.input;
+    this.audio = core.audio;
+    this.dayNight = core.dayNight;
+    this.settings = core.settings;
+    this.progression = core.progression;
 
     // 3D HD-2D Arena World
     this.world = new ArenaWorld(this.assets);
@@ -88,16 +108,52 @@ class HD2DActionRPG {
       onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
       onUseManaPotion: () => this.handleUseQuickPotion('mp'),
       onToggleInventory: () => this.toggleInventory(),
+      onSetControlMode: (mode) => {
+        this.settings.setControlMode(mode);
+        const label =
+          mode === 'auto'
+            ? `Auto (${this.settings.isMobileMode ? 'Mobile' : 'PC'})`
+            : mode === 'mobile'
+              ? 'Mobile Touch'
+              : 'PC Controls';
+        this.hud.showBannerToast(`Control Mode: ${label}`, 'info', 2.0);
+      },
+      onToggleFullscreen: () => {
+        this.audio.unlock();
+        void toggleFullscreenLandscape().then((active) => {
+          this.hud.updateFullscreenState(active);
+          this.engine.resizeNow();
+          window.setTimeout(() => this.engine.resizeNow(), 100);
+        });
+      },
     });
     this.hud.initParty(this.party.members);
     this.hud.updateTimeOfDay(this.dayNight.state);
+    this.hud.updateFullscreenState(isDocumentFullscreen());
+
+    this.touchControls = new TouchControls(hudRoot, this.input);
+
+    this.mobileGate = new MobileFullscreenGate(hudRoot, {
+      onUnlockAudio: () => this.audio.unlock(),
+      onViewportChanged: () => {
+        this.hud.updateFullscreenState(isDocumentFullscreen());
+        this.engine.resizeNow();
+      },
+    });
+
+    const syncFsButton = () => this.hud.updateFullscreenState(isDocumentFullscreen());
+    document.addEventListener('fullscreenchange', syncFsButton);
+    document.addEventListener('webkitfullscreenchange', syncFsButton);
 
     this.inventoryModal = new InventoryModal(hudRoot, this.progression, {
       onUseSlot: (uid, role) => this.handleInventoryUseSlot(uid, role),
       onUnequipSlot: (role, slot) => this.handleInventoryUnequip(role, slot),
       onResetSave: () => this.handleResetSave(),
-      onClose: () => { },
+      onClose: () => this.syncTouchControlsVisibility(),
     });
+
+    this.applyControlMode();
+    this.settings.onChange(() => this.applyControlMode());
 
     // Combat System with Enemy Kill Hook
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
@@ -155,16 +211,86 @@ class HD2DActionRPG {
         getCameraLookAt: () => this.engine.getCameraLookAt(),
         dayNight: this.dayNight,
         assets: this.assets,
+        settings: this.settings,
         party: this.party,
         progression: this.progression,
         loot: this.loot,
         spawner: this.spawner,
+        touchControls: this.touchControls,
+        input: this.input,
         getActiveMember: () => this.party.activeMember,
         getEnemies: () => this.enemies,
       },
     });
+  }
 
+  /** Compile WebGL shaders and draw the very first 3D frame behind the loading screen */
+  public renderFirstFrame(): void {
+    const active = this.party.activeMember;
+    this.engine.updateCamera(active.position, 0.016);
+    this.hud.updateTimeOfDay(this.dayNight.state);
+    this.hud.update(
+      0.016,
+      this.party.members,
+      active,
+      this.enemies,
+      false,
+      this.progression,
+      this.spawner.getBossRespawnRemaining(),
+    );
+    this.engine.render(0);
+  }
+
+  /** Begin the live gameplay simulation loop */
+  public startLoop(): void {
+    this.lastTimestamp = performance.now();
     requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * Seamless 100% loading handoff:
+   * - Desktop / standalone PWA: fades out LoadingScreen and starts loop immediately.
+   * - Mobile browser: morphs the same LoadingScreen into "TAP TO PLAY (FULLSCREEN LANDSCAPE)"
+   *   so tapping enters Fullscreen Landscape, unlocks audio, resizes renderer, and starts play.
+   */
+  public finishLoadingFlow(loadingScreen: LoadingScreen): void {
+    if (this.mobileGate.shouldShowOnStartup()) {
+      loadingScreen.transitionToMobilePlayGate({
+        onPlayFullscreen: async () => {
+          this.audio.unlock();
+          const enteredFs = await enterFullscreenAndLandscape();
+          this.hud.updateFullscreenState(enteredFs || isDocumentFullscreen());
+          this.engine.resizeNow();
+          window.setTimeout(() => this.engine.resizeNow(), 100);
+          this.mobileGate.completeStartupHandoff(enteredFs, false);
+          this.startLoop();
+        },
+        onSkip: () => {
+          this.audio.unlock();
+          this.engine.resizeNow();
+          this.mobileGate.completeStartupHandoff(false, true);
+          this.startLoop();
+        },
+      });
+    } else {
+      this.mobileGate.completeStartupHandoff(true, false);
+      loadingScreen.finish();
+      this.startLoop();
+    }
+  }
+
+  private applyControlMode(): void {
+    const isMobile = this.settings.isMobileMode;
+    this.hud.updateControlMode(this.settings.controlMode, this.settings.resolvedControlMode);
+    this.input.setPointerAttackEnabled(!isMobile);
+    this.engine.setMobilePerformanceMode(isMobile);
+    this.mobileGate.setMobileMode(isMobile);
+    this.syncTouchControlsVisibility();
+  }
+
+  private syncTouchControlsVisibility(): void {
+    const shouldShow = this.settings.isMobileMode && !this.inventoryModal.openState && !this.partyDefeated;
+    this.touchControls.setVisible(shouldShow);
   }
 
   private syncVitalsToProgression(): void {
@@ -323,6 +449,21 @@ class HD2DActionRPG {
   private toggleInventory(): void {
         this.syncVitalsToProgression();
         this.inventoryModal.toggle(this.party.activeMember);
+        this.syncTouchControlsVisibility();
+      }
+
+  private handleInteract(): void {
+        const active = this.party.activeMember;
+        const pulled = this.loot.magnetizeNearby(active.position, 7.2);
+        if (pulled > 0) {
+          this.audio.playSwitch();
+        } else {
+          this.hud.spawnFloatingNumber({
+            worldPos: active.position.clone().add(new THREE.Vector3(0, active.height + 0.25, 0)),
+            text: 'Nothing nearby',
+            style: 'status',
+          });
+        }
       }
 
   private advanceTimePhase(): void {
@@ -343,6 +484,7 @@ class HD2DActionRPG {
         this.progression.save();
         this.hud.clearWorldBars();
         this.spawner.spawnAll(this.enemies);
+        this.syncTouchControlsVisibility();
       }
 
   private loop = (now: number): void => {
@@ -356,6 +498,7 @@ class HD2DActionRPG {
             this.toggleInventory();
           } else if (this.inventoryModal.openState && this.input.consumeEscape()) {
             this.inventoryModal.close();
+            this.syncTouchControlsVisibility();
           }
 
             const uiOpen = this.inventoryModal.openState;
@@ -368,13 +511,16 @@ class HD2DActionRPG {
               this.advanceTimePhase();
             }
 
-                // Quick Potion Hotkeys: [Q] Health Potion, [E] Mana Potion
+                // Quick Potion Hotkeys: [Q] Health Potion, [E] Mana Potion, [F] Contextual Interact
                 if (!uiOpen) {
                   if (this.input.consumeHealthPotion()) {
                     this.handleUseQuickPotion('hp');
                   }
                     if (this.input.consumeManaPotion()) {
                       this.handleUseQuickPotion('mp');
+                    }
+                    if (this.input.consumeInteract()) {
+                      this.handleInteract();
                     }
                   }
 
@@ -467,6 +613,7 @@ class HD2DActionRPG {
                         if (!this.partyDefeated && !this.party.isAnyAlive()) {
                           this.partyDefeated = true;
                           this.hud.showOutcome(false);
+                          this.syncTouchControlsVisibility();
                         }
                       }
 
@@ -475,6 +622,7 @@ class HD2DActionRPG {
                       }
 
                       const currentActive = this.party.activeMember;
+                      const hasLootToGrab = this.loot.hasDropsNearby(currentActive.position, 7.2);
                       this.engine.updateCamera(currentActive.position, rawDt);
                       this.hud.updateTimeOfDay(dayNightState);
                       this.hud.update(
@@ -486,15 +634,72 @@ class HD2DActionRPG {
                         this.progression,
                         this.spawner.getBossRespawnRemaining(),
                       );
+                      this.touchControls.update(currentActive, brokenTargetNearby, hasLootToGrab);
                       this.engine.render(rawDt);
 
                       this.input.endFrame();
                     };
                   }
 
+                  function nextFrame(): Promise<void> {
+                    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+                  }
+
                   async function bootstrap(): Promise<void> {
-                    const assets = await loadGameAssets();
-                    new HD2DActionRPG(assets);
+                    const loadingScreen = new LoadingScreen();
+                    loadingScreen.setProgress(5, 'Initializing Physics & Renderer...');
+                    await nextFrame();
+
+                    const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
+                    const hudRoot = document.querySelector<HTMLElement>('#hud-root');
+                    if (!canvas || !hudRoot) {
+                      throw new Error('Missing #game-canvas or #hud-root in index.html');
+                    }
+
+                    // Milestone 1 (0% -> 25%): Core Renderer, Scene, Input, Audio & RPG Systems
+                    const engine = new Engine(canvas);
+                    loadingScreen.setProgress(15, 'Initializing Game Systems...');
+                    await nextFrame();
+
+                    const input = new InputManager(canvas);
+                    const audio = new AudioSynth();
+                    const dayNight = new DayNightCycle(PHASE_DURATION_SECONDS);
+                    const settings = new SettingsManager(true);
+                    const progression = new ProgressionSystem(true);
+
+                    loadingScreen.setProgress(25, 'Loading Character Sprites (0/15)...');
+                    await nextFrame();
+
+                    // Milestone 2 (25% -> 90%): Preload PNG sprite sheets via THREE.LoadingManager
+                    const assets = await loadGameAssets({
+                      onSpriteProgress: (loaded, total) => {
+                        const pct = 25 + Math.round((loaded / Math.max(1, total)) * 60);
+                        loadingScreen.setProgress(
+                          pct,
+                          `Loading Character Sprites (${loaded}/${total})...`,
+                        );
+                      },
+                      onProceduralStart: () => {
+                        loadingScreen.setProgress(86, 'Generating HD-2D World Textures...');
+                      },
+                    });
+
+                    loadingScreen.setProgress(90, 'Preparing World & Entities...');
+                    await nextFrame();
+
+                    // Milestone 3 (90% -> 100%): Spawn entities, lighting & compile first frame
+                    const game = new HD2DActionRPG(
+                      { canvas, hudRoot, engine, input, audio, dayNight, settings, progression },
+                      assets,
+                    );
+                    loadingScreen.setProgress(96, 'Compiling Shaders & First Frame...');
+                    await nextFrame();
+
+                    game.renderFirstFrame();
+                    loadingScreen.setProgress(100, 'Ready!');
+                    await nextFrame();
+
+                    game.finishLoadingFlow(loadingScreen);
                   }
 
                   bootstrap();

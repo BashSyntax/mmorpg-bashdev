@@ -32,6 +32,8 @@ export class Engine {
   private zoomBoost = 0; // temporary dramatic zoom-in for FINISH!
   private breakSpotlightIntensity = 0;
   private ambientDimFactor = 1;
+  private maxPixelRatio = 2;
+  private delayedResizeTimer: number | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -39,7 +41,7 @@ export class Engine {
       powerPreference: 'high-performance',
       antialias: true,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -99,6 +101,10 @@ export class Engine {
     this.scene.add(this.breakSpotLight);
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onViewportTransition);
+    document.addEventListener('fullscreenchange', this.onViewportTransition);
+    document.addEventListener('webkitfullscreenchange', this.onViewportTransition);
+    window.visualViewport?.addEventListener('resize', this.onResize);
   }
 
   /** Apply interpolated Day–Night Cycle lighting, sky background color, and sun/moon arc. */
@@ -217,17 +223,50 @@ export class Engine {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private onResize = (): void => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+  /** Cap pixel ratio at 1.5 on mobile GPUs (2.0 on desktop) for cool 60fps performance */
+  setMobilePerformanceMode(isMobile: boolean): void {
+    const nextMax = isMobile ? 1.5 : 2;
+    if (this.maxPixelRatio === nextMax) return;
+    this.maxPixelRatio = nextMax;
+    this.resizeNow();
+  }
+
+  /** Immediately synchronize camera aspect & WebGL renderer size to the live viewport */
+  resizeNow(): void {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.maxPixelRatio));
     this.renderer.setSize(w, h);
+  }
+
+  private onResize = (): void => {
+    this.resizeNow();
+  };
+
+  /** Immediate resize + 100ms delayed re-check for Android Chrome fullscreen/orientation transitions */
+  private onViewportTransition = (): void => {
+    this.resizeNow();
+    if (this.delayedResizeTimer !== null) {
+      window.clearTimeout(this.delayedResizeTimer);
+    }
+    this.delayedResizeTimer = window.setTimeout(() => {
+      this.delayedResizeTimer = null;
+      this.resizeNow();
+    }, 100);
   };
 
   dispose(): void {
+    if (this.delayedResizeTimer !== null) {
+      window.clearTimeout(this.delayedResizeTimer);
+      this.delayedResizeTimer = null;
+    }
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onViewportTransition);
+    document.removeEventListener('fullscreenchange', this.onViewportTransition);
+    document.removeEventListener('webkitfullscreenchange', this.onViewportTransition);
+    window.visualViewport?.removeEventListener('resize', this.onResize);
     this.renderer.dispose();
   }
 }

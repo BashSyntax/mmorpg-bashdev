@@ -26,6 +26,16 @@ export class AudioSynth {
     return this.muted;
   }
 
+  /** Unlock / resume Web Audio inside a mobile user gesture (e.g. Tap to Play) */
+  unlock(): void {
+    if (!this.ctx && typeof AudioContext !== 'undefined') {
+      this.ctx = new AudioContext();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   playSwing(comboStep = 0): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

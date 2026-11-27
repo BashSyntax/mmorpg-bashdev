@@ -2,10 +2,310 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1020" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <title>AETHERIA — HD-2D Action RPG</title>
+
+    <!-- Critical 0ms inline styles so the JRPG Loading Screen renders before JS/WASM/PNGs download -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        width: 100dvw;
+        height: 100dvh;
+        overflow: hidden;
+        background: #0b1020;
+      }
+
+      #loading-screen {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        width: 100dvw;
+        height: 100dvh;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: max(16px, env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right, 0px))
+          max(18px, env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left, 0px));
+        box-sizing: border-box;
+        background:
+          radial-gradient(circle at 50% 34%, rgba(34, 52, 102, 0.55) 0%, rgba(11, 16, 32, 0.96) 62%),
+          linear-gradient(180deg, #0b1020 0%, #141d38 100%);
+        color: #fbf4e2;
+        font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+        opacity: 1;
+        transition: opacity 0.4s ease;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: manipulation;
+      }
+
+      #loading-screen.ls-fade-out {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .ls-frame {
+        position: relative;
+        width: min(500px, 92vw);
+        padding: 30px 28px 26px;
+        box-sizing: border-box;
+        text-align: center;
+        background:
+          repeating-linear-gradient(
+            45deg,
+            rgba(255, 240, 200, 0.022) 0px,
+            rgba(255, 240, 200, 0.022) 2px,
+            transparent 2px,
+            transparent 4px
+          ),
+          linear-gradient(180deg, rgba(24, 30, 56, 0.92), rgba(11, 15, 30, 0.96));
+        border: 2px solid #d9a134;
+        border-radius: 3px;
+        box-shadow:
+          0 0 0 2px #090c18,
+          inset 0 0 0 2px #090c18,
+          inset 0 0 0 3px rgba(255, 225, 107, 0.22),
+          0 18px 48px rgba(0, 0, 0, 0.78);
+      }
+
+      .ls-frame::before {
+        content: '';
+        position: absolute;
+        inset: -4px;
+        pointer-events: none;
+        background:
+          linear-gradient(#ffe16b, #ffe16b) top left / 6px 6px no-repeat,
+          linear-gradient(#ffe16b, #ffe16b) top right / 6px 6px no-repeat,
+          linear-gradient(#ffe16b, #ffe16b) bottom left / 6px 6px no-repeat,
+          linear-gradient(#ffe16b, #ffe16b) bottom right / 6px 6px no-repeat;
+      }
+
+      .ls-crest {
+        font-size: 12px;
+        letter-spacing: 0.34em;
+        color: #ffe16b;
+        margin-bottom: 8px;
+        text-shadow: 0 0 10px rgba(255, 225, 107, 0.65);
+      }
+
+      .ls-title {
+        margin: 0;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-size: clamp(28px, 6vw, 40px);
+        font-weight: 900;
+        letter-spacing: 0.22em;
+        color: #fff8de;
+        text-shadow:
+          0 2px 0 #120f1e,
+          0 4px 18px rgba(255, 214, 74, 0.35);
+      }
+
+      .ls-subtitle {
+        margin: 6px 0 24px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.24em;
+        color: #8fd8ff;
+        text-transform: uppercase;
+      }
+
+      .ls-progress-section {
+        transition: opacity 0.25s ease;
+      }
+
+      .ls-progress-section.ls-hidden {
+        display: none;
+      }
+
+      .ls-bar-track {
+        position: relative;
+        width: 100%;
+        height: 16px;
+        background: linear-gradient(180deg, #090c18, #141a30);
+        border: 2px solid #7a4e1d;
+        box-shadow:
+          0 0 0 1px #090c18,
+          inset 0 2px 5px rgba(0, 0, 0, 0.85);
+        overflow: hidden;
+        margin-bottom: 10px;
+      }
+
+      .ls-bar-fill {
+        height: 100%;
+        width: 2%;
+        background: linear-gradient(180deg, #fffbd4 0%, #ffe066 40%, #d98e1e 85%, #8a4f0f 100%);
+        box-shadow: 0 0 14px rgba(255, 217, 74, 0.72);
+        transition: width 0.22s ease-out;
+      }
+
+      .ls-meta-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        font-weight: 800;
+      }
+
+      .ls-status {
+        color: #ded6be;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ls-percent {
+        color: #ffe16b;
+        flex-shrink: 0;
+        text-shadow: 0 0 8px rgba(255, 225, 107, 0.5);
+      }
+
+      /* Mobile Ready CTA morphing smoothly in place of the progress bar */
+      .ls-mobile-cta {
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        animation: lsFadeIn 0.28s ease-out forwards;
+      }
+
+      .ls-mobile-cta.ls-visible {
+        display: flex;
+      }
+
+      @keyframes lsFadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .ls-ready-note {
+        margin: 0;
+        font-size: 12px;
+        color: #c8d6f0;
+      }
+
+      .ls-play-btn {
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 15px 18px;
+        background: linear-gradient(180deg, #fffbd4 0%, #ffe066 42%, #d98e1e 86%, #7d470d 100%);
+        border: 2px solid #fff7cf;
+        border-radius: 3px;
+        box-shadow:
+          0 0 0 2px #090c18,
+          0 0 24px rgba(255, 217, 74, 0.58);
+        color: #1c1306;
+        font-family: Georgia, serif;
+        font-size: 13.5px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      .ls-play-btn:active {
+        transform: scale(0.97);
+      }
+
+      .ls-skip-btn {
+        padding: 4px 10px;
+        background: transparent;
+        border: none;
+        color: #9ea8c4;
+        font-size: 11.5px;
+        text-decoration: underline;
+        cursor: pointer;
+      }
+
+      .ls-tip {
+        margin-top: 22px;
+        max-width: min(520px, 90vw);
+        text-align: center;
+        font-size: 12px;
+        line-height: 1.45;
+        color: #b7c2dc;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+        transition: opacity 0.25s ease;
+      }
+
+      /* Compact mobile landscape tuning */
+      @media (max-height: 480px) {
+        .ls-frame {
+          padding: 18px 22px 16px;
+        }
+        .ls-subtitle {
+          margin: 4px 0 14px;
+        }
+        .ls-play-btn {
+          padding: 11px 14px;
+          font-size: 12.5px;
+        }
+        .ls-tip {
+          margin-top: 12px;
+          font-size: 11px;
+        }
+      }
+    </style>
   </head>
   <body>
+    <!-- Zero-delay HD-2D JRPG Loading Screen -->
+    <div id="loading-screen" role="status" aria-live="polite">
+      <div class="ls-frame">
+        <div class="ls-crest">✦ ─────────── ✦</div>
+        <h1 class="ls-title">AETHERIA</h1>
+        <div class="ls-subtitle">HD-2D Action MMORPG</div>
+
+        <div class="ls-progress-section" id="ls-progress-section">
+          <div class="ls-bar-track">
+            <div class="ls-bar-fill" id="ls-bar-fill"></div>
+          </div>
+          <div class="ls-meta-row">
+            <span class="ls-status" id="ls-status">Initializing Engine...</span>
+            <span class="ls-percent" id="ls-percent">0%</span>
+          </div>
+        </div>
+
+        <div class="ls-mobile-cta" id="ls-mobile-cta">
+          <p class="ls-ready-note" id="ls-ready-note">Assets loaded! Tap to launch in Fullscreen Landscape.</p>
+          <button class="ls-play-btn" id="ls-play-btn" type="button">
+            <span>⛶</span>
+            <span>TAP TO PLAY (FULLSCREEN LANDSCAPE)</span>
+          </button>
+          <button class="ls-skip-btn" id="ls-skip-btn" type="button">Continue without fullscreen</button>
+        </div>
+      </div>
+
+      <div class="ls-tip" id="ls-tip">Tip: Switch between Warrior, Mage, and Archer anytime!</div>
+    </div>
+
     <div id="app">
       <canvas id="game-canvas"></canvas>
       <div id="hud-root"></div>
@@ -13,4 +313,3 @@
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
-

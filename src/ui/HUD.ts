@@ -5,6 +5,7 @@ import type { Enemy } from '../entities/Enemy';
 import type { FloatingNumberEvent } from '../combat/CombatSystem';
 import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
+import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
 
 const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
   day: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="19.1" y1="4.9" x2="17.3" y2="6.7"/><line x1="6.7" y1="17.3" x2="4.9" y2="19.1"/></g></svg>`,
@@ -31,6 +32,8 @@ export interface HUDCallbacks {
   onUseHealthPotion: () => void;
   onUseManaPotion: () => void;
   onToggleInventory: () => void;
+  onSetControlMode: (mode: ControlModeSetting) => void;
+  onToggleFullscreen: () => void;
 }
 
 export class HUD {
@@ -94,7 +97,7 @@ export class HUD {
   private readonly timeProgressEl: HTMLDivElement;
   private lastTimePhase: TimePhaseId | null = null;
 
-  // Combo & screen flash & outcome modal
+  // Combo & screen flash & outcome modal & control mode switcher
   private readonly comboEl: HTMLDivElement;
   private readonly comboNumEl: HTMLSpanElement;
   private readonly screenFlashEl: HTMLDivElement;
@@ -102,6 +105,8 @@ export class HUD {
   private readonly modalTitle: HTMLHeadingElement;
   private readonly modalSub: HTMLParagraphElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly fullscreenBtn: HTMLButtonElement;
+  private readonly controlModeBtns: NodeListOf<HTMLButtonElement>;
 
   private readonly floatingItems: FloatingItem[] = [];
   private readonly minionBars = new Map<
@@ -160,12 +165,18 @@ constructor(
       <!-- TOP-CENTER BANNER NOTIFICATION -->
       <div class="hud-toast hidden" id="hud-toast"></div>
 
-      <!-- TOP RIGHT: COMBO + QUICK CONTROLS -->
+      <!-- TOP RIGHT: CONTROL MODE SWITCHER, QUICK CONTROLS & COMBO -->
       <div class="top-right-hud">
         <div class="quick-actions">
-          <button class="hud-btn" id="hud-bag-top-btn" title="Inventory & Equipment (I)">🎒 Bag (I)</button>
-          <button class="hud-btn" id="hud-mute-btn" title="Toggle Audio">🔊 SFX</button>
-          <button class="hud-btn" id="hud-restart-btn" title="Revive & Respawn Arena (R)">↻ Reset</button>
+          <div class="control-mode-pill" id="hud-control-switcher" role="group" aria-label="Control Mode">
+            <button class="cm-btn active" data-mode="auto" title="Auto-detect PC or Mobile controls">Auto</button>
+            <button class="cm-btn" data-mode="pc" title="PC Keyboard &amp; Mouse controls">PC</button>
+            <button class="cm-btn" data-mode="mobile" title="Mobile Touch Controller">Mobile</button>
+          </div>
+          <button class="hud-btn" id="hud-bag-top-btn" title="Inventory &amp; Equipment">🎒 <span class="hud-btn-text">Bag</span><span class="kb-only"> (I)</span></button>
+          <button class="hud-btn" id="hud-mute-btn" title="Toggle Audio">🔊 <span class="hud-btn-text">SFX</span></button>
+          <button class="hud-btn hud-btn-fullscreen" id="hud-fullscreen-btn" title="Toggle Fullscreen (⛶)" aria-label="Toggle Fullscreen">⛶</button>
+          <button class="hud-btn" id="hud-restart-btn" title="Revive &amp; Respawn Arena">↻ <span class="hud-btn-text">Reset</span></button>
         </div>
         <div class="combo-badge hidden" id="hud-combo">
           <span class="combo-num" id="hud-combo-num">0</span>
@@ -292,6 +303,21 @@ constructor(
   this.modalTitle = this.root.querySelector('#hud-modal-title')!;
   this.modalSub = this.root.querySelector('#hud-modal-sub')!;
   this.muteBtn = this.root.querySelector('#hud-mute-btn')!;
+  this.fullscreenBtn = this.root.querySelector('#hud-fullscreen-btn')!;
+  this.controlModeBtns = this.root.querySelectorAll<HTMLButtonElement>('#hud-control-switcher .cm-btn');
+
+  this.fullscreenBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    callbacks.onToggleFullscreen();
+  });
+
+  this.controlModeBtns.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const mode = btn.dataset.mode as ControlModeSetting | undefined;
+      if (mode) callbacks.onSetControlMode(mode);
+    });
+  });
 
   this.timeBadgeBtn.addEventListener('click', callbacks.onAdvanceTime);
   this.root.querySelector('#hud-restart-btn')!.addEventListener('click', callbacks.onRestart);
@@ -305,8 +331,31 @@ constructor(
 
   this.muteBtn.addEventListener('click', () => {
     const muted = callbacks.onToggleMute();
-    this.muteBtn.textContent = muted ? '🔇 Muted' : '🔊 SFX';
+    this.muteBtn.innerHTML = muted
+      ? '🔇 <span class="hud-btn-text">Muted</span>'
+      : '🔊 <span class="hud-btn-text">SFX</span>';
   });
+}
+
+updateControlMode(setting: ControlModeSetting, resolved: ResolvedControlMode): void {
+  const isMobile = resolved === 'mobile';
+  this.root.classList.toggle('mode-mobile', isMobile);
+  this.root.classList.toggle('mode-pc', !isMobile);
+  document.body.classList.toggle('mode-mobile', isMobile);
+  document.body.classList.toggle('mode-pc', !isMobile);
+
+  this.controlModeBtns.forEach((btn) => {
+    const mode = btn.dataset.mode;
+    btn.classList.toggle('active', mode === setting);
+    if (mode === 'auto') {
+      btn.title = `Auto-detect (Currently: ${isMobile ? 'Mobile' : 'PC'})`;
+    }
+  });
+}
+
+updateFullscreenState(isFullscreen: boolean): void {
+  this.fullscreenBtn.classList.toggle('is-fullscreen', isFullscreen);
+  this.fullscreenBtn.title = isFullscreen ? 'Exit Fullscreen (⛶)' : 'Enter Fullscreen (⛶)';
 }
 
 showBannerToast(message: string, variant: 'boss' | 'gold' | 'info' = 'info', duration = 3.4): void {
@@ -349,7 +398,7 @@ initParty(party: readonly PartyMember[]): void {
         <div class="member-meta">
           <div class="member-identity">
             <span class="member-active-pip" aria-hidden="true">▶</span>
-            <span class="member-role ${badgeClass}">[${member.spec.keybind}] ${member.spec.classLabel}</span>
+            <span class="member-role ${badgeClass}"><span class="kb-only">[${member.spec.keybind}] </span>${member.spec.classLabel}</span>
             <span class="member-name">${member.name}</span>
             <span class="member-lvl">LV.${member.level}</span>
           </div>

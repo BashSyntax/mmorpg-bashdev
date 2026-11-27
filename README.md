@@ -14,6 +14,9 @@ npm install
 # Start local dev server (http://localhost:5173/)
 npm run dev
 
+# Start dev server exposed on LAN Wi-Fi for testing directly from your phone
+npm run dev:mobile
+
 # Type-check and build for production
 npm run build
 
@@ -45,6 +48,7 @@ PIXELLAB_API_KEY=your_pixellab_api_key_here
 | Command | Underlying Script | Description |
 | :--- | :--- | :--- |
 | `npm run dev` | `vite` | Start the Vite dev server (`http://localhost:5173/`). |
+| `npm run dev:mobile` | `vite --host` | Expose Vite on your local Wi-Fi network so you can open and test directly on your phone browser. |
 | `npm run build` | `tsc --noEmit && vite build` | Run TypeScript type-checking and production bundle build. |
 | `npm run preview` | `vite preview` | Serve the production build from `dist/`. |
 | `npm run generate:warrior` | `tsx scripts/generate-hero.ts` | Run the full 8-POV Warrior pipeline (`--provider=auto`, preserves cached frames). |
@@ -223,10 +227,23 @@ npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, hel
 | `Q` | **Use Health Potion** on the active character (uses Health Potion or Greater Health Potion) |
 | `E` | **Use Mana Potion** on the active character (uses Mana Potion or Greater Mana Potion) |
 | `I` | **Toggle Inventory & Equipment Modal** (view Gold, party stats `LVL/HP/MP/ATK/DEF`, equip/unequip Weapons & Armor, consume Potions, or Reset Save) |
+| `F` | **Contextual Interact** (magnet-collects nearby loot; ready for NPCs/objects) |
 | `1` | Switch control to **Warrior** (inactive members seamlessly switch to class AI) |
 | `2` | Switch control to **Mage** (inactive members seamlessly switch to class AI) |
 | `3` | Switch control to **Archer** (inactive members seamlessly switch to class AI) |
 | `Tab` | Cycle control to the next alive party member (`Warrior → Mage → Archer → Warrior`) |
 | `T` | Advance Time-of-Day phase (`Day → Sunset → Night → Morning`) |
 | `R` | Revive party & respawn arena (preserves saved MMORPG levels, Gold, Inventory & Gear) |
+
+### Mobile Touch Controls & PC/Mobile Switcher
+- **Control Mode Switcher (`Auto` | `PC` | `Mobile`):** Located in the top-right HUD bar (persisted in `localStorage`). Defaults to **`Auto`**, which detects touchscreens automatically, and lets you toggle between **PC** and **Mobile** layouts instantly without reloading.
+- **Mobile Touch Layout:**
+  - **Left Thumb:** Floating/fixed 360° **Virtual Analog Joystick** mapped directly into the 8-POV controller with full multi-touch support.
+  - **Right Thumb Arc:** **Attack** (tap or hold-to-combo), **Skill / `FINISH!`** (live cooldown & MP cost), **Dash**, and **Interact (`USE`)**.
+  - **Direct HUD Taps:** Tap Party Member cards to switch heroes, or tap Health Potion, Mana Potion, Bag, and Time-of-Day buttons directly.
+- **Test on Your Phone (Same Wi-Fi):**
+  ```bash
+  npm run dev:mobile
+  ```
+  Then open the printed `Network: http://<your-local-ip>:5173/` URL in your phone's browser (rotate to **Landscape** for the best experience).
 

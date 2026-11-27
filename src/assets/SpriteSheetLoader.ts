@@ -23,6 +23,8 @@ export interface SpriteSheetOptions {
   rows?: number;
   /** Optional alternate PNG filenames to try inside `/sprites/{characterKey}/` if `{motion}.png` is absent */
   motionFileCandidates?: Partial<Record<MotionName, string[]>>;
+  /** Optional THREE.LoadingManager for real-time preload progress tracking */
+  manager?: THREE.LoadingManager;
 }
 
 type PixelCanvas = OffscreenCanvas | HTMLCanvasElement;
@@ -85,7 +87,8 @@ export async function loadSpriteSheet(
       return null;
     }
 
-    const texture = await sharedTextureLoader.loadAsync(url);
+    const loader = options.manager ? new THREE.TextureLoader(options.manager) : sharedTextureLoader;
+    const texture = await loader.loadAsync(url);
     configureGridTexture(texture, cols, rows);
 
     const img = texture.image as { width?: number; height?: number } | undefined;

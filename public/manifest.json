@@ -1,0 +1,19 @@
+{
+  "name": "AETHERIA — HD-2D Action RPG",
+  "short_name": "AETHERIA",
+  "description": "HD-2D Action MMORPG with 8-POV pixel-art animations, party AI, loot drops, and native touch controls.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

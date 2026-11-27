@@ -85,6 +85,33 @@ export class LootSystem {
     return this.drops.length;
   }
 
+  /** Check if any loot drops are within reach for contextual Interact highlight */
+  hasDropsNearby(origin: THREE.Vector3, radius = 6.5): boolean {
+    const rSq = radius * radius;
+    for (const drop of this.drops) {
+      const dx = origin.x - drop.group.position.x;
+      const dz = origin.z - drop.group.position.z;
+      if (dx * dx + dz * dz <= rSq) return true;
+    }
+    return false;
+  }
+
+  /** Pull all nearby loot drops toward the player when Interact (`F` / Touch button) is tapped */
+  magnetizeNearby(origin: THREE.Vector3, radius = 7.0): number {
+    const rSq = radius * radius;
+    let count = 0;
+    for (const drop of this.drops) {
+      const dx = origin.x - drop.group.position.x;
+      const dz = origin.z - drop.group.position.z;
+      if (dx * dx + dz * dz <= rSq) {
+        drop.magnetized = true;
+        drop.age = Math.max(drop.age, 0.35);
+        count++;
+      }
+    }
+    return count;
+  }
+
   /** Roll loot table for a defeated Goblin or Orc Boss (`boss-orc-horn`) */
   spawnLootForEnemy(enemy: Enemy): void {
     const origin = enemy.position.clone();

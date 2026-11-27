@@ -1,12 +1,25 @@
 import * as THREE from 'three';
 
+/**
+ * Unified PC + Mobile Input Manager.
+ * Both Keyboard/Mouse and Virtual Touch Controls feed into the exact same movement
+ * vector and action triggers so combat & movement logic stays 100% shared.
+ */
 export class InputManager {
   private keysDown = new Set<string>();
   private keysPressed = new Set<string>();
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
+
+  // Unified virtual / touch input channels
+  private readonly touchMove = new THREE.Vector2(0, 0);
+  private touchAttackHeld = false;
   private virtualAttackPressed = false;
   private virtualSpecialPressed = false;
+  private virtualDashPressed = false;
+  private virtualInteractPressed = false;
+  private pointerAttackEnabled = true;
+
   private readonly canvas: HTMLCanvasElement | null;
 
   constructor(canvas?: HTMLCanvasElement) {
@@ -18,6 +31,15 @@ export class InputManager {
     if (this.canvas) {
       this.canvas.addEventListener('mousedown', this.onMouseDown);
       this.canvas.addEventListener('contextmenu', this.onContextMenu);
+    }
+  }
+
+  /** Disable raw canvas LMB/RMB attacks when Mobile Touch Controls are active */
+  setPointerAttackEnabled(enabled: boolean): void {
+    this.pointerAttackEnabled = enabled;
+    if (!enabled) {
+      this.mouseLeftPressed = false;
+      this.mouseRightPressed = false;
     }
   }
 
@@ -44,6 +66,7 @@ export class InputManager {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
+    if (!this.pointerAttackEnabled) return;
     if (e.button === 0) {
       this.mouseLeftPressed = true;
     } else if (e.button === 2) {
@@ -60,6 +83,12 @@ export class InputManager {
     this.keysPressed.clear();
     this.mouseLeftPressed = false;
     this.mouseRightPressed = false;
+    this.touchMove.set(0, 0);
+    this.touchAttackHeld = false;
+    this.virtualAttackPressed = false;
+    this.virtualSpecialPressed = false;
+    this.virtualDashPressed = false;
+    this.virtualInteractPressed = false;
   };
 
   isDown(code: string): boolean {
@@ -70,6 +99,39 @@ export class InputManager {
     return this.keysPressed.has(code);
   }
 
+  /** Set normalized 2D analog stick input (x: -1..1 left/right, y: -1..1 up/down) */
+  setTouchMoveVector(x: number, y: number): void {
+    const lenSq = x * x + y * y;
+    if (lenSq < 0.015) {
+      this.touchMove.set(0, 0);
+      return;
+    }
+    if (lenSq > 1) {
+      const inv = 1 / Math.sqrt(lenSq);
+      this.touchMove.set(x * inv, y * inv);
+    } else {
+      this.touchMove.set(x, y);
+    }
+  }
+
+  /** Hold-to-combo attack channel for Mobile Touch Attack button */
+  setTouchAttackHeld(held: boolean): void {
+    if (held && !this.touchAttackHeld) {
+      this.virtualAttackPressed = true;
+    }
+    this.touchAttackHeld = held;
+  }
+
+  /** Reset transient touch states (e.g. when opening Inventory modal or switching modes) */
+  clearTouchState(): void {
+    this.touchMove.set(0, 0);
+    this.touchAttackHeld = false;
+  }
+
+  /**
+   * Unified 8-POV camera-relative movement vector combining Keyboard (WASD/Arrows)
+   * and Touch Virtual Analog Joystick.
+   */
   getMoveVector(out = new THREE.Vector3()): THREE.Vector3 {
     let x = 0;
     let z = 0;
@@ -77,19 +139,52 @@ export class InputManager {
     if (this.isDown('KeyS') || this.isDown('ArrowDown')) z += 1;
     if (this.isDown('KeyA') || this.isDown('ArrowLeft')) x -= 1;
     if (this.isDown('KeyD') || this.isDown('ArrowRight')) x += 1;
-    out.set(x, 0, z);
-    if (out.lengthSq() > 0) out.normalize();
-    return out;
+
+    if (x !== 0 || z !== 0) {
+      out.set(x, 0, z).normalize();
+      return out;
+    }
+
+    if (this.touchMove.lengthSq() > 0.015) {
+      out.set(this.touchMove.x, 0, this.touchMove.y);
+      // Keep full responsiveness past deadzone while honoring subtle analog tilt
+      if (out.lengthSq() > 1) {
+        out.normalize();
+      }
+      return out;
+    }
+
+    return out.set(0, 0, 0);
   }
 
-  /** Basic Attack: J or Left Click on game canvas or Hotbar click */
+  /** Basic Attack: J, Left Click (PC), Hotbar tap, or Touch Attack hold-to-combo */
   consumeAttack(): boolean {
-    return this.wasPressed('KeyJ') || this.mouseLeftPressed || this.virtualAttackPressed;
+    return (
+      this.wasPressed('KeyJ') ||
+      this.mouseLeftPressed ||
+      this.virtualAttackPressed ||
+      this.touchAttackHeld
+    );
   }
 
-  /** Class Skill / FINISH!: K or Right Click on game canvas or Hotbar click */
+  /** Class Skill / FINISH!: K, Right Click (PC), Hotbar tap, or Touch Skill button */
   consumeSpecial(): boolean {
     return this.wasPressed('KeyK') || this.mouseRightPressed || this.virtualSpecialPressed;
+  }
+
+  /** Dash: Space / Shift or Touch Dash button */
+  consumeDash(): boolean {
+    return (
+      this.wasPressed('Space') ||
+      this.wasPressed('ShiftLeft') ||
+      this.wasPressed('ShiftRight') ||
+      this.virtualDashPressed
+    );
+  }
+
+  /** Contextual Interact: F or Touch Interact button */
+  consumeInteract(): boolean {
+    return this.wasPressed('KeyF') || this.virtualInteractPressed;
   }
 
   triggerVirtualAttack(): void {
@@ -98,6 +193,14 @@ export class InputManager {
 
   triggerVirtualSpecial(): void {
     this.virtualSpecialPressed = true;
+  }
+
+  triggerVirtualDash(): void {
+    this.virtualDashPressed = true;
+  }
+
+  triggerVirtualInteract(): void {
+    this.virtualInteractPressed = true;
   }
 
   /** Use Health Potion: Q */
@@ -117,15 +220,6 @@ export class InputManager {
 
   consumeEscape(): boolean {
     return this.wasPressed('Escape');
-  }
-
-  /** Dash: Space (with Shift alias) */
-  consumeDash(): boolean {
-    return (
-      this.wasPressed('Space') ||
-      this.wasPressed('ShiftLeft') ||
-      this.wasPressed('ShiftRight')
-    );
   }
 
   /** Direct Party Switch: 1 -> Warrior (0), 2 -> Mage (1), 3 -> Archer (2) */
@@ -155,6 +249,8 @@ export class InputManager {
     this.mouseRightPressed = false;
     this.virtualAttackPressed = false;
     this.virtualSpecialPressed = false;
+    this.virtualDashPressed = false;
+    this.virtualInteractPressed = false;
   }
 
   dispose(): void {
