@@ -2238,6 +2238,7 @@ body,
 
 .pixel-icon {
   display: inline-block;
+  background-color: transparent;
   background-repeat: no-repeat;
   image-rendering: pixelated;
   flex-shrink: 0;

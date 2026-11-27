@@ -100,12 +100,13 @@ export function getIconBackgroundStyle(iconId: string): string {
   const url = SHEET_URLS[spec.sheet];
   const posX = (spec.col / 3) * 100;
   const posY = (spec.row / 3) * 100;
-  return `background-image:url('${url}');background-size:400% 400%;background-position:${posX.toFixed(4)}% ${posY.toFixed(4)}%;`;
+  return `background-color:transparent;background-image:url('${url}');background-size:400% 400%;background-position:${posX.toFixed(4)}% ${posY.toFixed(4)}%;`;
 }
 
 /** Apply a mapped 4x4 pixel-art sprite icon directly onto an existing DOM element */
 export function applyIconToElement(el: HTMLElement, iconId: string): void {
   const spec = getIconSpec(iconId);
+  el.style.backgroundColor = 'transparent';
   el.style.backgroundImage = `url('${SHEET_URLS[spec.sheet]}')`;
   el.style.backgroundSize = '400% 400%';
   el.style.backgroundPosition = `${((spec.col / 3) * 100).toFixed(4)}% ${((spec.row / 3) * 100).toFixed(4)}%`;
