@@ -1,0 +1,612 @@
+import * as THREE from 'three';
+import type { CharacterAtlasSet, GameAssets } from '../assets/PixelArtGenerator';
+import type { InputManager } from '../core/Input';
+import type { ArenaWorld } from '../world/ArenaWorld';
+import {
+  Direction8,
+  direction8ToWorldVector,
+  getCameraGroundBasis,
+  resolveDirection8,
+} from './Direction8';
+import { Entity } from './Entity';
+import type { Enemy } from './Enemy';
+import type { PlayerProgressionState } from '../systems/ProgressionSystem';
+import { getSkillDef, type PlayerClass } from '../systems/SkillsSystem';
+
+export type PlayerActionRequest =
+  | {
+      type: 'dash';
+      actor: Player;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'no-mp';
+      actor: Player;
+    }
+  | {
+      type: 'warrior-melee';
+      actor: Player;
+      comboStep: number;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'mage-bolt';
+      actor: Player;
+      origin: THREE.Vector3;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'archer-shot';
+      actor: Player;
+      origin: THREE.Vector3;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'class-skill';
+      actor: Player;
+      slotIndex: 0 | 1 | 2;
+      skillId: string;
+      origin: THREE.Vector3;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+      targetPos: THREE.Vector3;
+    };
+
+export interface PlayerClassVisualSpec {
+  role: PlayerClass;
+  classLabel: string;
+  worldHeight: number;
+  pngYOffset: number;
+  radius: number;
+  baseMoveSpeed: number;
+  dashSpeed: number;
+  ringColor: number;
+  dashGlowColor: number;
+}
+
+export const PLAYER_CLASS_SPECS: Record<PlayerClass, PlayerClassVisualSpec> = {
+  warrior: {
+    role: 'warrior',
+    classLabel: 'Warrior',
+    worldHeight: 2.35,
+    pngYOffset: -0.1,
+    radius: 0.58,
+    baseMoveSpeed: 6.7,
+    dashSpeed: 17.0,
+    ringColor: 0xffe066,
+    dashGlowColor: 0x2868a8,
+  },
+  mage: {
+    role: 'mage',
+    classLabel: 'Mage',
+    worldHeight: 2.25,
+    pngYOffset: -0.04,
+    radius: 0.5,
+    baseMoveSpeed: 6.3,
+    dashSpeed: 16.2,
+    ringColor: 0x6beeff,
+    dashGlowColor: 0x5c3bc4,
+  },
+  archer: {
+    role: 'archer',
+    classLabel: 'Archer',
+    worldHeight: 2.18,
+    pngYOffset: -0.045,
+    radius: 0.5,
+    baseMoveSpeed: 7.1,
+    dashSpeed: 17.8,
+    ringColor: 0x9bff6b,
+    dashGlowColor: 0x2c8c4a,
+  },
+};
+
+export interface PlayerUpdateContext {
+  dt: number;
+  input: InputManager;
+  camera: THREE.Camera;
+  world: ArenaWorld;
+  enemies: Enemy[];
+  hasBrokenEnemyNearby: boolean;
+  uiOpen: boolean;
+}
+
+/**
+ * Single-Character Player Hero (Warrior, Mage, or Archer).
+ * Zero AI companion logic — 100% direct player control via PC Keyboard/Mouse or Mobile Touch.
+ */
+export class Player extends Entity {
+  public readonly role: PlayerClass;
+  public readonly spec: PlayerClassVisualSpec;
+  public customName: string;
+
+  // RPG Progression & Derived Stats (synced from ProgressionSystem)
+  public level = 1;
+  public exp = 0;
+  public expToNextLevel = 100;
+  public maxMp = 100;
+  public mp = 100;
+  public atk = 30;
+  public def = 15;
+
+  // Derived Passive Modifiers
+  public moveSpeedMult = 1;
+  public attackSpeedMult = 1;
+  public dashCdMult = 1;
+  public critRateBonus = 0;
+  public attackRangeMult = 1;
+  public lifestealPct = 0;
+  public extraMpRegen = 0;
+
+  // Active Skill Loadout (Slots 0=[K], 1=[L], 2=[U]) & Passive Slots
+  public activeSlots: [string | null, string | null, string | null] = [null, null, null];
+  public passiveSlots: [string | null, string | null] = [null, null];
+  public readonly skillCooldowns: [number, number, number] = [0, 0, 0];
+  public readonly skillMaxCooldowns: [number, number, number] = [1, 1, 1];
+
+  public readonly baseDashCooldown = 0.85;
+  public dashCooldown = 0;
+  public dashTimer = 0;
+  public attackCooldown = 0;
+  public comboStep = 0;
+  public comboResetTimer = 0;
+  public combatCooldownTimer = 0;
+
+  private readonly dashDir = new THREE.Vector3(0, 0, -1);
+  private actionAnimTimer = 0;
+  private attackFacingLockTimer = 0;
+  private readonly selectionRing: THREE.Mesh;
+
+  constructor(state: PlayerProgressionState, assets: GameAssets) {
+    const spec = PLAYER_CLASS_SPECS[state.role];
+    const atlasSet: CharacterAtlasSet =
+      state.role === 'warrior'
+        ? assets.sprites.warrior
+        : state.role === 'mage'
+          ? assets.sprites.mage
+          : assets.sprites.archer;
+
+    const cellAspect =
+      atlasSet.idle.frameHeight > 0 ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight : 1;
+    const worldHeight = spec.worldHeight;
+    const worldWidth = worldHeight * cellAspect;
+    const spriteYOffset = atlasSet.idle.source === 'png' ? spec.pngYOffset : 0;
+
+    super({
+      id: `player-${state.role}`,
+      name: state.name,
+      team: 'party',
+      atlasSet,
+      worldWidth,
+      worldHeight,
+      spriteYOffset,
+      radius: spec.radius,
+      maxHp: state.maxHp,
+      assets,
+    });
+
+    this.role = state.role;
+    this.spec = spec;
+    this.customName = state.name;
+    this.applyProgressionState(state, true);
+
+    // Spawn at Safe Town entrance (South Courtyard) facing North
+    this.position.set(0, 0.08, 7.2);
+    this.facingDir.set(0, 0, -1);
+    this.direction8 = Direction8.N;
+
+    // Glowing player ground selection ring
+    const ringSize = spec.radius * 3.15;
+    const ringGeo = new THREE.PlaneGeometry(ringSize, ringSize);
+    const ringMat = new THREE.MeshBasicMaterial({
+      map: assets.vfx.selectionRing,
+      color: spec.ringColor,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.selectionRing = new THREE.Mesh(ringGeo, ringMat);
+    this.selectionRing.rotation.x = -Math.PI / 2;
+    this.selectionRing.position.y = 0.085;
+    this.group.add(this.selectionRing);
+  }
+
+  get moveSpeed(): number {
+    return this.spec.baseMoveSpeed * this.moveSpeedMult;
+  }
+
+  get dashMaxCooldown(): number {
+    return this.baseDashCooldown * this.dashCdMult;
+  }
+
+  get isOutOfCombat(): boolean {
+    return this.combatCooldownTimer <= 0;
+  }
+
+  applyProgressionState(state: PlayerProgressionState, syncVitals = true): void {
+    this.customName = state.name;
+    this.level = state.level;
+    this.exp = state.exp;
+    this.expToNextLevel = state.expToNextLevel;
+    this.maxHp = state.maxHp;
+    this.maxMp = state.maxMp;
+    this.atk = state.atk;
+    this.def = state.def;
+    this.moveSpeedMult = state.moveSpeedMult;
+    this.attackSpeedMult = state.attackSpeedMult;
+    this.dashCdMult = state.dashCdMult;
+    this.critRateBonus = state.critRateBonus;
+    this.attackRangeMult = state.attackRangeMult;
+    this.lifestealPct = state.lifestealPct;
+    this.extraMpRegen = state.extraMpRegen;
+    this.activeSlots = [...state.activeSlots];
+    this.passiveSlots = [...state.passiveSlots];
+
+    for (let i = 0; i < 3; i++) {
+      const sk = getSkillDef(this.activeSlots[i]);
+      this.skillMaxCooldowns[i] = sk ? sk.cooldown : 1;
+    }
+
+    if (syncVitals) {
+      this.hp = Math.min(this.maxHp, state.hp);
+      this.mp = Math.min(this.maxMp, state.mp);
+    } else {
+      this.hp = Math.min(this.hp, this.maxHp);
+      this.mp = Math.min(this.mp, this.maxMp);
+    }
+  }
+
+  markInCombat(duration = 4.5): void {
+    this.combatCooldownTimer = Math.max(this.combatCooldownTimer, duration);
+  }
+
+  reviveAtTown(): void {
+    this.alive = true;
+    this.hp = this.maxHp;
+    this.mp = this.maxMp;
+    this.combatCooldownTimer = 0;
+    this.status.clearAll();
+    this.position.set(0, 0.08, 7.2);
+    this.facingDir.set(0, 0, -1);
+    this.direction8 = Direction8.N;
+    this.velocity.set(0, 0, 0);
+    this.knockback.set(0, 0, 0);
+    this.comboStep = 0;
+    this.comboResetTimer = 0;
+    this.attackCooldown = 0;
+    this.skillCooldowns[0] = 0;
+    this.skillCooldowns[1] = 0;
+    this.skillCooldowns[2] = 0;
+    this.dashCooldown = 0;
+    this.dashTimer = 0;
+    this.invulnTimer = 0.6;
+    this.hurtAnimTimer = 0;
+    this.actionAnimTimer = 0;
+    this.attackFacingLockTimer = 0;
+    this.group.visible = true;
+    this.selectionRing.visible = true;
+    this.sprite.setEmissiveGlow(0x000000, 1.0);
+    this.sprite.play('idle', { restart: true });
+  }
+
+  markDefeated(): void {
+    this.alive = false;
+    this.dashTimer = 0;
+    this.velocity.set(0, 0, 0);
+    this.selectionRing.visible = false;
+    this.group.visible = false;
+  }
+
+  private getProjectileOrigin(aimDir: THREE.Vector3): THREE.Vector3 {
+    const heightOffset = this.role === 'mage' ? 1.08 : 1.02;
+    return this.position
+      .clone()
+      .add(new THREE.Vector3(0, heightOffset, 0))
+      .addScaledVector(aimDir, 0.58);
+  }
+
+  private resolveLockedAttackDirection(
+    moveWorld: THREE.Vector3,
+    enemies: Enemy[],
+    camera: THREE.Camera,
+    maxLockDist: number,
+    preferBroken: boolean,
+  ): { worldDir: THREE.Vector3; dir8: Direction8; target: Enemy | null } {
+    const hasMoveInput = moveWorld.lengthSq() > 0.01;
+    let lockedTarget: Enemy | null = null;
+    let bestScore = Infinity;
+
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      if (preferBroken && !enemy.isBroken) continue;
+      const dx = enemy.position.x - this.position.x;
+      const dz = enemy.position.z - this.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > maxLockDist + enemy.radius) continue;
+
+      if (hasMoveInput && !preferBroken && dist > 0.01) {
+        const dot = (dx * moveWorld.x + dz * moveWorld.z) / dist;
+        if (dot < 0.25) continue;
+      }
+
+      const score = enemy.isBroken ? dist * 0.45 : dist;
+      if (score < bestScore) {
+        bestScore = score;
+        lockedTarget = enemy;
+      }
+    }
+
+    const rawDir = _tmpRawDir;
+    if (lockedTarget) {
+      rawDir.subVectors(lockedTarget.position, this.position).setY(0);
+      if (rawDir.lengthSq() < 1e-5) rawDir.copy(this.facingDir);
+      else rawDir.normalize();
+    } else if (hasMoveInput) {
+      rawDir.copy(moveWorld).normalize();
+    } else {
+      rawDir.copy(this.facingDir).normalize();
+    }
+
+    const dir8 = resolveDirection8(rawDir, camera, this.direction8);
+    const alignedWorld =
+      this.role === 'warrior'
+        ? direction8ToWorldVector(dir8, camera, new THREE.Vector3())
+        : rawDir.clone().normalize();
+    this.facingDir.copy(alignedWorld);
+    this.direction8 = dir8;
+    this.sprite.setDirection8(dir8);
+    return { worldDir: alignedWorld, dir8, target: lockedTarget };
+  }
+
+  updatePlayer(ctx: PlayerUpdateContext): PlayerActionRequest[] {
+    const { dt, input, camera, world, enemies, hasBrokenEnemyNearby, uiOpen } = ctx;
+    const actions: PlayerActionRequest[] = [];
+
+    if (!this.alive) {
+      this.velocity.set(0, 0, 0);
+      this.selectionRing.visible = false;
+      this.updateBase(dt, camera, world);
+      return actions;
+    }
+
+    // Tick cooldowns
+    if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    for (let i = 0; i < 3; i++) {
+      if (this.skillCooldowns[i] > 0) {
+        this.skillCooldowns[i] = Math.max(0, this.skillCooldowns[i] - dt);
+      }
+    }
+    if (this.actionAnimTimer > 0) this.actionAnimTimer = Math.max(0, this.actionAnimTimer - dt);
+    if (this.attackFacingLockTimer > 0) {
+      this.attackFacingLockTimer = Math.max(0, this.attackFacingLockTimer - dt);
+    }
+    if (this.comboResetTimer > 0) {
+      this.comboResetTimer -= dt;
+      if (this.comboResetTimer <= 0) this.comboStep = 0;
+    }
+    if (this.combatCooldownTimer > 0) {
+      this.combatCooldownTimer = Math.max(0, this.combatCooldownTimer - dt);
+    }
+
+    // Passive regeneration (out-of-combat HP/MP + Mana Flow passive MP regen always active!)
+    if (this.combatCooldownTimer <= 0) {
+      if (this.hp < this.maxHp) {
+        this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
+      }
+      if (this.mp < this.maxMp) {
+        this.mp = Math.min(this.maxMp, this.mp + (this.maxMp * 0.14 + this.extraMpRegen) * dt);
+      }
+    } else if (this.mp < this.maxMp) {
+      this.mp = Math.min(this.maxMp, this.mp + (2.5 + this.extraMpRegen) * dt);
+    }
+
+    // Update ground selection ring pulse
+    this.selectionRing.visible = true;
+    const idlePulse = 1 + Math.sin(this.animTime * 4.5) * 0.055;
+    this.selectionRing.scale.setScalar(idlePulse);
+    this.selectionRing.rotation.z = this.animTime * 0.65;
+
+    if (uiOpen) {
+      this.velocity.set(0, 0, 0);
+      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      this.selectMotionAnimation(10, 5.5);
+      this.updateBase(dt, camera, world);
+      return actions;
+    }
+
+    // Camera-relative 8-way movement
+    const rawInput = input.getMoveVector(_rawInput);
+    const { forward, right } = getCameraGroundBasis(camera);
+    const moveWorld = _moveWorld
+      .set(0, 0, 0)
+      .addScaledVector(right, rawInput.x)
+      .addScaledVector(forward, -rawInput.z);
+    const moveMag = Math.min(1, moveWorld.length());
+    if (moveMag > 0.001) moveWorld.divideScalar(moveWorld.length());
+
+    if (moveMag > 0.05 && this.attackFacingLockTimer <= 0) {
+      this.facingDir.copy(moveWorld);
+    }
+
+    // Dash (`Space` / Touch Dash)
+    if (input.consumeDash() && this.dashCooldown <= 0 && !this.status.isIncapacitated()) {
+      this.dashDir.copy(moveMag > 0.05 ? moveWorld : this.facingDir).normalize();
+      this.facingDir.copy(this.dashDir);
+      const dir8 = resolveDirection8(this.dashDir, camera, this.direction8);
+      this.direction8 = dir8;
+      this.dashTimer = 0.2;
+      this.dashCooldown = this.dashMaxCooldown;
+      this.invulnTimer = 0.28;
+      actions.push({
+        type: 'dash',
+        actor: this,
+        direction: this.dashDir.clone(),
+        direction8: dir8,
+      });
+    }
+
+    // Check 3 Active Skill Slots: [K] Slot 0, [L] Slot 1, [U] Slot 2
+    let castedSkill = false;
+    if (!this.status.isIncapacitated()) {
+      for (const slotIdx of [0, 1, 2] as const) {
+        if (!input.consumeSkillSlot(slotIdx)) continue;
+        const skillId = this.activeSlots[slotIdx];
+        const sk = getSkillDef(skillId);
+        if (!sk) continue;
+
+        const isFinishTrigger = slotIdx === 0 && hasBrokenEnemyNearby;
+        const ready = this.skillCooldowns[slotIdx] <= 0 || isFinishTrigger;
+        if (!ready) continue;
+
+        if (!isFinishTrigger && this.mp < sk.mpCost) {
+          actions.push({ type: 'no-mp', actor: this });
+          castedSkill = true;
+          break;
+        }
+
+        if (!isFinishTrigger) {
+          this.mp = Math.max(0, this.mp - sk.mpCost);
+          this.skillCooldowns[slotIdx] = sk.cooldown;
+          this.skillMaxCooldowns[slotIdx] = sk.cooldown;
+        } else {
+          this.skillCooldowns[slotIdx] = Math.min(sk.cooldown, 2.5);
+          this.skillMaxCooldowns[slotIdx] = sk.cooldown;
+        }
+
+        this.markInCombat();
+        const lockDist = (this.role === 'warrior' ? 7.8 : 12.2) * this.attackRangeMult;
+        const { worldDir, dir8, target } = this.resolveLockedAttackDirection(
+          moveMag > 0.05 ? moveWorld : _zeroVec,
+          enemies,
+          camera,
+          lockDist,
+          isFinishTrigger,
+        );
+        this.attackCooldown = 0.3 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.36;
+        this.attackFacingLockTimer = 0.3;
+        this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+
+        const targetPos = target
+          ? target.position.clone()
+          : this.position.clone().addScaledVector(worldDir, this.role === 'warrior' ? 2.8 : 5.8);
+
+        actions.push({
+          type: 'class-skill',
+          actor: this,
+          slotIndex: slotIdx,
+          skillId: sk.id,
+          origin: this.getProjectileOrigin(worldDir),
+          direction: worldDir,
+          direction8: dir8,
+          targetPos,
+        });
+        castedSkill = true;
+        break;
+      }
+    }
+
+    // Basic Attack (`J` / LMB / Touch Hold-to-Combo)
+    if (!castedSkill && input.consumeAttack() && this.attackCooldown <= 0 && !this.status.isIncapacitated()) {
+      this.markInCombat();
+      const lockDist = (this.role === 'warrior' ? 4.9 : 12.2) * this.attackRangeMult;
+      const { worldDir, dir8 } = this.resolveLockedAttackDirection(
+        moveMag > 0.05 ? moveWorld : _zeroVec,
+        enemies,
+        camera,
+        lockDist,
+        false,
+      );
+
+      if (this.role === 'warrior') {
+        const step = this.comboStep;
+        this.comboStep = (this.comboStep + 1) % 3;
+        this.comboResetTimer = 0.8;
+        this.attackCooldown = (step === 2 ? 0.36 : 0.22) / this.attackSpeedMult;
+        this.actionAnimTimer = step === 2 ? 0.34 : 0.25;
+        this.attackFacingLockTimer = step === 2 ? 0.28 : 0.18;
+        this.sprite.play('attack', { fps: step === 2 ? 12 : 16, loop: false, restart: true });
+        this.knockback.addScaledVector(worldDir, step === 2 ? 7.2 : 4.0);
+        actions.push({
+          type: 'warrior-melee',
+          actor: this,
+          comboStep: step,
+          direction: worldDir,
+          direction8: dir8,
+        });
+      } else if (this.role === 'mage') {
+        this.attackCooldown = 0.33 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.26;
+        this.attackFacingLockTimer = 0.22;
+        this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+        actions.push({
+          type: 'mage-bolt',
+          actor: this,
+          origin: this.getProjectileOrigin(worldDir),
+          direction: worldDir,
+          direction8: dir8,
+        });
+      } else {
+        this.attackCooldown = 0.24 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.22;
+        this.attackFacingLockTimer = 0.18;
+        this.sprite.play('attack', { fps: 16, loop: false, restart: true });
+        actions.push({
+          type: 'archer-shot',
+          actor: this,
+          origin: this.getProjectileOrigin(worldDir),
+          direction: worldDir,
+          direction8: dir8,
+        });
+      }
+    }
+
+    // Apply movement velocity
+    const speedMult = this.status.getSpeedMultiplier();
+    if (this.dashTimer > 0) {
+      this.dashTimer -= dt;
+      this.velocity.copy(this.dashDir).multiplyScalar(this.spec.dashSpeed);
+      this.sprite.setEmissiveGlow(this.spec.dashGlowColor, 0.8);
+    } else if (moveMag > 0.05) {
+      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      const attackSlow = this.actionAnimTimer > 0 ? 0.45 : 1.0;
+      this.velocity.copy(moveWorld).multiplyScalar(this.moveSpeed * moveMag * speedMult * attackSlow);
+    } else {
+      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      this.velocity.set(0, 0, 0);
+    }
+
+    this.selectMotionAnimation(this.dashTimer > 0 ? 15 : 10, 5.5);
+    this.updateBase(dt, camera, world);
+    return actions;
+  }
+
+  private selectMotionAnimation(walkFps: number, idleFps: number): void {
+    if (this.actionAnimTimer > 0) {
+      this.sprite.play('attack', { fps: 13, loop: false });
+    } else if (this.hurtAnimTimer > 0) {
+      this.sprite.play('hurt', { fps: 8, loop: false });
+    } else if (this.velocity.lengthSq() > 0.25) {
+      this.sprite.play('walk', { fps: walkFps, loop: true });
+    } else {
+      this.sprite.play('idle', { fps: idleFps, loop: true });
+    }
+  }
+
+  override dispose(): void {
+    this.selectionRing.geometry.dispose();
+    (this.selectionRing.material as THREE.Material).dispose();
+    super.dispose();
+  }
+}
+
+const _rawInput = new THREE.Vector3();
+const _moveWorld = new THREE.Vector3();
+const _tmpRawDir = new THREE.Vector3();
+const _zeroVec = new THREE.Vector3(0, 0, 0);

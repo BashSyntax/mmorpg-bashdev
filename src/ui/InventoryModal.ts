@@ -1,36 +1,26 @@
-import type { PartyMember, PartyRole } from '../entities/PartyMember';
 import { formatItemStatSummary, getItemDef, type EquipSlot } from '../systems/Items';
-import type { ProgressionSystem, UseItemResult } from '../systems/ProgressionSystem';
+import { JOB_CURVES, type ActionResult, type ProgressionSystem } from '../systems/ProgressionSystem';
+import { renderIconHtml } from './IconMapper';
 
 export interface InventoryModalCallbacks {
-  onUseSlot: (uid: string, role: PartyRole) => UseItemResult;
-  onUnequipSlot: (role: PartyRole, slot: EquipSlot) => UseItemResult;
+  onUseSlot: (uid: string) => ActionResult;
+  onUnequipSlot: (slot: EquipSlot) => ActionResult;
   onResetSave: () => void;
   onClose: () => void;
 }
 
-const ROLE_ORDER: readonly PartyRole[] = ['warrior', 'mage', 'archer'];
-const ROLE_LABELS: Record<PartyRole, { name: string; job: string; key: string }> = {
-  warrior: { name: 'Vaelen', job: 'Warrior', key: '1' },
-  mage: { name: 'Lyra', job: 'Mage', key: '2' },
-  archer: { name: 'Rowan', job: 'Archer', key: '3' },
-};
-
 /**
- * Ornate JRPG-styled Inventory & Equipment modal (toggled via `I` key).
- * Displays Gold, party character tabs, Stats (LVL, HP, MP, ATK, DEF),
- * Equipped Weapon & Armor slots, Bag Grid, and a safe 2-click Reset Save button.
+ * Single-Character JRPG Character, Equipment & Inventory Modal (`I` or `C` key).
+ * Uses illustrated 4x4 pixel-art icons from IconMapper across Gold, Gear, and Bag Grid.
  */
 export class InventoryModal {
   private readonly root: HTMLDivElement;
   private isOpen = false;
-  private selectedRole: PartyRole = 'warrior';
   private feedbackText = '';
   private feedbackIsError = false;
   private confirmResetPending = false;
 
   private readonly goldEl: HTMLElement;
-  private readonly tabsEl: HTMLElement;
   private readonly statsEl: HTMLElement;
   private readonly equipEl: HTMLElement;
   private readonly bagEl: HTMLElement;
@@ -47,23 +37,21 @@ export class InventoryModal {
     this.root.className = 'inv-overlay hidden';
     this.root.id = 'inventory-modal';
     this.root.innerHTML = `
-      <div class="inv-window" role="dialog" aria-modal="true" aria-label="Inventory and Equipment">
+      <div class="inv-window" role="dialog" aria-modal="true" aria-label="Character, Equipment and Inventory">
         <div class="inv-header">
           <div class="inv-title-group">
             <span class="inv-crest">◆</span>
-            <h2 class="inv-title">INVENTORY &amp; EQUIPMENT</h2>
+            <h2 class="inv-title">CHARACTER &amp; INVENTORY</h2>
           </div>
           <div class="inv-header-right">
             <div class="inv-gold-pill" id="inv-gold-display">
-              <span class="gold-coin-dot">●</span>
+              ${renderIconHtml('gold', 'inv-gold-icon')}
               <span id="inv-gold-val">0</span>
               <span class="gold-unit">GOLD</span>
             </div>
-            <button class="inv-close-btn" id="inv-close-btn" title="Close (I / Esc)">✕</button>
+            <button class="inv-close-btn" id="inv-close-btn" title="Close (I / C / Esc)">✕</button>
           </div>
         </div>
-
-        <div class="inv-tabs" id="inv-char-tabs"></div>
 
         <div class="inv-body">
           <div class="inv-left-col">
@@ -86,7 +74,7 @@ export class InventoryModal {
         <div class="inv-footer">
           <div class="inv-feedback" id="inv-feedback">Click an item to Use or Equip · Click Equipped gear to Unequip</div>
           <div class="inv-footer-actions">
-            <button class="inv-reset-btn" id="inv-reset-save-btn" title="Clear localStorage save and restart at Lv.1">Reset Save</button>
+            <button class="inv-reset-btn" id="inv-reset-save-btn" title="Delete save and return to Character Select">New Character / Reset Save</button>
           </div>
         </div>
       </div>
@@ -95,7 +83,6 @@ export class InventoryModal {
     parent.appendChild(this.root);
 
     this.goldEl = this.root.querySelector('#inv-gold-val')!;
-    this.tabsEl = this.root.querySelector('#inv-char-tabs')!;
     this.statsEl = this.root.querySelector('#inv-stats-card')!;
     this.equipEl = this.root.querySelector('#inv-equip-slots')!;
     this.bagEl = this.root.querySelector('#inv-bag-grid')!;
@@ -108,7 +95,6 @@ export class InventoryModal {
       this.callbacks.onClose();
     });
 
-    // Clicking backdrop closes modal
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) {
         this.close();
@@ -119,16 +105,15 @@ export class InventoryModal {
     this.resetBtn.addEventListener('click', () => {
       if (!this.confirmResetPending) {
         this.confirmResetPending = true;
-        this.resetBtn.textContent = 'Confirm Reset?';
+        this.resetBtn.textContent = 'Confirm Reset Save?';
         this.resetBtn.classList.add('confirm-armed');
         return;
       }
       this.confirmResetPending = false;
-      this.resetBtn.textContent = 'Reset Save';
+      this.resetBtn.textContent = 'New Character / Reset Save';
       this.resetBtn.classList.remove('confirm-armed');
+      this.close();
       this.callbacks.onResetSave();
-      this.setFeedback('Save data reset to Level 1.', false);
-      this.render();
     });
   }
 
@@ -136,11 +121,10 @@ export class InventoryModal {
     return this.isOpen;
   }
 
-  open(activeMember: PartyMember): void {
-    this.selectedRole = activeMember.role;
+  open(): void {
     this.isOpen = true;
     this.confirmResetPending = false;
-    this.resetBtn.textContent = 'Reset Save';
+    this.resetBtn.textContent = 'New Character / Reset Save';
     this.resetBtn.classList.remove('confirm-armed');
     this.feedbackText = '';
     this.root.classList.remove('hidden');
@@ -150,17 +134,17 @@ export class InventoryModal {
   close(): void {
     this.isOpen = false;
     this.confirmResetPending = false;
-    this.resetBtn.textContent = 'Reset Save';
+    this.resetBtn.textContent = 'New Character / Reset Save';
     this.resetBtn.classList.remove('confirm-armed');
     this.root.classList.add('hidden');
   }
 
-  toggle(activeMember: PartyMember): boolean {
+  toggle(): boolean {
     if (this.isOpen) {
       this.close();
       return false;
     }
-    this.open(activeMember);
+    this.open();
     return true;
   }
 
@@ -174,44 +158,25 @@ export class InventoryModal {
 
   render(): void {
     if (!this.isOpen) return;
+    const ch = this.progression.character;
+    if (!ch) return;
 
     this.goldEl.textContent = `${this.progression.gold}`;
 
-    // 1. Character Tabs
-    this.tabsEl.innerHTML = '';
-    for (const role of ROLE_ORDER) {
-      const ch = this.progression.getCharacter(role);
-      const info = ROLE_LABELS[role];
-      const btn = document.createElement('button');
-      btn.className = `inv-tab role-${role} ${role === this.selectedRole ? 'active' : ''}`;
-      btn.innerHTML = `
-        <span class="inv-tab-job">${info.job}</span>
-        <span class="inv-tab-name">${info.name}</span>
-        <span class="inv-tab-lvl">LV.${ch.level}</span>
-      `;
-      btn.addEventListener('click', () => {
-        this.selectedRole = role;
-        this.confirmResetPending = false;
-        this.resetBtn.textContent = 'Reset Save';
-        this.resetBtn.classList.remove('confirm-armed');
-        this.render();
-      });
-      this.tabsEl.appendChild(btn);
-    }
-
-    // 2. Selected Character Stats
-    const ch = this.progression.getCharacter(this.selectedRole);
-    const info = ROLE_LABELS[this.selectedRole];
+    const jobLabel = JOB_CURVES[ch.role].classLabel;
     const expPct = ch.expToNextLevel > 0 ? Math.min(100, (ch.exp / ch.expToNextLevel) * 100) : 100;
-
-    const bonusSpan = (val: number) =>
-      val > 0 ? `<span class="stat-bonus">(+${val})</span>` : '';
+    const bonusSpan = (val: number) => (val > 0 ? `<span class="stat-bonus">(+${val})</span>` : '');
+    const critPct = Math.round((0.14 + ch.critRateBonus) * 100);
+    const spdPct = Math.round(ch.moveSpeedMult * 100);
 
     this.statsEl.innerHTML = `
       <div class="inv-char-banner">
-        <div>
-          <div class="inv-char-name">${info.name}</div>
-          <div class="inv-char-job">${info.job}</div>
+        <div class="inv-char-id-wrap">
+          ${renderIconHtml(`class_${ch.role}`, 'inv-avatar-icon')}
+          <div>
+            <div class="inv-char-name">${ch.name}</div>
+            <div class="inv-char-job">${jobLabel}</div>
+          </div>
         </div>
         <div class="inv-lvl-badge">LVL ${ch.level}</div>
       </div>
@@ -238,24 +203,29 @@ export class InventoryModal {
           <span class="stat-key">DEF</span>
           <span class="stat-val stat-def">${ch.def} ${bonusSpan(ch.bonusDef)}</span>
         </div>
+        <div class="inv-stat-row">
+          <span class="stat-key">CRIT / SPD</span>
+          <span class="stat-val">${critPct}% · ${spdPct}%</span>
+        </div>
       </div>
     `;
 
-    // 3. Equipped Weapon & Armor Slots
+    // Equipped Weapon & Armor Slots
     this.equipEl.innerHTML = '';
     const equipDefs: Array<{ slot: EquipSlot; label: string; emptyIcon: string }> = [
-      { slot: 'weapon', label: 'WEAPON', emptyIcon: '⚔️' },
-      { slot: 'armor', label: 'ARMOR', emptyIcon: '🛡️' },
+      { slot: 'weapon', label: 'WEAPON', emptyIcon: 'slot_weapon_empty' },
+      { slot: 'armor', label: 'ARMOR', emptyIcon: 'slot_armor_empty' },
     ];
     for (const eq of equipDefs) {
       const equippedId = ch.equipment[eq.slot];
       const def = equippedId ? getItemDef(equippedId) : null;
       const card = document.createElement('button');
+      card.type = 'button';
       card.className = `inv-equip-slot ${def ? `rarity-${def.rarity} has-item` : 'is-empty'}`;
       card.title = def ? `Click to unequip ${def.name}` : `No ${eq.label.toLowerCase()} equipped`;
       card.innerHTML = def
         ? `
-          <div class="equip-slot-icon">${def.iconGlyph}</div>
+          <div class="equip-slot-icon">${renderIconHtml(def.iconId, 'inv-item-sprite')}</div>
           <div class="equip-slot-info">
             <div class="equip-slot-type">${eq.label}</div>
             <div class="equip-slot-name">${def.name}</div>
@@ -264,7 +234,7 @@ export class InventoryModal {
           <span class="equip-unequip-tag">UNEQUIP</span>
         `
         : `
-          <div class="equip-slot-icon muted">${eq.emptyIcon}</div>
+          <div class="equip-slot-icon muted">${renderIconHtml(eq.emptyIcon, 'inv-item-sprite')}</div>
           <div class="equip-slot-info">
             <div class="equip-slot-type">${eq.label}</div>
             <div class="equip-slot-empty">Empty Slot</div>
@@ -272,7 +242,7 @@ export class InventoryModal {
         `;
       if (def) {
         card.addEventListener('click', () => {
-          const res = this.callbacks.onUnequipSlot(this.selectedRole, eq.slot);
+          const res = this.callbacks.onUnequipSlot(eq.slot);
           this.setFeedback(res.message, !res.ok);
           this.render();
         });
@@ -280,7 +250,7 @@ export class InventoryModal {
       this.equipEl.appendChild(card);
     }
 
-    // 4. Bag Grid
+    // Bag Grid
     const slots = this.progression.inventory;
     this.bagCountEl.textContent = `${slots.length} slot${slots.length === 1 ? '' : 's'}`;
     this.bagEl.innerHTML = '';
@@ -291,35 +261,36 @@ export class InventoryModal {
       for (const slot of slots) {
         const def = getItemDef(slot.itemId);
         if (!def) continue;
-        const wrongRole = Boolean(def.roleRestriction && def.roleRestriction !== this.selectedRole);
+        const wrongRole = Boolean(def.roleRestriction && def.roleRestriction !== ch.role);
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = `inv-bag-item rarity-${def.rarity} ${wrongRole ? 'role-mismatch' : ''}`;
         btn.dataset.itemId = def.id;
         btn.title = `${def.name} — ${def.description}`;
 
         const roleTag = def.roleRestriction
-          ? `<span class="bag-role-tag">${ROLE_LABELS[def.roleRestriction].job}</span>`
+          ? `<span class="bag-role-tag">${JOB_CURVES[def.roleRestriction].classLabel}</span>`
           : def.category === 'consumable'
             ? `<span class="bag-role-tag tag-use">USE</span>`
             : `<span class="bag-role-tag">ANY</span>`;
 
         const qtyBadge =
-          slot.quantity > 1 || def.stackable
-            ? `<span class="bag-qty">×${slot.quantity}</span>`
-            : '';
+          slot.quantity > 1 || def.stackable ? `<span class="bag-qty">×${slot.quantity}</span>` : '';
 
         btn.innerHTML = `
           <div class="bag-item-top">
-            <span class="bag-item-icon">${def.iconGlyph}</span>
-            ${roleTag}
-            ${qtyBadge}
+            ${renderIconHtml(def.iconId, 'bag-sprite-icon')}
+            <div class="bag-badges">
+              ${roleTag}
+              ${qtyBadge}
+            </div>
           </div>
           <div class="bag-item-name">${def.name}</div>
           <div class="bag-item-stat">${formatItemStatSummary(def)}</div>
         `;
 
         btn.addEventListener('click', () => {
-          const res = this.callbacks.onUseSlot(slot.uid, this.selectedRole);
+          const res = this.callbacks.onUseSlot(slot.uid);
           this.setFeedback(res.message, !res.ok);
           this.render();
         });

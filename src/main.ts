@@ -5,12 +5,13 @@ import { Engine } from './core/Engine';
 import { InputManager } from './core/Input';
 import { AudioSynth } from './core/AudioSynth';
 import { ArenaWorld } from './world/ArenaWorld';
-import { PartyController } from './entities/PartyController';
-import type { PartyRole } from './entities/PartyMember';
+import { Player } from './entities/Player';
 import type { Enemy } from './entities/Enemy';
 import { CombatSystem } from './combat/CombatSystem';
 import { HUD } from './ui/HUD';
 import { InventoryModal } from './ui/InventoryModal';
+import { SkillsModal } from './ui/SkillsModal';
+import { CharacterSelectScreen } from './ui/CharacterSelectScreen';
 import { TouchControls } from './ui/TouchControls';
 import { LoadingScreen } from './ui/LoadingScreen';
 import {
@@ -25,6 +26,7 @@ import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
 import { SettingsManager } from './systems/Settings';
 import type { EquipSlot } from './systems/Items';
+import type { PlayerClass } from './systems/SkillsSystem';
 
 interface CoreServices {
   canvas: HTMLCanvasElement;
@@ -50,16 +52,20 @@ class HD2DActionRPG {
   private readonly loot: LootSystem;
   private readonly spawner: SpawnerSystem;
 
-  private readonly party: PartyController;
+  private player: Player | null = null;
   private enemies: Enemy[] = [];
 
   private readonly combat: CombatSystem;
   private readonly hud: HUD;
   private readonly inventoryModal: InventoryModal;
+  private readonly skillsModal: SkillsModal;
+  private readonly charSelect: CharacterSelectScreen;
   private readonly touchControls: TouchControls;
   private readonly mobileGate: MobileFullscreenGate;
 
-  private partyDefeated = false;
+  private playerDefeated = false;
+  private inCharacterSelect = false;
+  private loopRunning = false;
   private lastTimestamp = performance.now();
   private vitalsSaveTimer = 0;
 
@@ -77,37 +83,28 @@ class HD2DActionRPG {
     // 3D HD-2D Arena World
     this.world = new ArenaWorld(this.assets);
     this.engine.scene.add(this.world.group);
-
-    // Apply starting Daytime (Midday) lighting immediately before the first frame
     this.engine.applyDayNight(this.dayNight.state);
     this.world.applyDayNight(this.dayNight.state);
 
-    // Unified 3-Character Party: Warrior (1), Mage (2), Archer (3)
-    this.party = new PartyController(this.assets);
-    for (const member of this.party.members) {
-      member.applyProgressionState(this.progression.getCharacter(member.role), true);
-      this.engine.scene.add(member.group);
-    }
-
-    // HUD & Inventory/Equipment Modal
+    // Classic Single-Character HUD
     this.hud = new HUD(hudRoot, this.engine, {
-      onRestart: () => this.resetArenaEncounter(),
+      onRestart: () => this.reviveAndRespawn(),
       onToggleMute: () => this.audio.toggleMute(),
       onAdvanceTime: () => this.advanceTimePhase(),
-      onSelectPartyMember: (index) => {
-        if (this.party.switchToIndex(index)) {
-          this.audio.playSwitch();
-        }
-      },
       onHotbarBasicAttack: () => {
-        if (!this.inventoryModal.openState) this.input.triggerVirtualAttack();
+        if (!this.isAnyModalOpen()) this.input.triggerVirtualAttack();
       },
-      onHotbarClassSkill: () => {
-        if (!this.inventoryModal.openState) this.input.triggerVirtualSpecial();
+      onHotbarSkill: (slot) => {
+        if (!this.isAnyModalOpen()) this.input.triggerVirtualSkill(slot);
+      },
+      onHotbarDash: () => {
+        if (!this.isAnyModalOpen()) this.input.triggerVirtualDash();
       },
       onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
       onUseManaPotion: () => this.handleUseQuickPotion('mp'),
-      onToggleInventory: () => this.toggleInventory(),
+      onToggleCharacter: () => this.toggleInventoryModal(),
+      onToggleInventory: () => this.toggleInventoryModal(),
+      onToggleSkills: () => this.toggleSkillsModal(),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
         const label =
@@ -127,11 +124,13 @@ class HD2DActionRPG {
         });
       },
     });
-    this.hud.initParty(this.party.members);
     this.hud.updateTimeOfDay(this.dayNight.state);
     this.hud.updateFullscreenState(isDocumentFullscreen());
 
-    this.touchControls = new TouchControls(hudRoot, this.input);
+    this.touchControls = new TouchControls(hudRoot, this.input, {
+      onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
+      onUseManaPotion: () => this.handleUseQuickPotion('mp'),
+    });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
       onUnlockAudio: () => this.audio.unlock(),
@@ -146,16 +145,43 @@ class HD2DActionRPG {
     document.addEventListener('webkitfullscreenchange', syncFsButton);
 
     this.inventoryModal = new InventoryModal(hudRoot, this.progression, {
-      onUseSlot: (uid, role) => this.handleInventoryUseSlot(uid, role),
-      onUnequipSlot: (role, slot) => this.handleInventoryUnequip(role, slot),
-      onResetSave: () => this.handleResetSave(),
+      onUseSlot: (uid) => this.handleInventoryUseSlot(uid),
+      onUnequipSlot: (slot) => this.handleInventoryUnequip(slot),
+      onResetSave: () => this.handleResetToCharSelect(),
       onClose: () => this.syncTouchControlsVisibility(),
     });
+
+    this.skillsModal = new SkillsModal(hudRoot, this.progression, {
+      onAssignActive: (slotIndex, skillId) => {
+        const res = this.progression.assignActiveSkill(slotIndex, skillId);
+        if (res.ok) {
+          this.audio.playEquip();
+          this.syncStatsFromProgression(false);
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onAssignPassive: (slotIndex, skillId) => {
+        const res = this.progression.assignPassiveSkill(slotIndex, skillId);
+        if (res.ok) {
+          this.audio.playEquip();
+          this.syncStatsFromProgression(false);
+          if (this.inventoryModal.openState) this.inventoryModal.render();
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+
+    this.charSelect = new CharacterSelectScreen(hudRoot, this.assets);
 
     this.applyControlMode();
     this.settings.onChange(() => this.applyControlMode());
 
-    // Combat System with Enemy Kill Hook
+    // Combat System with single-player kill hook
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
       onFloatingText: (evt) => this.hud.spawnFloatingNumber(evt),
       onBanner: (type, worldPos) => this.hud.spawnBanner(type, worldPos),
@@ -180,9 +206,7 @@ class HD2DActionRPG {
                 ? 'loot-rare'
                 : 'loot-common',
         });
-        if (this.inventoryModal.openState) {
-          this.inventoryModal.render();
-        }
+        if (this.inventoryModal.openState) this.inventoryModal.render();
       },
     );
 
@@ -200,9 +224,17 @@ class HD2DActionRPG {
       },
     });
 
-    this.spawner.spawnAll(this.enemies);
+    // Load existing hero if saved in localStorage, otherwise prepare Character Select
+    if (this.progression.character) {
+      this.spawnPlayerFromProgression();
+      this.spawner.spawnAll(this.enemies);
+      this.hud.setGameplayVisible(true);
+    } else {
+      this.inCharacterSelect = true;
+      this.hud.setGameplayVisible(false);
+    }
 
-    // Expose debug inspection handle
+    // Expose debug handle
     Object.assign(window, {
       __GAME_DEBUG__: {
         renderer: this.engine.renderer,
@@ -212,27 +244,61 @@ class HD2DActionRPG {
         dayNight: this.dayNight,
         assets: this.assets,
         settings: this.settings,
-        party: this.party,
         progression: this.progression,
         loot: this.loot,
         spawner: this.spawner,
         touchControls: this.touchControls,
         input: this.input,
-        getActiveMember: () => this.party.activeMember,
+        getPlayer: () => this.player,
         getEnemies: () => this.enemies,
       },
     });
   }
 
-  /** Compile WebGL shaders and draw the very first 3D frame behind the loading screen */
+  private spawnPlayerFromProgression(): void {
+    if (this.player) {
+      this.engine.scene.remove(this.player.group);
+      this.player.dispose();
+      this.player = null;
+    }
+    const ch = this.progression.character;
+    if (!ch) return;
+    this.player = new Player(ch, this.assets);
+    this.engine.scene.add(this.player.group);
+    this.playerDefeated = false;
+    this.hud.hideOutcome();
+  }
+
+  private openCharacterSelect(): void {
+    this.inCharacterSelect = true;
+    this.hud.setGameplayVisible(false);
+    this.inventoryModal.close();
+    this.skillsModal.close();
+    this.syncTouchControlsVisibility();
+
+    this.charSelect.show((role: PlayerClass, name: string) => {
+      this.audio.unlock();
+      this.audio.playLevelUp();
+      this.progression.createCharacter(role, name);
+      this.inCharacterSelect = false;
+      this.loot.clearAll();
+      this.combat.reset();
+      this.hud.clearWorldBars();
+      this.spawnPlayerFromProgression();
+      this.spawner.spawnAll(this.enemies);
+      this.hud.setGameplayVisible(true);
+      this.syncTouchControlsVisibility();
+      this.hud.showBannerToast(`Welcome to Aetheria, ${this.progression.character!.name}!`, 'gold', 3.2);
+    });
+  }
+
   public renderFirstFrame(): void {
-    const active = this.party.activeMember;
-    this.engine.updateCamera(active.position, 0.016);
+    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 4.5);
+    this.engine.updateCamera(focusPos, 0.016);
     this.hud.updateTimeOfDay(this.dayNight.state);
     this.hud.update(
       0.016,
-      this.party.members,
-      active,
+      this.player,
       this.enemies,
       false,
       this.progression,
@@ -241,18 +307,16 @@ class HD2DActionRPG {
     this.engine.render(0);
   }
 
-  /** Begin the live gameplay simulation loop */
   public startLoop(): void {
+    if (this.inCharacterSelect) {
+      this.openCharacterSelect();
+    }
+    if (this.loopRunning) return;
+    this.loopRunning = true;
     this.lastTimestamp = performance.now();
     requestAnimationFrame(this.loop);
   }
 
-  /**
-   * Seamless 100% loading handoff:
-   * - Desktop / standalone PWA: fades out LoadingScreen and starts loop immediately.
-   * - Mobile browser: morphs the same LoadingScreen into "TAP TO PLAY (FULLSCREEN LANDSCAPE)"
-   *   so tapping enters Fullscreen Landscape, unlocks audio, resizes renderer, and starts play.
-   */
   public finishLoadingFlow(loadingScreen: LoadingScreen): void {
     if (this.mobileGate.shouldShowOnStartup()) {
       loadingScreen.transitionToMobilePlayGate({
@@ -279,6 +343,10 @@ class HD2DActionRPG {
     }
   }
 
+  private isAnyModalOpen(): boolean {
+    return this.inCharacterSelect || this.inventoryModal.openState || this.skillsModal.openState;
+  }
+
   private applyControlMode(): void {
     const isMobile = this.settings.isMobileMode;
     this.hud.updateControlMode(this.settings.controlMode, this.settings.resolvedControlMode);
@@ -289,417 +357,375 @@ class HD2DActionRPG {
   }
 
   private syncTouchControlsVisibility(): void {
-    const shouldShow = this.settings.isMobileMode && !this.inventoryModal.openState && !this.partyDefeated;
+    const shouldShow =
+      this.settings.isMobileMode &&
+      !this.inCharacterSelect &&
+      !this.inventoryModal.openState &&
+      !this.skillsModal.openState &&
+      !this.playerDefeated &&
+      this.player !== null;
     this.touchControls.setVisible(shouldShow);
   }
 
   private syncVitalsToProgression(): void {
-    for (const member of this.party.members) {
-      const ch = this.progression.getCharacter(member.role);
-      ch.hp = member.alive ? member.hp : 0;
-      ch.mp = member.mp;
-    }
+    const ch = this.progression.character;
+    if (!ch || !this.player) return;
+    ch.hp = this.player.alive ? this.player.hp : 0;
+    ch.mp = this.player.mp;
   }
 
-  private syncAllStatsFromProgression(syncVitals = false): void {
-    for (const member of this.party.members) {
-      member.applyProgressionState(this.progression.getCharacter(member.role), syncVitals);
-    }
+  private syncStatsFromProgression(syncVitals = false): void {
+    const ch = this.progression.character;
+    if (!ch || !this.player) return;
+    this.player.applyProgressionState(ch, syncVitals);
   }
 
   private handleEnemyKilled(enemy: Enemy): void {
-    // 1. Sync live vitals before EXP & potential level-up full restore
+    if (!this.player) return;
     this.syncVitalsToProgression();
 
-      // 2. Award shared party EXP
-      const expGain = enemy.expReward;
+    const expGain = enemy.expReward;
+    this.hud.spawnFloatingNumber({
+      worldPos: enemy.position.clone().add(new THREE.Vector3(0, enemy.height + 0.55, 0)),
+      text: `+${expGain} EXP`,
+      style: 'exp',
+    });
+
+    const levelUp = this.progression.awardExp(expGain);
+    this.syncStatsFromProgression(Boolean(levelUp));
+
+    if (levelUp) {
+      this.audio.playLevelUp();
+      this.engine.addScreenShake(0.24, 9);
+      this.combat.spawnLevelUpVFX(this.player.position);
       this.hud.spawnFloatingNumber({
-        worldPos: enemy.position.clone().add(new THREE.Vector3(0, enemy.height + 0.55, 0)),
-        text: `+${expGain} EXP`,
-        style: 'exp',
+        worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),
+        text: 'LEVEL UP!',
+        style: 'level-up',
       });
+      const unlockedNames = levelUp.newlyUnlockedSkills.map((s) => s.name).join(', ');
+      const banner = unlockedNames
+        ? `LEVEL ${levelUp.newLevel}! UNLOCKED: ${unlockedNames}`
+        : `LEVEL ${levelUp.newLevel} REACHED! HP & MP RESTORED`;
+      this.hud.showBannerToast(banner, 'gold', 3.8);
+    }
 
-        const levelUps = this.progression.awardPartyExp(expGain);
+    this.loot.spawnLootForEnemy(enemy);
+    this.spawner.notifyEnemyKilled(enemy, this.enemies);
 
-        // Sync updated EXP & Level stats back to all 3 party members
-        for (const member of this.party.members) {
-          const leveledUp = levelUps.find((lu) => lu.role === member.role);
-          const ch = this.progression.getCharacter(member.role);
-          member.applyProgressionState(ch, Boolean(leveledUp));
+    if (this.inventoryModal.openState) this.inventoryModal.render();
+    if (this.skillsModal.openState) this.skillsModal.render();
+  }
 
-          if (leveledUp) {
-            if (!member.alive) {
-              member.alive = true;
-              member.group.visible = true;
-            }
-            this.combat.spawnLevelUpVFX(member.position);
-            this.hud.spawnFloatingNumber({
-              worldPos: member.position.clone().add(new THREE.Vector3(0, member.height + 0.65, 0)),
-              text: 'LEVEL UP!',
-              style: 'level-up',
-            });
-          }
-        }
+  private handleUseQuickPotion(kind: 'hp' | 'mp'): void {
+    if (!this.player) return;
+    this.syncVitalsToProgression();
+    const result =
+      kind === 'hp'
+        ? this.progression.consumeBestHealthPotion()
+        : this.progression.consumeBestManaPotion();
 
-        if (levelUps.length > 0) {
-          this.audio.playLevelUp();
-          this.engine.addScreenShake(0.22, 9);
-          const lvl = levelUps[0].newLevel;
-          this.hud.showBannerToast(`PARTY REACHED LEVEL ${lvl}! HP & MP RESTORED`, 'gold', 3.4);
-        }
+    if (!result.ok) {
+      this.audio.playDenied();
+      this.hud.spawnFloatingNumber({
+        worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.25, 0)),
+        text: result.message,
+        style: 'status',
+      });
+      return;
+    }
 
-        // 3. Spawn 2.5D Loot Bags / Coins / Potions on the ground
-        this.loot.spawnLootForEnemy(enemy);
+    this.syncStatsFromProgression(true);
+    this.audio.playPotion(kind === 'mp');
+    this.combat.spawnPotionVFX(this.player.position, kind === 'mp');
+    this.hud.spawnFloatingNumber({
+      worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.35, 0)),
+      text: result.message,
+      style: kind === 'hp' ? 'heal-hp' : 'heal-mp',
+    });
+    if (this.inventoryModal.openState) this.inventoryModal.render();
+  }
 
-        // 4. Schedule automatic respawn in SpawnerSystem (10s Goblin, 30s Orc Boss)
-        this.spawner.notifyEnemyKilled(enemy, this.enemies);
+  private handleInventoryUseSlot(uid: string) {
+    this.syncVitalsToProgression();
+    const result = this.progression.useInventorySlot(uid);
+    if (!result.ok) {
+      this.audio.playDenied();
+      return result;
+    }
 
-        if (this.inventoryModal.openState) {
-          this.inventoryModal.render();
-        }
-      }
-
-      private handleUseQuickPotion(kind: 'hp' | 'mp'): void {
-        const active = this.party.activeMember;
-        this.syncVitalsToProgression();
-        const result =
-          kind === 'hp'
-            ? this.progression.consumeBestHealthPotion(active.role)
-            : this.progression.consumeBestManaPotion(active.role);
-
-        if (!result.ok) {
-          this.audio.playDenied();
-          this.hud.spawnFloatingNumber({
-            worldPos: active.position.clone().add(new THREE.Vector3(0, active.height + 0.25, 0)),
-            text: result.message,
-            style: 'status',
-          });
-          return;
-        }
-
-        active.applyProgressionState(this.progression.getCharacter(active.role), true);
-        this.audio.playPotion(kind === 'mp');
-        this.combat.spawnPotionVFX(active.position, kind === 'mp');
+    if (this.player) {
+      const isHeal = Boolean(result.healedHp || result.healedMp);
+      this.syncStatsFromProgression(isHeal);
+      if (isHeal) {
+        const isMana = Boolean(result.healedMp && !result.healedHp);
+        this.audio.playPotion(isMana);
+        this.combat.spawnPotionVFX(this.player.position, isMana);
         this.hud.spawnFloatingNumber({
-          worldPos: active.position.clone().add(new THREE.Vector3(0, active.height + 0.35, 0)),
+          worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.35, 0)),
           text: result.message,
-          style: kind === 'hp' ? 'heal-hp' : 'heal-mp',
+          style: isMana ? 'heal-mp' : 'heal-hp',
         });
-        if (this.inventoryModal.openState) {
-          this.inventoryModal.render();
-        }
+      } else {
+        this.audio.playEquip();
       }
+    }
+    return result;
+  }
 
-  private handleInventoryUseSlot(uid: string, role: PartyRole) {
-        this.syncVitalsToProgression();
-        const result = this.progression.useInventorySlot(uid, role);
-        const member = this.party.members.find((m) => m.role === role);
+  private handleInventoryUnequip(slot: EquipSlot) {
+    this.syncVitalsToProgression();
+    const result = this.progression.unequipSlot(slot);
+    if (result.ok) {
+      this.audio.playEquip();
+      this.syncStatsFromProgression(false);
+    } else {
+      this.audio.playDenied();
+    }
+    return result;
+  }
 
-        if (!result.ok) {
-          this.audio.playDenied();
-          return result;
-        }
+  private handleResetToCharSelect(): void {
+    this.progression.resetSave();
+    this.loot.clearAll();
+    this.combat.reset();
+    this.hud.clearWorldBars();
+    this.hud.hideOutcome();
+    if (this.player) {
+      this.engine.scene.remove(this.player.group);
+      this.player.dispose();
+      this.player = null;
+    }
+    for (const e of this.enemies) {
+      this.engine.scene.remove(e.group);
+      e.dispose();
+    }
+    this.enemies = [];
+    this.playerDefeated = false;
+    this.openCharacterSelect();
+  }
 
-        if (member) {
-          const ch = this.progression.getCharacter(role);
-          const isHeal = Boolean(result.healedHp || result.healedMp);
-          member.applyProgressionState(ch, isHeal);
-          if (isHeal) {
-            const isMana = Boolean(result.healedMp && !result.healedHp);
-            this.audio.playPotion(isMana);
-            this.combat.spawnPotionVFX(member.position, isMana);
-            this.hud.spawnFloatingNumber({
-              worldPos: member.position.clone().add(new THREE.Vector3(0, member.height + 0.35, 0)),
-              text: result.message,
-              style: isMana ? 'heal-mp' : 'heal-hp',
-            });
-          } else {
-            this.audio.playEquip();
-          }
-        }
-        return result;
-      }
+  private toggleInventoryModal(): void {
+    if (this.inCharacterSelect) return;
+    if (this.skillsModal.openState) this.skillsModal.close();
+    this.syncVitalsToProgression();
+    this.inventoryModal.toggle();
+    this.syncTouchControlsVisibility();
+  }
 
-  private handleInventoryUnequip(role: PartyRole, slot: EquipSlot) {
-        this.syncVitalsToProgression();
-        const result = this.progression.unequipSlot(role, slot);
-        if (result.ok) {
-          this.audio.playEquip();
-          this.syncAllStatsFromProgression(false);
-        } else {
-          this.audio.playDenied();
-        }
-        return result;
-      }
-
-  private handleResetSave(): void {
-        this.progression.resetSave();
-        this.loot.clearAll();
-        this.syncAllStatsFromProgression(true);
-        this.party.resetAll();
-        this.syncAllStatsFromProgression(true);
-        this.combat.reset();
-        this.hud.clearWorldBars();
-        this.hud.hideOutcome();
-        this.partyDefeated = false;
-        this.spawner.spawnAll(this.enemies);
-        this.hud.showBannerToast('Save reset — starting fresh at Level 1!', 'info', 2.8);
-      }
-
-  private toggleInventory(): void {
-        this.syncVitalsToProgression();
-        this.inventoryModal.toggle(this.party.activeMember);
-        this.syncTouchControlsVisibility();
-      }
+  private toggleSkillsModal(): void {
+    if (this.inCharacterSelect) return;
+    if (this.inventoryModal.openState) this.inventoryModal.close();
+    this.syncVitalsToProgression();
+    this.skillsModal.toggle();
+    this.syncTouchControlsVisibility();
+  }
 
   private handleInteract(): void {
-        const active = this.party.activeMember;
-        const pulled = this.loot.magnetizeNearby(active.position, 7.2);
-        if (pulled > 0) {
-          this.audio.playSwitch();
-        } else {
-          this.hud.spawnFloatingNumber({
-            worldPos: active.position.clone().add(new THREE.Vector3(0, active.height + 0.25, 0)),
-            text: 'Nothing nearby',
-            style: 'status',
-          });
+    if (!this.player) return;
+    const pulled = this.loot.magnetizeNearby(this.player.position, 7.2);
+    if (pulled > 0) {
+      this.audio.playSwitch();
+    }
+  }
+
+  private advanceTimePhase(): void {
+    const state = this.dayNight.advancePhase();
+    this.engine.applyDayNight(state);
+    this.world.applyDayNight(state);
+    this.hud.updateTimeOfDay(state);
+  }
+
+  private reviveAndRespawn(): void {
+    if (!this.player) return;
+    this.playerDefeated = false;
+    this.hud.hideOutcome();
+    this.combat.reset();
+    this.syncStatsFromProgression(false);
+    this.player.reviveAtTown();
+    this.syncVitalsToProgression();
+    this.progression.save();
+    this.hud.clearWorldBars();
+    this.spawner.spawnAll(this.enemies);
+    this.syncTouchControlsVisibility();
+  }
+
+  private loop = (now: number): void => {
+    requestAnimationFrame(this.loop);
+
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
+    this.lastTimestamp = now;
+
+    // Modal hotkeys (`I` Inventory, `C` Character, `V` Skills, `Escape` Close)
+    if (!this.inCharacterSelect) {
+      if (this.input.consumeInventoryToggle() || this.input.consumeCharacterToggle()) {
+        this.toggleInventoryModal();
+      } else if (this.input.consumeSkillsToggle()) {
+        this.toggleSkillsModal();
+      } else if (this.input.consumeEscape()) {
+        if (this.inventoryModal.openState) this.inventoryModal.close();
+        if (this.skillsModal.openState) this.skillsModal.close();
+        this.syncTouchControlsVisibility();
+      }
+    }
+
+    const uiOpen = this.isAnyModalOpen();
+
+    if (!uiOpen && this.input.consumeRestart()) {
+      this.reviveAndRespawn();
+    }
+
+    if (!uiOpen && this.input.consumeAdvanceTime()) {
+      this.advanceTimePhase();
+    }
+
+    if (!uiOpen) {
+      if (this.input.consumeHealthPotion()) this.handleUseQuickPotion('hp');
+      if (this.input.consumeManaPotion()) this.handleUseQuickPotion('mp');
+      if (this.input.consumeInteract()) this.handleInteract();
+    }
+
+    const dayNightState = this.dayNight.update(rawDt);
+    this.engine.applyDayNight(dayNightState);
+
+    const isHitStopped = this.combat.hitStopTimer > 0;
+    if (isHitStopped) {
+      this.combat.hitStopTimer = Math.max(0, this.combat.hitStopTimer - rawDt);
+    }
+    const simDt = isHitStopped ? 0 : rawDt;
+
+    const brokenTargetNearby =
+      this.player !== null &&
+      this.combat.findBrokenFinisherTarget(this.player, this.enemies, 8.4) !== null;
+
+    if (simDt > 0) {
+      if (this.player && !this.inCharacterSelect) {
+        // 1. Update Single Player Hero
+        const actions = this.player.updatePlayer({
+          dt: simDt,
+          input: this.input,
+          camera: this.engine.camera,
+          world: this.world,
+          enemies: this.enemies,
+          hasBrokenEnemyNearby: brokenTargetNearby,
+          uiOpen,
+        });
+        for (const act of actions) {
+          this.combat.handlePlayerAction(act, this.enemies);
+        }
+
+        // 2. Update Enemies & Status Ticks (targeting only the single player!)
+        const playerArr = [this.player];
+        for (const enemy of [...this.enemies]) {
+          if (!enemy.alive) continue;
+          const enemyAtk = enemy.updateEnemy(simDt, playerArr, this.engine.camera, this.world);
+          if (enemyAtk) {
+            this.combat.handleEnemyAttack(enemyAtk, this.player);
+          }
+          this.combat.processEntityStatusTicks(enemy, simDt, this.engine.camera);
+        }
+        this.combat.processEntityStatusTicks(this.player, simDt, this.engine.camera);
+
+        // 3. Update Combat VFX, Loot Drops & Auto-Respawn Spawner
+        this.combat.update(simDt, this.enemies);
+        this.loot.update(simDt, this.player, this.engine.camera, this.world);
+        this.spawner.update(simDt, this.enemies);
+
+        // Periodic vitals auto-save
+        this.vitalsSaveTimer += simDt;
+        if (this.vitalsSaveTimer >= 5.0) {
+          this.vitalsSaveTimer = 0;
+          this.syncVitalsToProgression();
+          this.progression.save();
+        }
+
+        // 4. Player Defeat Check
+        if (!this.playerDefeated && !this.player.alive) {
+          this.playerDefeated = true;
+          this.hud.showOutcome(false);
+          this.syncTouchControlsVisibility();
         }
       }
 
-  private advanceTimePhase(): void {
-        const state = this.dayNight.advancePhase();
-        this.engine.applyDayNight(state);
-        this.world.applyDayNight(state);
-        this.hud.updateTimeOfDay(state);
-      }
+      this.world.update(simDt, this.engine.camera, dayNightState);
+    } else {
+      this.world.applyDayNight(dayNightState);
+    }
 
-  /** Revive party & respawn arena while preserving all saved MMORPG progress */
-  private resetArenaEncounter(): void {
-        this.partyDefeated = false;
-        this.hud.hideOutcome();
-        this.combat.reset();
-        this.syncAllStatsFromProgression(false);
-        this.party.resetAll();
-        this.syncVitalsToProgression();
-        this.progression.save();
-        this.hud.clearWorldBars();
-        this.spawner.spawnAll(this.enemies);
-        this.syncTouchControlsVisibility();
-      }
+    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 4.5);
+    this.engine.updateCamera(focusPos, rawDt);
+    this.hud.updateTimeOfDay(dayNightState);
+    this.hud.update(
+      rawDt,
+      this.player,
+      this.enemies,
+      brokenTargetNearby,
+      this.progression,
+      this.spawner.getBossRespawnRemaining(),
+    );
+    this.touchControls.update(this.player, brokenTargetNearby, this.progression);
+    this.engine.render(rawDt);
 
-  private loop = (now: number): void => {
-        requestAnimationFrame(this.loop);
+    this.input.endFrame();
+  };
+}
 
-        const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
-        this.lastTimestamp = now;
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
 
-          // Toggle Inventory & Equipment Modal (`I` or `Escape` when open)
-          if (this.input.consumeInventoryToggle()) {
-            this.toggleInventory();
-          } else if (this.inventoryModal.openState && this.input.consumeEscape()) {
-            this.inventoryModal.close();
-            this.syncTouchControlsVisibility();
-          }
+async function bootstrap(): Promise<void> {
+  const loadingScreen = new LoadingScreen();
+  loadingScreen.setProgress(5, 'Initializing Physics & Renderer...');
+  await nextFrame();
 
-            const uiOpen = this.inventoryModal.openState;
+  const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
+  const hudRoot = document.querySelector<HTMLElement>('#hud-root');
+  if (!canvas || !hudRoot) {
+    throw new Error('Missing #game-canvas or #hud-root in index.html');
+  }
 
-            if (!uiOpen && this.input.consumeRestart()) {
-              this.resetArenaEncounter();
-            }
+  // Milestone 1 (0% -> 25%): Core Renderer, Scene, Input, Audio & RPG Account Systems
+  const engine = new Engine(canvas);
+  loadingScreen.setProgress(15, 'Initializing Game Systems...');
+  await nextFrame();
 
-            if (!uiOpen && this.input.consumeAdvanceTime()) {
-              this.advanceTimePhase();
-            }
+  const input = new InputManager(canvas);
+  const audio = new AudioSynth();
+  const dayNight = new DayNightCycle(PHASE_DURATION_SECONDS);
+  const settings = new SettingsManager(true);
+  const progression = new ProgressionSystem(true);
 
-                // Quick Potion Hotkeys: [Q] Health Potion, [E] Mana Potion, [F] Contextual Interact
-                if (!uiOpen) {
-                  if (this.input.consumeHealthPotion()) {
-                    this.handleUseQuickPotion('hp');
-                  }
-                    if (this.input.consumeManaPotion()) {
-                      this.handleUseQuickPotion('mp');
-                    }
-                    if (this.input.consumeInteract()) {
-                      this.handleInteract();
-                    }
-                  }
+  loadingScreen.setProgress(25, 'Loading Character Sprites (0/15)...');
+  await nextFrame();
 
-                  // Real-time Party Character Switching: [1] Warrior, [2] Mage, [3] Archer, [Tab] Cycle Alive
-                  if (!uiOpen) {
-                    const requestedSlot = this.input.consumeSwitchSlot();
-                    if (requestedSlot !== null) {
-                      if (this.party.switchToIndex(requestedSlot)) {
-                        this.audio.playSwitch();
-                      }
-                    } else if (this.input.consumeCycleParty()) {
-                      if (this.party.cycleNextAlive()) {
-                        this.audio.playSwitch();
-                      }
-                    }
-                  }
+  // Milestone 2 (25% -> 90%): Preload PNG sprite sheets via THREE.LoadingManager
+  const assets = await loadGameAssets({
+    onSpriteProgress: (loaded, total) => {
+      const pct = 25 + Math.round((loaded / Math.max(1, total)) * 60);
+      loadingScreen.setProgress(pct, `Loading Character Sprites (${loaded}/${total})...`);
+    },
+    onProceduralStart: () => {
+      loadingScreen.setProgress(86, 'Generating HD-2D World Textures...');
+    },
+  });
 
-                  // Smooth continuous Day–Night Cycle update
-                  const dayNightState = this.dayNight.update(rawDt);
-                  this.engine.applyDayNight(dayNightState);
+  loadingScreen.setProgress(90, 'Preparing World & Entities...');
+  await nextFrame();
 
-                  // Brief hit-stop freeze frame on heavy hits, BREAK!, and FINISH!
-                  const isHitStopped = this.combat.hitStopTimer > 0;
-                  if (isHitStopped) {
-                    this.combat.hitStopTimer = Math.max(0, this.combat.hitStopTimer - rawDt);
-                  }
-                  const simDt = isHitStopped ? 0 : rawDt;
+  // Milestone 3 (90% -> 100%): Spawn World, Hero/Character Select & First Frame
+  const game = new HD2DActionRPG(
+    { canvas, hudRoot, engine, input, audio, dayNight, settings, progression },
+    assets,
+  );
+  loadingScreen.setProgress(96, 'Compiling Shaders & First Frame...');
+  await nextFrame();
 
-                  const activeLeader = this.party.activeMember;
-                  const brokenTargetNearby =
-                    this.combat.findBrokenFinisherTarget(activeLeader, this.enemies, 8.2) !== null;
+  game.renderFirstFrame();
+  loadingScreen.setProgress(100, 'Ready!');
+  await nextFrame();
 
-                  if (simDt > 0) {
-                    const partyList = [...this.party.members];
+  game.finishLoadingFlow(loadingScreen);
+}
 
-                    // 1. Update all 3 Party Members (Active = Player Input, Inactive = Class-Specific AI Bot)
-                    for (const member of this.party.members) {
-                      const actions = member.updateMember({
-                        dt: simDt,
-                        input: this.input,
-                        camera: this.engine.camera,
-                        world: this.world,
-                        enemies: this.enemies,
-                        leader: activeLeader,
-                        party: this.party.members,
-                        hasBrokenEnemyNearby: member.isPlayerControlled && brokenTargetNearby,
-                        uiOpen,
-                      });
-                      for (const act of actions) {
-                        this.combat.handlePartyAction(act, this.enemies);
-                      }
-                    }
-
-                      // 2. Update Enemies (Goblins + Orc Boss AI) & process status ticks
-                      // Iterate over a snapshot because enemy death removes the enemy from this.enemies
-                      for (const enemy of [...this.enemies]) {
-                        if (!enemy.alive) continue;
-                        const enemyAtk = enemy.updateEnemy(simDt, partyList, this.engine.camera, this.world);
-                        if (enemyAtk) {
-                          this.combat.handleEnemyAttack(enemyAtk, partyList);
-                        }
-                        this.combat.processEntityStatusTicks(enemy, simDt, this.engine.camera);
-                      }
-                      for (const member of this.party.members) {
-                        this.combat.processEntityStatusTicks(member, simDt, this.engine.camera);
-                      }
-
-                      // Auto-handover if the active character falls while another party member still stands
-                      if (!this.party.activeMember.alive && this.party.isAnyAlive()) {
-                        if (this.party.ensureAliveActiveMember()) {
-                          this.audio.playSwitch();
-                        }
-                      }
-
-                      // 3. Update Combat projectiles, VFX, particles, 2.5D Loot Drops, Spawner & world ambience
-                      this.combat.update(simDt, this.enemies);
-                      this.loot.update(simDt, this.party.activeMember, this.engine.camera, this.world);
-                      this.spawner.update(simDt, this.enemies);
-                      this.world.update(simDt, this.engine.camera, dayNightState);
-
-                        // Periodic lightweight vitals sync to localStorage (every 5s)
-                        this.vitalsSaveTimer += simDt;
-                        if (this.vitalsSaveTimer >= 5.0) {
-                          this.vitalsSaveTimer = 0;
-                          this.syncVitalsToProgression();
-                          this.progression.save();
-                        }
-
-                        // 4. Check Party Defeat (no Victory stop — continuous MMORPG hunting loop!)
-                        if (!this.partyDefeated && !this.party.isAnyAlive()) {
-                          this.partyDefeated = true;
-                          this.hud.showOutcome(false);
-                          this.syncTouchControlsVisibility();
-                        }
-                      }
-
-                      if (simDt === 0) {
-                        this.world.applyDayNight(dayNightState);
-                      }
-
-                      const currentActive = this.party.activeMember;
-                      const hasLootToGrab = this.loot.hasDropsNearby(currentActive.position, 7.2);
-                      this.engine.updateCamera(currentActive.position, rawDt);
-                      this.hud.updateTimeOfDay(dayNightState);
-                      this.hud.update(
-                        rawDt,
-                        this.party.members,
-                        currentActive,
-                        this.enemies,
-                        brokenTargetNearby,
-                        this.progression,
-                        this.spawner.getBossRespawnRemaining(),
-                      );
-                      this.touchControls.update(currentActive, brokenTargetNearby, hasLootToGrab);
-                      this.engine.render(rawDt);
-
-                      this.input.endFrame();
-                    };
-                  }
-
-                  function nextFrame(): Promise<void> {
-                    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-                  }
-
-                  async function bootstrap(): Promise<void> {
-                    const loadingScreen = new LoadingScreen();
-                    loadingScreen.setProgress(5, 'Initializing Physics & Renderer...');
-                    await nextFrame();
-
-                    const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
-                    const hudRoot = document.querySelector<HTMLElement>('#hud-root');
-                    if (!canvas || !hudRoot) {
-                      throw new Error('Missing #game-canvas or #hud-root in index.html');
-                    }
-
-                    // Milestone 1 (0% -> 25%): Core Renderer, Scene, Input, Audio & RPG Systems
-                    const engine = new Engine(canvas);
-                    loadingScreen.setProgress(15, 'Initializing Game Systems...');
-                    await nextFrame();
-
-                    const input = new InputManager(canvas);
-                    const audio = new AudioSynth();
-                    const dayNight = new DayNightCycle(PHASE_DURATION_SECONDS);
-                    const settings = new SettingsManager(true);
-                    const progression = new ProgressionSystem(true);
-
-                    loadingScreen.setProgress(25, 'Loading Character Sprites (0/15)...');
-                    await nextFrame();
-
-                    // Milestone 2 (25% -> 90%): Preload PNG sprite sheets via THREE.LoadingManager
-                    const assets = await loadGameAssets({
-                      onSpriteProgress: (loaded, total) => {
-                        const pct = 25 + Math.round((loaded / Math.max(1, total)) * 60);
-                        loadingScreen.setProgress(
-                          pct,
-                          `Loading Character Sprites (${loaded}/${total})...`,
-                        );
-                      },
-                      onProceduralStart: () => {
-                        loadingScreen.setProgress(86, 'Generating HD-2D World Textures...');
-                      },
-                    });
-
-                    loadingScreen.setProgress(90, 'Preparing World & Entities...');
-                    await nextFrame();
-
-                    // Milestone 3 (90% -> 100%): Spawn entities, lighting & compile first frame
-                    const game = new HD2DActionRPG(
-                      { canvas, hudRoot, engine, input, audio, dayNight, settings, progression },
-                      assets,
-                    );
-                    loadingScreen.setProgress(96, 'Compiling Shaders & First Frame...');
-                    await nextFrame();
-
-                    game.renderFirstFrame();
-                    loadingScreen.setProgress(100, 'Ready!');
-                    await nextFrame();
-
-                    game.finishLoadingFlow(loadingScreen);
-                  }
-
-                  bootstrap();
+bootstrap();

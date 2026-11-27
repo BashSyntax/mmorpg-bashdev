@@ -1,4 +1,4 @@
-import type { PartyRole } from '../entities/PartyMember';
+import type { PlayerClass } from './SkillsSystem';
 
 export type ItemCategory = 'consumable' | 'weapon' | 'armor';
 export type ItemRarity = 'common' | 'uncommon' | 'rare';
@@ -17,14 +17,14 @@ export interface ItemDefinition {
   category: ItemCategory;
   rarity: ItemRarity;
   slot?: EquipSlot;
-  roleRestriction?: PartyRole;
+  roleRestriction?: PlayerClass;
   stackable: boolean;
   description: string;
-  iconGlyph: string;
+  /** Mapped key in IconMapper (`public/icons/*.png`) */
+  iconId: string;
   /** Loot drop visual style in the 3D world */
   dropVisual: 'hp-potion' | 'mp-potion' | 'bag-common' | 'bag-rare';
   stats?: StatBonus;
-  /** Flat + percent heal for consumables */
   healHp?: number;
   healHpPct?: number;
   healMp?: number;
@@ -40,7 +40,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     rarity: 'common',
     stackable: true,
     description: 'Restores 150 HP (or 45% Max HP).',
-    iconGlyph: '🧪',
+    iconId: 'health_potion',
     dropVisual: 'hp-potion',
     healHp: 150,
     healHpPct: 0.45,
@@ -52,7 +52,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     rarity: 'common',
     stackable: true,
     description: 'Restores 65 MP (or 50% Max MP).',
-    iconGlyph: '💧',
+    iconId: 'mana_potion',
     dropVisual: 'mp-potion',
     healMp: 65,
     healMpPct: 0.5,
@@ -64,7 +64,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     rarity: 'rare',
     stackable: true,
     description: 'Restores 340 HP (or 80% Max HP).',
-    iconGlyph: '❤️‍🔥',
+    iconId: 'greater_health_potion',
     dropVisual: 'hp-potion',
     healHp: 340,
     healHpPct: 0.8,
@@ -76,7 +76,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     rarity: 'rare',
     stackable: true,
     description: 'Restores 130 MP (or 85% Max MP).',
-    iconGlyph: '🔷',
+    iconId: 'greater_mana_potion',
     dropVisual: 'mp-potion',
     healMp: 130,
     healMpPct: 0.85,
@@ -92,7 +92,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'warrior',
     stackable: false,
     description: 'A notched iron blade scavenged from goblin raiders.',
-    iconGlyph: '🗡️',
+    iconId: 'rusty_sword',
     dropVisual: 'bag-common',
     stats: { atk: 8 },
   },
@@ -105,7 +105,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'warrior',
     stackable: false,
     description: 'Well-balanced tempered steel broadsword.',
-    iconGlyph: '⚔️',
+    iconId: 'iron_sword',
     dropVisual: 'bag-common',
     stats: { atk: 14, maxHp: 20 },
   },
@@ -118,7 +118,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'mage',
     stackable: false,
     description: 'Ashwood conduit tipped with a humming mana shard.',
-    iconGlyph: '🪄',
+    iconId: 'apprentice_staff',
     dropVisual: 'bag-common',
     stats: { atk: 9, maxMp: 18 },
   },
@@ -131,7 +131,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'archer',
     stackable: false,
     description: 'Supple yew shortbow strung for rapid volleys.',
-    iconGlyph: '🏹',
+    iconId: 'wooden_bow',
     dropVisual: 'bag-common',
     stats: { atk: 9 },
   },
@@ -142,8 +142,8 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     rarity: 'common',
     slot: 'armor',
     stackable: false,
-    description: 'Reinforced boiled-leather cuirass wearable by any job.',
-    iconGlyph: '🦺',
+    description: 'Reinforced boiled-leather cuirass wearable by any class.',
+    iconId: 'leather_armor',
     dropVisual: 'bag-common',
     stats: { def: 7, maxHp: 35 },
   },
@@ -158,7 +158,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'warrior',
     stackable: false,
     description: 'Sanctuary-forged greatsword humming with radiant steel.',
-    iconGlyph: '⚔️',
+    iconId: 'knight_greatsword',
     dropVisual: 'bag-rare',
     stats: { atk: 26, maxHp: 45 },
   },
@@ -171,7 +171,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'mage',
     stackable: false,
     description: 'Crystalline focus amplifying astral bursts and MP reserves.',
-    iconGlyph: '🔮',
+    iconId: 'arcane_crystal_staff',
     dropVisual: 'bag-rare',
     stats: { atk: 28, maxMp: 50 },
   },
@@ -184,7 +184,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     roleRestriction: 'archer',
     stackable: false,
     description: 'Horn-laminated warbow capable of piercing heavy plate.',
-    iconGlyph: '🏹',
+    iconId: 'hunter_longbow',
     dropVisual: 'bag-rare',
     stats: { atk: 25, maxHp: 25 },
   },
@@ -196,7 +196,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     slot: 'armor',
     stackable: false,
     description: 'Trophy warplate forged from the Ironhorn Orc Warlord.',
-    iconGlyph: '🛡️',
+    iconId: 'orc_horn_plate',
     dropVisual: 'bag-rare',
     stats: { def: 18, maxHp: 95 },
   },

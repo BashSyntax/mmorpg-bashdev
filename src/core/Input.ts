@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 
 /**
- * Unified PC + Mobile Input Manager.
- * Both Keyboard/Mouse and Virtual Touch Controls feed into the exact same movement
- * vector and action triggers so combat & movement logic stays 100% shared.
+ * Unified PC + Mobile Input Manager for Single-Character MMORPG.
+ * Keyboard/Mouse and Virtual Touch Controls feed into the exact same movement
+ * vector and 3-skill + attack + dash + potion triggers.
  */
 export class InputManager {
   private keysDown = new Set<string>();
@@ -15,7 +15,7 @@ export class InputManager {
   private readonly touchMove = new THREE.Vector2(0, 0);
   private touchAttackHeld = false;
   private virtualAttackPressed = false;
-  private virtualSpecialPressed = false;
+  private readonly virtualSkillsPressed: [boolean, boolean, boolean] = [false, false, false];
   private virtualDashPressed = false;
   private virtualInteractPressed = false;
   private pointerAttackEnabled = true;
@@ -34,7 +34,6 @@ export class InputManager {
     }
   }
 
-  /** Disable raw canvas LMB/RMB attacks when Mobile Touch Controls are active */
   setPointerAttackEnabled(enabled: boolean): void {
     this.pointerAttackEnabled = enabled;
     if (!enabled) {
@@ -44,6 +43,10 @@ export class InputManager {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    // Never hijack typing when an input field (e.g. Character Name) is focused
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
     const code = e.code;
     if (
       code === 'Space' ||
@@ -86,7 +89,9 @@ export class InputManager {
     this.touchMove.set(0, 0);
     this.touchAttackHeld = false;
     this.virtualAttackPressed = false;
-    this.virtualSpecialPressed = false;
+    this.virtualSkillsPressed[0] = false;
+    this.virtualSkillsPressed[1] = false;
+    this.virtualSkillsPressed[2] = false;
     this.virtualDashPressed = false;
     this.virtualInteractPressed = false;
   };
@@ -99,7 +104,6 @@ export class InputManager {
     return this.keysPressed.has(code);
   }
 
-  /** Set normalized 2D analog stick input (x: -1..1 left/right, y: -1..1 up/down) */
   setTouchMoveVector(x: number, y: number): void {
     const lenSq = x * x + y * y;
     if (lenSq < 0.015) {
@@ -114,7 +118,6 @@ export class InputManager {
     }
   }
 
-  /** Hold-to-combo attack channel for Mobile Touch Attack button */
   setTouchAttackHeld(held: boolean): void {
     if (held && !this.touchAttackHeld) {
       this.virtualAttackPressed = true;
@@ -122,16 +125,11 @@ export class InputManager {
     this.touchAttackHeld = held;
   }
 
-  /** Reset transient touch states (e.g. when opening Inventory modal or switching modes) */
   clearTouchState(): void {
     this.touchMove.set(0, 0);
     this.touchAttackHeld = false;
   }
 
-  /**
-   * Unified 8-POV camera-relative movement vector combining Keyboard (WASD/Arrows)
-   * and Touch Virtual Analog Joystick.
-   */
   getMoveVector(out = new THREE.Vector3()): THREE.Vector3 {
     let x = 0;
     let z = 0;
@@ -147,17 +145,14 @@ export class InputManager {
 
     if (this.touchMove.lengthSq() > 0.015) {
       out.set(this.touchMove.x, 0, this.touchMove.y);
-      // Keep full responsiveness past deadzone while honoring subtle analog tilt
-      if (out.lengthSq() > 1) {
-        out.normalize();
-      }
+      if (out.lengthSq() > 1) out.normalize();
       return out;
     }
 
     return out.set(0, 0, 0);
   }
 
-  /** Basic Attack: J, Left Click (PC), Hotbar tap, or Touch Attack hold-to-combo */
+  /** Basic Attack: J, Left Click (PC), Hotbar click, or Touch Attack hold-to-combo */
   consumeAttack(): boolean {
     return (
       this.wasPressed('KeyJ') ||
@@ -167,12 +162,18 @@ export class InputManager {
     );
   }
 
-  /** Class Skill / FINISH!: K, Right Click (PC), Hotbar tap, or Touch Skill button */
-  consumeSpecial(): boolean {
-    return this.wasPressed('KeyK') || this.mouseRightPressed || this.virtualSpecialPressed;
+  /** Active Skill Slots: 0 = [K] / RMB, 1 = [L], 2 = [U] (Ultimate) */
+  consumeSkillSlot(slotIndex: 0 | 1 | 2): boolean {
+    if (slotIndex === 0) {
+      return this.wasPressed('KeyK') || this.mouseRightPressed || this.virtualSkillsPressed[0];
+    }
+    if (slotIndex === 1) {
+      return this.wasPressed('KeyL') || this.virtualSkillsPressed[1];
+    }
+    return this.wasPressed('KeyU') || this.virtualSkillsPressed[2];
   }
 
-  /** Dash: Space / Shift or Touch Dash button */
+  /** Dash: Space / Shift or Touch Dash */
   consumeDash(): boolean {
     return (
       this.wasPressed('Space') ||
@@ -182,7 +183,6 @@ export class InputManager {
     );
   }
 
-  /** Contextual Interact: F or Touch Interact button */
   consumeInteract(): boolean {
     return this.wasPressed('KeyF') || this.virtualInteractPressed;
   }
@@ -191,8 +191,8 @@ export class InputManager {
     this.virtualAttackPressed = true;
   }
 
-  triggerVirtualSpecial(): void {
-    this.virtualSpecialPressed = true;
+  triggerVirtualSkill(slotIndex: 0 | 1 | 2): void {
+    this.virtualSkillsPressed[slotIndex] = true;
   }
 
   triggerVirtualDash(): void {
@@ -203,36 +203,28 @@ export class InputManager {
     this.virtualInteractPressed = true;
   }
 
-  /** Use Health Potion: Q */
   consumeHealthPotion(): boolean {
     return this.wasPressed('KeyQ');
   }
 
-  /** Use Mana Potion: E */
   consumeManaPotion(): boolean {
     return this.wasPressed('KeyE');
   }
 
-  /** Toggle Inventory & Equipment Modal: I */
   consumeInventoryToggle(): boolean {
     return this.wasPressed('KeyI');
   }
 
+  consumeCharacterToggle(): boolean {
+    return this.wasPressed('KeyC');
+  }
+
+  consumeSkillsToggle(): boolean {
+    return this.wasPressed('KeyV');
+  }
+
   consumeEscape(): boolean {
     return this.wasPressed('Escape');
-  }
-
-  /** Direct Party Switch: 1 -> Warrior (0), 2 -> Mage (1), 3 -> Archer (2) */
-  consumeSwitchSlot(): number | null {
-    if (this.wasPressed('Digit1')) return 0;
-    if (this.wasPressed('Digit2')) return 1;
-    if (this.wasPressed('Digit3')) return 2;
-    return null;
-  }
-
-  /** Cycle to next alive party member: Tab */
-  consumeCycleParty(): boolean {
-    return this.wasPressed('Tab');
   }
 
   consumeRestart(): boolean {
@@ -248,7 +240,9 @@ export class InputManager {
     this.mouseLeftPressed = false;
     this.mouseRightPressed = false;
     this.virtualAttackPressed = false;
-    this.virtualSpecialPressed = false;
+    this.virtualSkillsPressed[0] = false;
+    this.virtualSkillsPressed[1] = false;
+    this.virtualSkillsPressed[2] = false;
     this.virtualDashPressed = false;
     this.virtualInteractPressed = false;
   }

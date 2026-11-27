@@ -1,11 +1,27 @@
 import type { InputManager } from '../core/Input';
-import type { PartyMember } from '../entities/PartyMember';
+import type { Player } from '../entities/Player';
+import type { ProgressionSystem } from '../systems/ProgressionSystem';
+import { getSkillDef } from '../systems/SkillsSystem';
+import { applyIconToElement, renderIconHtml } from './IconMapper';
+
+export interface TouchControlsCallbacks {
+  onUseHealthPotion: () => void;
+  onUseManaPotion: () => void;
+}
+
+interface TouchSkillUI {
+  btn: HTMLButtonElement;
+  icon: HTMLElement;
+  mp: HTMLSpanElement;
+  cdSweep: HTMLDivElement;
+  cdText: HTMLSpanElement;
+}
 
 /**
- * Multi-touch Virtual Controller Overlay for Mobile Mode.
- * - Left side: Floating/fixed 360° Virtual Analog Joystick feeding InputManager.setTouchMoveVector
- * - Right side: Thumb-friendly Action Arc (Attack hold-to-combo, Skill w/ CD & MP, Dash, Interact)
- * - Portrait orientation hint: gentle dismissible banner encouraging landscape play
+ * Multi-touch Virtual Controller Overlay for Single-Character Mobile Mode.
+ * - Left side: Floating/fixed 360° Virtual Analog Joystick
+ * - Right side thumb-arc: Large Basic Attack (hold-to-combo), surrounded by
+ *   Skill 1, Skill 2, Ultimate, Dash, and quick-use HP & MP Potions with illustrated icons.
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
@@ -14,28 +30,26 @@ export class TouchControls {
   private readonly joystickKnob: HTMLDivElement;
 
   private readonly attackBtn: HTMLButtonElement;
-  private readonly attackIcon: HTMLSpanElement;
-  private readonly skillBtn: HTMLButtonElement;
-  private readonly skillIcon: HTMLSpanElement;
-  private readonly skillMpEl: HTMLSpanElement;
-  private readonly skillLabelEl: HTMLSpanElement;
-  private readonly skillCdOverlay: HTMLDivElement;
-  private readonly skillCdText: HTMLSpanElement;
+  private readonly attackIcon: HTMLElement;
+  private readonly skillBtns: [TouchSkillUI, TouchSkillUI, TouchSkillUI];
   private readonly dashBtn: HTMLButtonElement;
-  private readonly dashCdOverlay: HTMLDivElement;
-  private readonly interactBtn: HTMLButtonElement;
+  private readonly dashCdSweep: HTMLDivElement;
+  private readonly hpPotBtn: HTMLButtonElement;
+  private readonly hpPotCount: HTMLSpanElement;
+  private readonly mpPotBtn: HTMLButtonElement;
+  private readonly mpPotCount: HTMLSpanElement;
 
   private visible = false;
   private joyPointerId: number | null = null;
   private joyOriginX = 0;
   private joyOriginY = 0;
   private readonly maxRadius = 46;
-
   private attackPointerId: number | null = null;
 
   constructor(
     parent: HTMLElement,
     private readonly input: InputManager,
+    private readonly callbacks: TouchControlsCallbacks,
   ) {
     this.root = document.createElement('div');
     this.root.className = 'touch-controls-layer hidden';
@@ -49,31 +63,53 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- RIGHT SIDE: THUMB-FRIENDLY ACTION ARC -->
+      <!-- RIGHT SIDE: THUMB-FRIENDLY MMORPG ACTION ARC -->
       <div class="touch-action-cluster" id="touch-action-cluster">
-        <button class="touch-btn touch-btn-interact" id="touch-btn-interact" type="button" aria-label="Interact">
-          <span class="touch-btn-icon">✦</span>
-          <span class="touch-btn-sub">USE</span>
+        <!-- Quick HP & MP Potions -->
+        <button class="touch-btn touch-btn-pot touch-btn-hp-pot" id="touch-btn-hp-pot" type="button" aria-label="Health Potion">
+          ${renderIconHtml('health_potion', 'touch-pixel-icon')}
+          <span class="touch-pot-count" id="touch-hp-count">×3</span>
         </button>
 
-        <button class="touch-btn touch-btn-skill" id="touch-btn-skill" type="button" aria-label="Class Skill">
-          <span class="touch-skill-mp" id="touch-skill-mp">22 MP</span>
-          <span class="touch-btn-icon" id="touch-skill-icon">🌀</span>
-          <span class="touch-btn-sub" id="touch-skill-label">SKILL</span>
-          <div class="touch-cd-overlay hidden" id="touch-skill-cd">
-            <span class="touch-cd-text" id="touch-skill-cd-text"></span>
+        <button class="touch-btn touch-btn-pot touch-btn-mp-pot" id="touch-btn-mp-pot" type="button" aria-label="Mana Potion">
+          ${renderIconHtml('mana_potion', 'touch-pixel-icon')}
+          <span class="touch-pot-count" id="touch-mp-count">×3</span>
+        </button>
+
+        <!-- 3 Active Class Skills (Skill 1, Skill 2, Ultimate) -->
+        <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
+          <span class="touch-skill-mp" id="touch-skill-0-mp"></span>
+          <span class="pixel-icon touch-pixel-icon" id="touch-skill-0-icon"></span>
+          <div class="touch-cd-radial hidden" id="touch-skill-0-cd">
+            <span class="touch-cd-text" id="touch-skill-0-cd-text"></span>
           </div>
         </button>
 
-        <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
-          <span class="touch-btn-icon">💨</span>
-          <span class="touch-btn-sub">DASH</span>
-          <div class="touch-cd-overlay hidden" id="touch-dash-cd"></div>
+        <button class="touch-btn touch-btn-skill touch-skill-1" id="touch-skill-1" type="button" aria-label="Skill 2">
+          <span class="touch-skill-mp" id="touch-skill-1-mp"></span>
+          <span class="pixel-icon touch-pixel-icon" id="touch-skill-1-icon"></span>
+          <div class="touch-cd-radial hidden" id="touch-skill-1-cd">
+            <span class="touch-cd-text" id="touch-skill-1-cd-text"></span>
+          </div>
         </button>
 
+        <button class="touch-btn touch-btn-skill touch-skill-2" id="touch-skill-2" type="button" aria-label="Ultimate Skill">
+          <span class="touch-skill-mp" id="touch-skill-2-mp"></span>
+          <span class="pixel-icon touch-pixel-icon" id="touch-skill-2-icon"></span>
+          <div class="touch-cd-radial hidden" id="touch-skill-2-cd">
+            <span class="touch-cd-text" id="touch-skill-2-cd-text"></span>
+          </div>
+        </button>
+
+        <!-- Dash -->
+        <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
+          ${renderIconHtml('dash', 'touch-pixel-icon')}
+          <div class="touch-cd-radial hidden" id="touch-dash-cd"></div>
+        </button>
+
+        <!-- Large Primary Attack Anchor -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
-          <span class="touch-btn-icon" id="touch-attack-icon">⚔️</span>
-          <span class="touch-btn-sub">ATK</span>
+          <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
         </button>
       </div>
     `;
@@ -86,15 +122,20 @@ export class TouchControls {
 
     this.attackBtn = this.root.querySelector('#touch-btn-attack')!;
     this.attackIcon = this.root.querySelector('#touch-attack-icon')!;
-    this.skillBtn = this.root.querySelector('#touch-btn-skill')!;
-    this.skillIcon = this.root.querySelector('#touch-skill-icon')!;
-    this.skillMpEl = this.root.querySelector('#touch-skill-mp')!;
-    this.skillLabelEl = this.root.querySelector('#touch-skill-label')!;
-    this.skillCdOverlay = this.root.querySelector('#touch-skill-cd')!;
-    this.skillCdText = this.root.querySelector('#touch-skill-cd-text')!;
+    this.skillBtns = ([0, 1, 2] as const).map((i) => ({
+      btn: this.root.querySelector<HTMLButtonElement>(`#touch-skill-${i}`)!,
+      icon: this.root.querySelector<HTMLElement>(`#touch-skill-${i}-icon`)!,
+      mp: this.root.querySelector<HTMLSpanElement>(`#touch-skill-${i}-mp`)!,
+      cdSweep: this.root.querySelector<HTMLDivElement>(`#touch-skill-${i}-cd`)!,
+      cdText: this.root.querySelector<HTMLSpanElement>(`#touch-skill-${i}-cd-text`)!,
+    })) as [TouchSkillUI, TouchSkillUI, TouchSkillUI];
+
     this.dashBtn = this.root.querySelector('#touch-btn-dash')!;
-    this.dashCdOverlay = this.root.querySelector('#touch-dash-cd')!;
-    this.interactBtn = this.root.querySelector('#touch-btn-interact')!;
+    this.dashCdSweep = this.root.querySelector('#touch-dash-cd')!;
+    this.hpPotBtn = this.root.querySelector('#touch-btn-hp-pot')!;
+    this.hpPotCount = this.root.querySelector('#touch-hp-count')!;
+    this.mpPotBtn = this.root.querySelector('#touch-btn-mp-pot')!;
+    this.mpPotCount = this.root.querySelector('#touch-mp-count')!;
 
     this.bindJoystick();
     this.bindButtons();
@@ -108,7 +149,6 @@ export class TouchControls {
       this.joyPointerId = e.pointerId;
       this.joystickZone.setPointerCapture?.(e.pointerId);
 
-      // Float joystick base gently to the thumb touchdown position inside the zone
       const zoneRect = this.joystickZone.getBoundingClientRect();
       const localX = Math.max(58, Math.min(zoneRect.width - 58, e.clientX - zoneRect.left));
       const localY = Math.max(58, Math.min(zoneRect.height - 58, e.clientY - zoneRect.top));
@@ -152,7 +192,6 @@ export class TouchControls {
     if (normMag < 0.14) {
       this.input.setTouchMoveVector(0, 0);
     } else {
-      // Smoothly remap 0.14..1 -> 0.25..1 so movement feels crisp and agile
       const scaled = 0.25 + ((normMag - 0.14) / 0.86) * 0.75;
       this.input.setTouchMoveVector(Math.cos(angle) * scaled, Math.sin(angle) * scaled);
     }
@@ -168,10 +207,9 @@ export class TouchControls {
   }
 
   private bindButtons(): void {
-    // Prevent context menu on long press
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // Attack: supports tap AND hold-to-combo
+    // Attack (tap + hold-to-combo)
     this.attackBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -180,7 +218,6 @@ export class TouchControls {
       this.attackBtn.classList.add('is-pressed');
       this.input.setTouchAttackHeld(true);
     });
-
     const releaseAttack = (e: PointerEvent) => {
       if (this.attackPointerId !== null && e.pointerId !== this.attackPointerId) return;
       this.attackPointerId = null;
@@ -191,41 +228,55 @@ export class TouchControls {
     this.attackBtn.addEventListener('pointercancel', releaseAttack);
     this.attackBtn.addEventListener('lostpointercapture', releaseAttack);
 
-    // Skill (mirrors K / FINISH!)
-    this.skillBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.skillBtn.classList.add('is-pressed');
-      this.input.triggerVirtualSpecial();
+    // 3 Skill Slots
+    ([0, 1, 2] as const).forEach((idx) => {
+      const btn = this.skillBtns[idx].btn;
+      btn.addEventListener('pointerdown', (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        btn.classList.add('is-pressed');
+        this.input.triggerVirtualSkill(idx);
+      });
+      const rel = () => btn.classList.remove('is-pressed');
+      btn.addEventListener('pointerup', rel);
+      btn.addEventListener('pointercancel', rel);
+      btn.addEventListener('pointerleave', rel);
     });
-    const releaseSkill = () => this.skillBtn.classList.remove('is-pressed');
-    this.skillBtn.addEventListener('pointerup', releaseSkill);
-    this.skillBtn.addEventListener('pointercancel', releaseSkill);
-    this.skillBtn.addEventListener('pointerleave', releaseSkill);
 
-    // Dash (mirrors Space)
+    // Dash
     this.dashBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
       this.dashBtn.classList.add('is-pressed');
       this.input.triggerVirtualDash();
     });
-    const releaseDash = () => this.dashBtn.classList.remove('is-pressed');
-    this.dashBtn.addEventListener('pointerup', releaseDash);
-    this.dashBtn.addEventListener('pointercancel', releaseDash);
-    this.dashBtn.addEventListener('pointerleave', releaseDash);
+    const relDash = () => this.dashBtn.classList.remove('is-pressed');
+    this.dashBtn.addEventListener('pointerup', relDash);
+    this.dashBtn.addEventListener('pointercancel', relDash);
+    this.dashBtn.addEventListener('pointerleave', relDash);
 
-    // Contextual Interact (mirrors F)
-    this.interactBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+    // Quick HP & MP Potions
+    this.hpPotBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      this.interactBtn.classList.add('is-pressed');
-      this.input.triggerVirtualInteract();
+      this.hpPotBtn.classList.add('is-pressed');
+      this.callbacks.onUseHealthPotion();
     });
-    const releaseInteract = () => this.interactBtn.classList.remove('is-pressed');
-    this.interactBtn.addEventListener('pointerup', releaseInteract);
-    this.interactBtn.addEventListener('pointercancel', releaseInteract);
-    this.interactBtn.addEventListener('pointerleave', releaseInteract);
+    const relHp = () => this.hpPotBtn.classList.remove('is-pressed');
+    this.hpPotBtn.addEventListener('pointerup', relHp);
+    this.hpPotBtn.addEventListener('pointercancel', relHp);
+    this.hpPotBtn.addEventListener('pointerleave', relHp);
+
+    this.mpPotBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.mpPotBtn.classList.add('is-pressed');
+      this.callbacks.onUseManaPotion();
+    });
+    const relMp = () => this.mpPotBtn.classList.remove('is-pressed');
+    this.mpPotBtn.addEventListener('pointerup', relMp);
+    this.mpPotBtn.addEventListener('pointercancel', relMp);
+    this.mpPotBtn.addEventListener('pointerleave', relMp);
   }
 
   setVisible(visible: boolean): void {
@@ -240,60 +291,66 @@ export class TouchControls {
     }
   }
 
-  /** Sync button visuals (class icon, skill CD/MP/FINISH!, dash CD, interact highlight) */
-  update(activeMember: PartyMember, hasBrokenEnemyInRange: boolean, hasInteractableNearby: boolean): void {
-    if (!this.visible) return;
+  update(player: Player | null, hasBrokenEnemyInRange: boolean, progression: ProgressionSystem): void {
+    if (!this.visible || !player) return;
 
-    if (activeMember.role === 'warrior') {
-      this.attackIcon.textContent = '⚔️';
-      this.skillIcon.textContent = '🌀';
-    } else if (activeMember.role === 'mage') {
-      this.attackIcon.textContent = '✨';
-      this.skillIcon.textContent = '💥';
-    } else {
-      this.attackIcon.textContent = '🏹';
-      this.skillIcon.textContent = '🎯';
-    }
+    applyIconToElement(this.attackIcon, `basic_${player.role}`);
 
-    // Skill button state (cooldown + MP + FINISH!)
-    const mpCost = activeMember.skillMpCost;
-    const hasEnoughMp = activeMember.mp >= mpCost;
-    const onCd = activeMember.specialCooldown > 0;
+    for (const idx of [0, 1, 2] as const) {
+      const ui = this.skillBtns[idx];
+      const sk = getSkillDef(player.activeSlots[idx]);
+      if (!sk) {
+        ui.btn.classList.add('is-locked');
+        ui.btn.classList.remove('is-finish-ready', 'is-no-mp', 'is-cooling');
+        ui.icon.style.backgroundImage = 'none';
+        ui.mp.textContent = '';
+        ui.cdSweep.classList.add('hidden');
+        continue;
+      }
 
-    if (hasBrokenEnemyInRange) {
-      this.skillBtn.classList.add('is-finish-ready');
-      this.skillBtn.classList.remove('is-cooling', 'is-no-mp');
-      this.skillLabelEl.textContent = 'FINISH!';
-      this.skillMpEl.textContent = 'FREE';
-      this.skillCdOverlay.classList.add('hidden');
-    } else {
-      this.skillBtn.classList.remove('is-finish-ready');
-      this.skillLabelEl.textContent = 'SKILL';
-      this.skillMpEl.textContent = `${mpCost} MP`;
-      this.skillBtn.classList.toggle('is-no-mp', !hasEnoughMp);
-      this.skillBtn.classList.toggle('is-cooling', onCd);
+      ui.btn.classList.remove('is-locked');
+      applyIconToElement(ui.icon, sk.iconId);
 
-      if (onCd) {
-        const frac = Math.max(0, Math.min(1, activeMember.specialCooldown / activeMember.specialMaxCooldown));
-        this.skillCdOverlay.classList.remove('hidden');
-        this.skillCdOverlay.style.height = `${(frac * 100).toFixed(1)}%`;
-        this.skillCdText.textContent = `${activeMember.specialCooldown.toFixed(1)}s`;
+      const isFinishReady = idx === 0 && hasBrokenEnemyInRange;
+      const cdRemain = player.skillCooldowns[idx];
+      const cdMax = Math.max(0.1, player.skillMaxCooldowns[idx]);
+
+      if (isFinishReady) {
+        ui.btn.classList.add('is-finish-ready');
+        ui.btn.classList.remove('is-no-mp', 'is-cooling');
+        ui.mp.textContent = 'FIN!';
+        ui.cdSweep.classList.add('hidden');
       } else {
-        this.skillCdOverlay.classList.add('hidden');
+        ui.btn.classList.remove('is-finish-ready');
+        ui.mp.textContent = `${sk.mpCost}`;
+        ui.btn.classList.toggle('is-no-mp', player.mp < sk.mpCost);
+        ui.btn.classList.toggle('is-cooling', cdRemain > 0);
+
+        if (cdRemain > 0) {
+          const deg = Math.min(360, (cdRemain / cdMax) * 360);
+          ui.cdSweep.classList.remove('hidden');
+          ui.cdSweep.style.background = `conic-gradient(rgba(8, 6, 20, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          ui.cdText.textContent = `${cdRemain.toFixed(1)}`;
+        } else {
+          ui.cdSweep.classList.add('hidden');
+        }
       }
     }
 
-    // Dash cooldown overlay
-    if (activeMember.dashCooldown > 0) {
-      const frac = Math.max(0, Math.min(1, activeMember.dashCooldown / activeMember.dashMaxCooldown));
-      this.dashCdOverlay.classList.remove('hidden');
-      this.dashCdOverlay.style.height = `${(frac * 100).toFixed(1)}%`;
+    if (player.dashCooldown > 0) {
+      const deg = Math.min(360, (player.dashCooldown / player.dashMaxCooldown) * 360);
+      this.dashCdSweep.classList.remove('hidden');
+      this.dashCdSweep.style.background = `conic-gradient(rgba(8, 6, 20, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
     } else {
-      this.dashCdOverlay.classList.add('hidden');
+      this.dashCdSweep.classList.add('hidden');
     }
 
-    // Contextual Interact button highlight (e.g. nearby loot / future NPCs)
-    this.interactBtn.classList.toggle('has-context', hasInteractableNearby);
+    const hpPots = progression.getTotalHealthPotionCount();
+    const mpPots = progression.getTotalManaPotionCount();
+    this.hpPotCount.textContent = `×${hpPots}`;
+    this.hpPotBtn.classList.toggle('is-empty', hpPots === 0);
+    this.mpPotCount.textContent = `×${mpPots}`;
+    this.mpPotBtn.classList.toggle('is-empty', mpPots === 0);
   }
 
   dispose(): void {

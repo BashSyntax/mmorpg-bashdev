@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { VfxAssets } from '../assets/VfxTexturePainter';
 import type { Enemy } from '../entities/Enemy';
-import type { PartyMember } from '../entities/PartyMember';
+import type { Player } from '../entities/Player';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import { getItemDef, type ItemRarity } from './Items';
 import type { ProgressionSystem } from './ProgressionSystem';
@@ -274,7 +274,7 @@ export class LootSystem {
     });
   }
 
-  update(dt: number, activeMember: PartyMember, camera: THREE.Camera, world: ArenaWorld): void {
+  update(dt: number, player: Player, camera: THREE.Camera, world: ArenaWorld): void {
     const magnetRadius = 3.6;
     const pickupRadius = 0.78;
     const maxLifetime = 75;
@@ -313,13 +313,13 @@ export class LootSystem {
 
       // 2. Magnetic auto-pickup after brief pop-out delay (0.32s)
       let collected = false;
-      if (activeMember.alive && drop.age > 0.32) {
-        const dx = activeMember.position.x - drop.group.position.x;
-        const dz = activeMember.position.z - drop.group.position.z;
+      if (player.alive && drop.age > 0.32) {
+        const dx = player.position.x - drop.group.position.x;
+        const dz = player.position.z - drop.group.position.z;
         const dist = Math.hypot(dx, dz);
 
         if (dist <= pickupRadius) {
-          this.collectDrop(drop, activeMember);
+          this.collectDrop(drop, player);
           this.disposeDrop(drop);
           this.drops.splice(i, 1);
           collected = true;
@@ -357,7 +357,7 @@ export class LootSystem {
     }
   }
 
-  private collectDrop(drop: WorldLootDrop, collector: PartyMember): void {
+  private collectDrop(drop: WorldLootDrop, collector: Player): void {
     const floatPos = collector.position.clone().add(
       new THREE.Vector3((Math.random() - 0.5) * 0.7, collector.height + 0.35 + Math.random() * 0.35, 0),
     );

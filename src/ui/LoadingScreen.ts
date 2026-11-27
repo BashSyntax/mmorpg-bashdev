@@ -1,9 +1,9 @@
 const GAMEPLAY_TIPS: readonly string[] = [
-  'Tip: Switch between Warrior, Mage, and Archer anytime!',
-  'Tip: Defeat the Horned Orc Boss for rare gear drops.',
-  'Tip: Break an enemy guard gauge to unleash a free FINISH! execution.',
-  'Tip: Open your Bag to equip Weapons & Armor and immediately boost ATK and DEF.',
-  'Tip: Out of combat, your party passively regenerates HP and MP.',
+  'Tip: Press [V] anytime to customize your 3 Active Skills and 2 Passive Skills!',
+  'Tip: Defeat the Horned Orc Boss for rare weapons and Orc Horn Plate drops.',
+  'Tip: Break an enemy guard gauge to unleash a free FINISH! execution with [K].',
+  'Tip: Open your Bag [I] or Character [C] to equip gear and boost ATK and DEF.',
+  'Tip: Out of combat, your hero passively regenerates HP and MP.',
 ];
 
 export interface MobileReadyCallbacks {

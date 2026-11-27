@@ -220,20 +220,19 @@ npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, hel
 
 | Input | Action |
 | :--- | :--- |
-| `W` `A` `S` `D` / `Arrow Keys` | Move active party member in 8 camera-relative directions |
-| `Space` (or `Shift`) | Dash with brief invulnerability frames |
-| `J` / `Left Click` | **Basic Attack** — **Warrior:** 3-hit sword combo · **Mage:** directional magic bolt · **Archer:** fast directional arrow shot |
-| `K` / `Right Click` | **Class Skill** (costs MP; **Warrior:** Aether Slash AoE · **Mage:** Arcane Nova AoE burst · **Archer:** Triple-Spread Piercing Shot) — triggers free **`FINISH!`** execution on `BREAK!` enemies |
-| `Q` | **Use Health Potion** on the active character (uses Health Potion or Greater Health Potion) |
-| `E` | **Use Mana Potion** on the active character (uses Mana Potion or Greater Mana Potion) |
-| `I` | **Toggle Inventory & Equipment Modal** (view Gold, party stats `LVL/HP/MP/ATK/DEF`, equip/unequip Weapons & Armor, consume Potions, or Reset Save) |
-| `F` | **Contextual Interact** (magnet-collects nearby loot; ready for NPCs/objects) |
-| `1` | Switch control to **Warrior** (inactive members seamlessly switch to class AI) |
-| `2` | Switch control to **Mage** (inactive members seamlessly switch to class AI) |
-| `3` | Switch control to **Archer** (inactive members seamlessly switch to class AI) |
-| `Tab` | Cycle control to the next alive party member (`Warrior → Mage → Archer → Warrior`) |
+| `W` `A` `S` `D` / `Arrow Keys` | Move your hero in 8 camera-relative directions |
+| `Space` (or `Shift`) | **Dash** with brief invulnerability frames |
+| `J` / `Left Click` | **Basic Attack** — **Warrior:** 3-hit sword combo · **Mage:** directional magic bolt · **Archer:** fast arrow shot |
+| `K` / `Right Click` | **Skill 1** (also triggers free **`FINISH!`** execution on `BREAK!` enemies) |
+| `L` | **Skill 2** (unlocked at Lv.3, customizable in Skills Modal) |
+| `U` | **Ultimate Skill** (unlocked at Lv.5, customizable in Skills Modal) |
+| `Q` | **Use Health Potion** |
+| `E` | **Use Mana Potion** |
+| `V` | **Open Skill Book / Loadout** (assign 3 Active Skills + 2 Passives) |
+| `I` / `C` | **Toggle Character, Equipment & Inventory Modal** (stats, Weapon/Armor slots, Bag, New Character / Reset Save) |
+| `F` | **Contextual Interact** (magnet-collects nearby loot) |
 | `T` | Advance Time-of-Day phase (`Day → Sunset → Night → Morning`) |
-| `R` | Revive party & respawn arena (preserves saved MMORPG levels, Gold, Inventory & Gear) |
+| `R` | Revive in town & respawn hunting area (preserves saved Level, Gold, Skills & Gear) |
 
 ### Mobile Touch Controls & PC/Mobile Switcher
 - **Control Mode Switcher (`Auto` | `PC` | `Mobile`):** Located in the top-right HUD bar (persisted in `localStorage`). Defaults to **`Auto`**, which detects touchscreens automatically, and lets you toggle between **PC** and **Mobile** layouts instantly without reloading.
