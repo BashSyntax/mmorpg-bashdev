@@ -22,13 +22,19 @@ npm run preview
 ```
 
 ### Environment Variables (`.env`)
-Create a `.env` file in the project root if you want to generate sprites via the **PixelLab.ai v1 API**:
+Create a `.env` file in the project root to configure API keys for the sprite pipelines:
 
 ```env
+# Required for `npm run gen:char` (Gemini 32-bit Anime JRPG character generator)
+GEMINI_API_KEY=your_gemini_api_key_here
+# Optional: override the Gemini image model (default: gemini-2.5-flash-image)
+GEMINI_IMAGE_MODEL=gemini-2.5-flash-image
+
+# Optional: for `npm run generate:hero` (PixelLab.ai v1 API; auto-falls back locally if omitted)
 PIXELLAB_API_KEY=your_pixellab_api_key_here
 ```
 
-> **Note:** `.env` and `.cache/` are listed in `.gitignore` and are never committed. If `PIXELLAB_API_KEY` is omitted, `--provider=auto` automatically falls back to the free local 8-POV pixel-art generator.
+> **Note:** `.env` and `.cache/` are listed in `.gitignore` and are never committed. If `PIXELLAB_API_KEY` is omitted, `generate:hero --provider=auto` automatically falls back to the free local 8-POV generator.
 
 ---
 
@@ -46,7 +52,7 @@ PIXELLAB_API_KEY=your_pixellab_api_key_here
 | `npm run gen:walk` | `tsx scripts/generate-hero.ts --only=walk --force` | Clear and regenerate **only** `walk` frames from `base/`, then re-stitch `walk.png`. |
 | `npm run gen:attack` | `tsx scripts/generate-hero.ts --only=attack --force` | Clear and regenerate **only** `attack` frames from `base/`, then re-stitch `attack.png`. |
 | `npm run stitch:hero` | `tsx scripts/generate-hero.ts --stitch-only` | Skip all generation and re-stitch `public/sprites/hero/{idle,walk,attack}.png` from cached frames. |
-| `npm run gen:char` | `tsx scripts/generate-character.ts` | Generate a brand-new 8-POV HD-2D character from scratch using a text description (100% local & offline). |
+| `npm run gen:char` | `tsx scripts/generate-character.ts` | Generate a brand-new 8-POV 32-bit anime JRPG character via **Google Gemini Image API** (`@google/genai`) + `sharp` pixel-art cleanup. |
 
 ### Supported CLI Flags (`scripts/generate-hero.ts`)
 
@@ -61,22 +67,27 @@ Pass flags to any npm script after `--`:
 | `--stitch-only` | boolean *(off)* | Skip all API/local generation and immediately re-stitch `public/sprites/hero/<motion>.png` from existing cached PNGs (can be combined with `--only=idle`). |
 | `--out-dir=<path>` | `public/sprites/hero` *(default)* | Write stitched PNG atlases to a custom output folder (handy for testing without overwriting live sprites). |
 
-### Custom Local Character Generator (`scripts/generate-character.ts`)
+### Gemini AI 8-POV Character Generator (`scripts/generate-character.ts`)
 
-Create brand-new 8-POV HD-2D characters from scratch from a natural-language description (supports **English & Indonesian** keywords, 0 API calls, never touches `hero/` or `.cache/pixellab/`):
+Create authentic **32-bit Japanese Anime JRPG** characters (*Octopath Traveler*, *Star Ocean: The Second Story R*, *Ragnarok Online* style) from an **English or Indonesian** prompt using `@google/genai` (`GEMINI_API_KEY`) and automated `sharp` chroma-keying, centering, and nearest-neighbor downscaling:
 
 | Flag | Values / Default | Description |
 | :--- | :--- | :--- |
-| `--name=<id>` | **required** | Character ID / output folder name (e.g., `paladin`, `fire_mage`, `orc_boss`). |
-| `--desc="<text>"` | **required** | Natural-language appearance, colors, outfit, headgear, and gear (EN & ID supported). |
+| `--name=<id>` | **required** | Character ID / output folder name (e.g., `ksatria`, `paladin`, `fire_mage`, `orc_boss`). |
+| `--desc="<text>"` | **required** | Natural-language description of appearance, colors, armor, weapons, and style (EN & ID supported). |
 | `--size=<px>` | `64` *(default)* \| `96` \| `128` | Frame size in pixels (`64` for standard heroes/enemies, `96`/`128` for bosses). Atlases stitch to `(size*4) × (size*8)`. |
-| `--only=<targets>` | `base,idle,walk,attack` *(default)* | Comma-separated subset of motions to generate/re-stitch (`base`, `idle`, `walk`, `attack`, or `all`). |
-| `--force` | boolean *(off)* | Clear and regenerate existing cached frames for this character's targeted motions. |
+| `--only=<targets>` | `base,idle,walk,attack` *(default)* | Comma-separated subset of targets to generate/re-stitch (`base`, `idle`, `walk`, `attack`, or `all`). |
+| `--dir=<dirs>` | `S,SW,W,NW,N,NE,E,SE` *(default: all)* | Optional single or comma-separated direction filter (e.g., `--dir=NE,N,NW`). Works for both `base` (interpolates a single `base/<dir>.png` from its two neighboring cardinal views, e.g., `N` + `E` for `NE`) and motions (`idle`, `walk`, `attack`), then re-stitches the full 8-row atlas. |
+| `--no-mirror` | boolean *(**default**)* | Native 8-direction generation: generates all 8 directions (`S, SW, W, NW, N, NE, E, SE`) independently as `4×1` strips so sword/shield handedness and lighting stay 100% consistent across all 8 angles. |
+| `--mirror-right` | boolean *(optional)* | Opt-in 5-to-8 horizontal mirror mode: generates only `S, SW, W, NW, N` and mirrors `NW→NE`, `W→E`, `SW→SE` via `sharp().flop()`. |
+| `--force` | boolean *(off)* | Regenerate raw Gemini sheets and sliced frames for the targeted motions/directions (overwriting cache). |
+| `--stitch-only` | boolean *(off)* | Skip Gemini API calls and re-run chroma-keying, centering, and atlas stitching from cached `.cache/characters/<name>/raw/` files. |
+| `--dry-run` | boolean *(off)* | Print planned Gemini API calls and target paths without calling the API. |
 
-**Supported Trait Keywords (English & Indonesian):**
-- **Weapons:** `sword`/`pedang`, `shield`/`perisai`, `staff`/`tongkat`, `axe`/`kapak`, `bow`/`panah`, `dagger`/`belati`, `spear`/`tombak`
-- **Outfit & Headgear:** `armor`/`zirah`, `robe`/`jubah penyihir`, `tunic`/`tunik`, `cape`/`jubah`, `helmet`/`helm`, `hood`/`tudung`, `wizard hat`/`topi penyihir`, `crown`/`mahkota`, `spiky hair`, `horns`/`tanduk`, `orc`/`skeleton`/`demon`/`elf`
-- **Colors (applied contextually to adjacent gear):** `gold`/`emas`, `silver`/`perak`, `red`/`crimson`/`merah`, `blue`/`navy`/`biru`, `green`/`emerald`/`hijau`, `purple`/`violet`/`ungu`, `black`/`obsidian`/`hitam`, `white`/`ivory`/`putih`, `brown`/`leather`/`coklat`, `orange`/`oranye`, `teal`/`cyan`/`toska`
+**Native 8-POV Single-Strip Pipeline:**
+1. **Step 1 (`base`):** Generates a 4×2 8-POV turnaround sheet (`S, SW, W, NW` / `N, NE, E, SE`) on flat `#FF00FF` magenta -> `.cache/characters/<name>/raw/base.png`, then slices it into 8 individual single-POV reference PNGs in `.cache/characters/<name>/base/{S..SE}.png`. Individual base angles can also be refined with `--only=base --dir=NE --force` (interpolating from `base/N.png` + `base/E.png`).
+2. **Step 2 (`idle`, `walk`, `attack`):** Generates **8 native `4×1` horizontal strips** (`S, SW, W, NW, N, NE, E, SE`, `21:9`) locked to explicit anatomical camera anchor rules (strict back-view lock on `N`, `NW`, `NE` + strict 4-slot separation) -> `.cache/characters/<name>/raw/<motion>_<dir>.png`.
+3. **Step 3 (Clean & Stitch):** Auto chroma-keys & de-fringes, slices 4 frames per strip, normalizes body scale relative to `base/<dir>.png` so wide attack slashes never shrink the character, and stitches rows `0:S..7:SE` to `public/sprites/<name>/{idle,walk,attack}.png`.
 
 ---
 
@@ -95,11 +106,12 @@ Create brand-new 8-POV HD-2D characters from scratch from a natural-language des
 │   │   ├── idle/{dir}_{0..3}.png
 │   │   ├── walk/{dir}_{0..3}.png
 │   │   └── attack/{dir}_{0..3}.png
-│   └── characters/<name>/                 # Isolated cache per custom character (`gen:char`)
-│       ├── base/{dir}_0.png               # 8 clean static directional base sprites
-│       ├── idle/{dir}_{0..3}.png          # 32 isolated idle frames
-│       ├── walk/{dir}_{0..3}.png          # 32 isolated walk frames
-│       └── attack/{dir}_{0..3}.png        # 32 isolated attack frames
+│   └── characters/<name>/                 # Isolated cache per Gemini AI character (`gen:char`)
+│       ├── raw/                           # Raw Gemini 4x2 base.png & per-dir 4x1 strips (<motion>_<dir>.png)
+│       ├── base/{S,SW,W,NW,N,NE,E,SE}.png # 8 cleaned high-res single-POV reference sprites
+│       ├── idle/{S..SE}_{0..3}.png        # 32 cleaned isolated idle frames
+│       ├── walk/{S..SE}_{0..3}.png        # 32 cleaned isolated walk frames
+│       └── attack/{S..SE}_{0..3}.png      # 32 cleaned isolated attack frames
 ├── public/sprites/
 │   ├── hero/                              # Hero stitched atlases auto-loaded by Three.js
 │   │   ├── idle.png                       # 256x512px RGBA (4 cols x 8 rows @ 64x64px)
@@ -112,7 +124,7 @@ Create brand-new 8-POV HD-2D characters from scratch from a natural-language des
 ├── scripts/
 │   ├── generate-hero.ts                   # PixelLab + auto-fallback CLI orchestrator & sharp stitcher
 │   ├── local-skill-generator.ts           # Offline 64x64px 8-POV hero fallback generator
-│   └── generate-character.ts              # Bilingual description-driven modular 8-POV character generator
+│   └── generate-character.ts              # Gemini AI (@google/genai) 2-step 8-POV character generator & sharp cleaner
 └── src/                                   # Game runtime (core, assets, world, entities, combat, ui)
 ```
 
@@ -169,19 +181,31 @@ npm run generate:hero -- --provider=local
 npm run gen:idle -- --provider=local
 ```
 
-### Generate brand-new 8-POV custom characters from a description (100% local)
+### Generate brand-new 8-POV 32-bit Anime JRPG characters with Gemini AI
 ```bash
+# Ksatria Perak (Indonesian) -> public/sprites/ksatria/{idle,walk,attack}.png (256x512)
+npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang" --force
+
 # Paladin Knight (English) -> public/sprites/paladin/{idle,walk,attack}.png (256x512)
 npm run gen:char -- --name=paladin --desc="paladin knight wearing gold armor, blue cape, visored helmet, holding shield and sword"
-
-# Ksatria Perak (Indonesian) -> public/sprites/ksatria/{idle,walk,attack}.png (256x512)
-npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang"
 
 # Fire Mage with wizard hat & staff
 npm run gen:char -- --name=fire_mage --desc="fire mage wearing crimson robe, gold trim, pointed wizard hat, holding glowing staff"
 
 # Large 128x128 Boss (Orc Warlord -> 512x1024 atlases)
 npm run gen:char -- --name=orc_boss --desc="horned orc warlord wearing black armor, purple cape, holding massive battle axe" --size=128
+
+# Refine ONLY a specific base angle (e.g., NE from N+E, or NW from N+W)
+npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang" --only=base --dir=NE,NW --force
+
+# Regenerate ONLY specific directions for a motion (e.g., NE, N, NW for attack) and re-stitch
+npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang" --only=attack --dir=NE,N,NW --force
+
+# Re-process & re-stitch all 8 native rows from cached raw strips (0 API calls)
+npm run gen:char -- --name=ksatria --desc="ksatria" --only=idle,walk,attack --stitch-only
+
+# Tip: To regenerate just one motion later (keeping the same base.png character reference), run:
+npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang" --only=walk --force
 ```
 
 ---

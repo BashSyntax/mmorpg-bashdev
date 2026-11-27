@@ -73,24 +73,31 @@ interface MotionSpec {
   seedOffset: number;
 }
 
+const DIR_SHORT_CODE: Record<LocalDirection, string> = {
+  south: 'S',
+  'south-west': 'SW',
+  west: 'W',
+  'north-west': 'NW',
+  north: 'N',
+  'north-east': 'NE',
+  east: 'E',
+  'south-east': 'SE',
+};
+
 const MOTIONS: readonly MotionSpec[] = [
   {
     name: 'idle',
-    action:
-      'calm standing idle breathing pose, weapon held still at side, gentle cape sway, no attacking, no swinging',
-    negativeExtra:
-      'attack, attacking, sword slash, swinging weapon, smear arc, energy wave, magic swirl, spinning, jumping, running, motion blur, raised sword',
+    action: 'base-derived sharp breathing (top 70% shifted 0 / -1px / 0 / +1px, feet anchored)',
+    negativeExtra: 'attacking, sword slash, swinging weapon, fighting, combat effect, glowing arc',
     imageGuidanceScale: 3.4,
     textGuidanceScale: 6.5,
     seedOffset: 1000,
   },
   {
     name: 'walk',
-    action:
-      'steady RPG walking and running stride cycle, weapon held steady at side, swinging arms and cape, no attacking, no sword slash',
-    negativeExtra:
-      'attack, attacking, sword slash, swinging weapon, smear arc, energy wave, magic swirl, spinning, flying, raised sword',
-    imageGuidanceScale: 2.6,
+    action: 'walking cycle, legs stepping, arms at sides',
+    negativeExtra: 'attacking, sword slash, swinging weapon, fighting, combat effect, glowing arc',
+    imageGuidanceScale: 2.8,
     textGuidanceScale: 7.0,
     seedOffset: 2000,
   },
@@ -380,15 +387,23 @@ class PixelLabClient {
           continue;
         }
 
-        if (
-          res.status === 422 &&
-          endpoint === '/animate-with-text' &&
-          'no_background' in bodyPayload &&
-          errText.includes('no_background')
-        ) {
-          const { no_background: _omitted, ...cleanPayload } = bodyPayload;
-          bodyPayload = cleanPayload;
-          continue;
+        if (res.status === 422 && endpoint === '/animate-with-text') {
+          let strippedField: string | null = null;
+          if ('no_background' in bodyPayload && errText.includes('no_background')) {
+            const { no_background: _omitted, ...cleanPayload } = bodyPayload;
+            bodyPayload = cleanPayload;
+            strippedField = 'no_background';
+          } else if ('negative_description' in bodyPayload && errText.includes('negative_description')) {
+            const { negative_description: _omitted, ...cleanPayload } = bodyPayload;
+            bodyPayload = cleanPayload;
+            strippedField = 'negative_description';
+          }
+          if (strippedField) {
+            console.warn(
+              `  [WARN] ${label}: /animate-with-text rejected "${strippedField}" (HTTP 422); retrying without it...`,
+            );
+            continue;
+          }
         }
 
         if (res.status >= 500 && attempt < maxRetries) {
@@ -418,6 +433,112 @@ class PixelLabClient {
 
     throw new Error(`Exhausted retries for ${endpoint} (${label})`);
   }
+}
+
+/* ============================================================================
+ * STRICT DEBUG LOGGER (PER-CALL & PRE-STITCH TRACEABILITY)
+ * ==========================================================================*/
+function logStrictDebug(info: {
+  stage: 'API-CALL' | 'IDLE-SYNTH' | 'PRE-STITCH';
+  motion: TargetFolder;
+  direction: string;
+  referenceImagePath: string;
+  action: string;
+  outputPath: string;
+}): void {
+  console.log(
+    `  [DEBUG:${info.stage}] motion=${info.motion} | direction=${info.direction} | referenceImagePath=${info.referenceImagePath} | action="${info.action}" | outputPath=${info.outputPath}`,
+  );
+}
+
+/* ============================================================================
+ * BASE-DERIVED SHARP IDLE BREATHING SYNTHESIS (0 API CREDITS, 0 ATTACK BLEED)
+ *   Frame 0: exact base/<dir>.png
+ *   Frame 1: upper body (top 70% of sprite) shifted up 1px (inhale), feet anchored
+ *   Frame 2: exact base/<dir>.png
+ *   Frame 3: upper body (top 70% of sprite) shifted down 1px (exhale), feet anchored
+ * ==========================================================================*/
+async function synthesizeIdleBreathingFromBase(basePngBuf: Buffer): Promise<Buffer[]> {
+  const normalizedRaw = await sharp(basePngBuf)
+    .ensureAlpha()
+    .resize(FRAME_SIZE, FRAME_SIZE, {
+      fit: 'contain',
+      kernel: sharp.kernel.nearest,
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .raw()
+    .toBuffer();
+
+  const src = new Uint8Array(
+    normalizedRaw.buffer,
+    normalizedRaw.byteOffset,
+    normalizedRaw.byteLength,
+  );
+
+  // Measure actual opaque sprite vertical bounds so top 70% tracks torso/head while feet stay planted
+  let minY = FRAME_SIZE;
+  let maxY = -1;
+  for (let y = 0; y < FRAME_SIZE; y++) {
+    for (let x = 0; x < FRAME_SIZE; x++) {
+      if (src[(y * FRAME_SIZE + x) * 4 + 3] >= 128) {
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  const spriteH = maxY >= minY ? maxY - minY + 1 : FRAME_SIZE;
+  const splitY =
+    maxY >= minY
+      ? Math.max(2, Math.min(FRAME_SIZE - 2, minY + Math.round(spriteH * 0.70)))
+      : Math.round(FRAME_SIZE * 0.70);
+
+  const encodeRaw = (buf: Uint8Array) =>
+    sharp(Buffer.from(buf), {
+      raw: { width: FRAME_SIZE, height: FRAME_SIZE, channels: 4 },
+    })
+      .png({ compressionLevel: 9, palette: false })
+      .toBuffer();
+
+  const copyRow = (dst: Uint8Array, srcY: number, dstY: number, onlyOpaque = false) => {
+    if (srcY < 0 || srcY >= FRAME_SIZE || dstY < 0 || dstY >= FRAME_SIZE) return;
+    for (let x = 0; x < FRAME_SIZE; x++) {
+      const sIdx = (srcY * FRAME_SIZE + x) * 4;
+      if (onlyOpaque && src[sIdx + 3] < 128) continue;
+      const dIdx = (dstY * FRAME_SIZE + x) * 4;
+      dst[dIdx] = src[sIdx];
+      dst[dIdx + 1] = src[sIdx + 1];
+      dst[dIdx + 2] = src[sIdx + 2];
+      dst[dIdx + 3] = src[sIdx + 3];
+    }
+  };
+
+  // Frame 0 & Frame 2: exact base/<dir>.png
+  const exactFrame = await encodeRaw(src);
+
+  // Frame 1: subtle inhale (top 70% shifted UP by 1px, waist seam filled, bottom 30% feet anchored)
+  const inhale = new Uint8Array(FRAME_SIZE * FRAME_SIZE * 4);
+  for (let y = splitY; y < FRAME_SIZE; y++) {
+    copyRow(inhale, y, y);
+  }
+  // Keep 1px waist bridge at splitY - 1 so shifting top 70% up never creates a horizontal tear
+  copyRow(inhale, splitY - 1, splitY - 1);
+  for (let y = 1; y < splitY; y++) {
+    copyRow(inhale, y, y - 1);
+  }
+  const inhaleFrame = await encodeRaw(inhale);
+
+  // Frame 3: subtle exhale (top 70% shifted DOWN by 1px over anchored bottom 30% feet)
+  const exhale = new Uint8Array(FRAME_SIZE * FRAME_SIZE * 4);
+  for (let y = splitY; y < FRAME_SIZE; y++) {
+    copyRow(exhale, y, y);
+  }
+  for (let y = 0; y < splitY; y++) {
+    copyRow(exhale, y, y + 1, y + 1 >= splitY);
+  }
+  const exhaleFrame = await encodeRaw(exhale);
+
+  return [exactFrame, inhaleFrame, exactFrame, exhaleFrame];
 }
 
 /* ============================================================================
@@ -498,6 +619,14 @@ async function loadOrGenerateBaseSprites(
       try {
         let pngBuf: Buffer;
         if (dir === 'south') {
+          logStrictDebug({
+            stage: 'API-CALL',
+            motion: 'base',
+            direction: `${DIR_SHORT_CODE[dir]} (${dir})`,
+            referenceImagePath: '(none — pixflux root)',
+            action: BASE_PROMPT,
+            outputPath: path.relative(process.cwd(), pxPath),
+          });
           const res = await client.post<SingleImageResponse>(
             '/generate-image-pixflux',
             {
@@ -518,6 +647,14 @@ async function loadOrGenerateBaseSprites(
           pngBuf = flags.dryRun ? Buffer.from('dry-base-south') : decodeBase64Png(res.image);
         } else {
           const southBuf = baseMap.get('south')!;
+          logStrictDebug({
+            stage: 'API-CALL',
+            motion: 'base',
+            direction: `${DIR_SHORT_CODE[dir]} (${dir})`,
+            referenceImagePath: path.relative(process.cwd(), path.join(PIXELLAB_BASE_DIR, 'south.png')),
+            action: `rotate south -> ${dir}`,
+            outputPath: path.relative(process.cwd(), pxPath),
+          });
           const res = await client.post<SingleImageResponse>(
             '/rotate',
             {
@@ -667,6 +804,10 @@ async function generateIsolatedMotionFrames(
       path.join(localMotionDir, `${dir}_${f}.png`),
     );
 
+    const pxBaseRefPath = path.join(PIXELLAB_BASE_DIR, `${dir}.png`);
+    const relBaseRefPath = path.relative(process.cwd(), pxBaseRefPath);
+    const relOutPattern = path.relative(process.cwd(), path.join(pxMotionDir, `${dir}_{0..3}.png`));
+
     // 1. Preserve existing PixelLab cache when not forcing & not local-only
     if (flags.provider !== 'local' && !flags.force) {
       const allPxCached = (await Promise.all(pxFramePaths.map(fileExists))).every(Boolean);
@@ -681,14 +822,70 @@ async function generateIsolatedMotionFrames(
       }
     }
 
-    // 2. Try PixelLab API using strictly the clean static base/{dir}.png reference
+    // 2A. For `idle` (non-local): synthesize 4 breathing frames directly from clean PixelLab base/<dir>.png
+    //     Preserves 100% of PixelLab pixel detail, costs 0 API credits, and guarantees ZERO sword swings!
+    if (motion.name === 'idle' && flags.provider !== 'local') {
+      if (!(await fileExists(pxBaseRefPath)) && !flags.dryRun) {
+        throw new Error(`Missing required PixelLab base sprite: ${relBaseRefPath}`);
+      }
+      logStrictDebug({
+        stage: 'IDLE-SYNTH',
+        motion: 'idle',
+        direction: `${DIR_SHORT_CODE[dir]} (${dir})`,
+        referenceImagePath: relBaseRefPath,
+        action: motion.action,
+        outputPath: relOutPattern,
+      });
+
+      usedSources.add(`.cache/pixellab/idle/ (base-derived sharp)`);
+      if (flags.dryRun) {
+        tally.cache += COLS;
+        framesByDir.set(
+          dir,
+          Array.from({ length: COLS }, (_, i) => Buffer.from(`dry-idle-base-${dir}-${i}`)),
+        );
+        continue;
+      }
+
+      const cleanBaseRefBuf = await fs.readFile(pxBaseRefPath);
+      const idleBufs = await synthesizeIdleBreathingFromBase(cleanBaseRefBuf);
+      for (let f = 0; f < COLS; f++) {
+        await fs.writeFile(pxFramePaths[f], idleBufs[f]);
+      }
+      tally.cache += COLS;
+      framesByDir.set(dir, idleBufs);
+      console.log(
+        `  [IDLE][ROW ${row} ${dir}] -> [SHARP:BASE-IDLE] saved 4 breathing frames to .cache/pixellab/idle/`,
+      );
+      continue;
+    }
+
+    // 2B. Try PixelLab API (`walk` & `attack`) using strictly the clean static .cache/pixellab/base/<dir>.png
     if (flags.provider !== 'local' && !client.fallbackActive) {
       try {
-        const cleanBaseRefBuf = baseMap.get(dir)!;
+        if (!(await fileExists(pxBaseRefPath)) && !flags.dryRun) {
+          throw new Error(`Missing required PixelLab base sprite: ${relBaseRefPath}`);
+        }
+        const cleanBaseRefBuf = flags.dryRun ? baseMap.get(dir)! : await fs.readFile(pxBaseRefPath);
+
+        const negativeDesc =
+          motion.name === 'walk'
+            ? motion.negativeExtra
+            : `${BASE_NEGATIVE}, ${motion.negativeExtra}`;
+
+        logStrictDebug({
+          stage: 'API-CALL',
+          motion: motion.name,
+          direction: `${DIR_SHORT_CODE[dir]} (${dir})`,
+          referenceImagePath: relBaseRefPath,
+          action: motion.action,
+          outputPath: relOutPattern,
+        });
+
         const payload = {
           image_size: { width: FRAME_SIZE, height: FRAME_SIZE },
           description: `${CHARACTER_DESCRIPTION}, facing ${dir}`,
-          negative_description: `${BASE_NEGATIVE}, ${motion.negativeExtra}`,
+          negative_description: negativeDesc,
           action: motion.action,
           n_frames: COLS,
           no_background: true,
@@ -803,6 +1000,16 @@ async function stitchIsolatedMotionAtlas(
   await fs.mkdir(outputDir, { recursive: true });
   const outputPath = path.join(outputDir, `${motionName}.png`);
   const relOutput = path.relative(process.cwd(), outputPath);
+  const motionSpec = MOTIONS.find((m) => m.name === motionName);
+
+  logStrictDebug({
+    stage: 'PRE-STITCH',
+    motion: motionName,
+    direction: 'ALL (S..SE)',
+    referenceImagePath: '.cache/pixellab/base/{dir}.png',
+    action: motionSpec?.action ?? motionName,
+    outputPath: relOutput,
+  });
 
   if (dryRun) {
     console.log(

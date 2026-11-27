@@ -16,7 +16,7 @@ const DEFAULT_FPS: Record<MotionName, number> = {
 };
 
 interface ClonedMotionTexture {
-  texture: THREE.CanvasTexture;
+  texture: THREE.Texture;
   cols: number;
   rows: number;
 }
@@ -75,6 +75,7 @@ export class SpriteAnimator {
     this.material = new THREE.MeshStandardMaterial({
       map: initialTex,
       alphaTest: 0.5,
+      transparent: false,
       side: THREE.DoubleSide,
       roughness: 0.78,
       metalness: 0.08,

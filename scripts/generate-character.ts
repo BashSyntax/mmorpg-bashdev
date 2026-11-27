@@ -1,1415 +1,266 @@
+/**
+ * AETHERIA — Gemini AI 8-POV 32-Bit Anime JRPG Character Sprite Generator
+ * =======================================================================
+ * Generates authentic 32-bit Japanese Anime JRPG pixel-art 8-directional
+ * character sprite sheets (inspired by Octopath Traveler, Star Ocean: The
+ * Second Story R, and Ragnarok Online) via Google's `@google/genai` SDK.
+ *
+ * Anti-Spin Single-POV Strip Architecture:
+ *   Step 1 (base):
+ *     Generates a 4x2 8-POV turnaround sheet -> slices & cleans into 8 individual
+ *     per-direction reference images:
+ *       .cache/characters/<name>/base/{S,SW,W,NW,N,NE,E,SE}.png
+ *   Step 2 (idle, walk, attack):
+ *     For each direction in [S, SW, W, NW, N, NE, E, SE], passes ONLY that single
+ *     direction's `base/<dir>.png` as inline image reference and generates a strict
+ *     4x1 horizontal animation strip (`aspectRatio: 21:9`) locked to that single POV:
+ *       .cache/characters/<name>/raw/<motion>_<dir>.png
+ *   Step 3 (clean & stitch):
+ *     Chroma-keys (#FF00FF + sampled corner median), slices into 4 equal/gutter-aligned
+ *     cells, trims & bottom-center aligns feet with nearest-neighbor downscaling, saves
+ *     `.cache/characters/<name>/<motion>/<dir>_{0..3}.png`, and stitches all 8 rows into
+ *     `public/sprites/<name>/{idle,walk,attack}.png` (`(size*4) x (size*8)` RGBA).
+ *
+ * Usage:
+ *   npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang"
+ *   npm run gen:char -- --name=ksatria --desc="..." --only=idle --force
+ *   npm run gen:char -- --name=ksatria --desc="..." --only=idle --dir=S --force
+ *   npm run gen:char -- --name=orc_boss --desc="horned orc warlord" --size=128
+ *   npm run gen:char -- --name=ksatria --desc="..." --stitch-only
+ *   npm run gen:char -- --name=ksatria --desc="..." --dry-run
+ *
+ * Environment (.env):
+ *   GEMINI_API_KEY       (required) Google Gemini API key
+ *   GEMINI_IMAGE_MODEL   (optional) Default: gemini-2.5-flash-image
+ */
+
+import 'dotenv/config';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
-import { OUTLINES, PALETTE, type Ramp4 } from '../src/assets/Palette';
+import { GoogleGenAI } from '@google/genai';
 
-/* ============================================================================
- * DESCRIPTION-DRIVEN 8-POV HD-2D LOCAL CHARACTER GENERATOR
- *
- * Generates brand-new 8-directional pixel-art characters from scratch using
- * our local `.agent/skills/create-game-assets/` standards (4-tone hue-shifted
- * shading, 1px dark colored outlines, shared bottom-center anchor, true
- * anatomical handedness across all 8 angles — zero external API calls!).
- *
- * Usage:
- *   npm run gen:char -- --name=paladin --desc="knight wearing gold armor, blue cape, holding shield and sword"
- *   npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, helm, membawa perisai dan pedang"
- *   npm run gen:char -- --name=fire_mage --desc="fire mage wearing purple robe, pointed hat, red cape, holding fire staff"
- *   npm run gen:char -- --name=orc_boss --size=128 --desc="orc berserker with horns, bronze armor, red cape, holding heavy axe"
- * ==========================================================================*/
+// ── Types & Constants ────────────────────────────────────────────────────────
 
-const COLS = 4;
-const ROWS = 8;
-
-/** Exact 8-POV row order matching src/entities/Direction8.ts (Row 0..7) */
-const DIRECTIONS = [
-  'south', // Row 0: S
-  'south-west', // Row 1: SW
-  'west', // Row 2: W
-  'north-west', // Row 3: NW
-  'north', // Row 4: N
-  'north-east', // Row 5: NE
-  'east', // Row 6: E
-  'south-east', // Row 7: SE
-] as const;
-
-type DirName = (typeof DIRECTIONS)[number];
+type DirCode = 'S' | 'SW' | 'W' | 'NW' | 'N' | 'NE' | 'E' | 'SE';
 type MotionName = 'idle' | 'walk' | 'attack';
 type TargetName = 'base' | MotionName;
 
-const ALL_TARGETS: readonly TargetName[] = ['base', 'idle', 'walk', 'attack'];
+/** Exact 8-row atlas order expected by src/entities/Direction8.ts */
+const DIRECTIONS: readonly DirCode[] = [
+  'S',  // Row 0: South (front)
+  'SW', // Row 1: South-West (front-left)
+  'W',  // Row 2: West (left profile)
+  'NW', // Row 3: North-West (back-left)
+  'N',  // Row 4: North (back)
+  'NE', // Row 5: North-East (back-right)
+  'E',  // Row 6: East (right profile)
+  'SE', // Row 7: South-East (front-right)
+] as const;
 
-/* ============================================================================
- * EXTENDED HUE-SHIFTED 4-TONE COLOR DICTIONARY (EN + ID)
- * ==========================================================================*/
-
-const ROSE_RAMP: Ramp4 = {
-  deep: '#4d193b',
-  mid: '#8f2d61',
-  base: '#d45087',
-  light: '#ff94b8',
-  spec: '#ffe0ec',
+const DIR_LABELS: Record<DirCode, string> = {
+  S:  'Front view facing directly toward camera. Full face/visor and chestplate visible, cape hangs behind.',
+  SW: 'Front-left 3/4 view facing down-left. Face/visor turned left, chestplate partially visible.',
+  W:  'Strict left side profile facing directly left. Only left side of helmet and body visible.',
+  NW: 'BACK-LEFT 3/4 VIEW facing away toward upper-left. Back of helmet and full back of cape MUST be visible in ALL 4 frames. NEVER show face or front chestplate.',
+  N:  'STRICT BACK VIEW facing directly away from camera (up). Full back of helmet and full back of cape MUST be visible in ALL 4 frames. NEVER show face or front chestplate.',
+  NE: 'BACK-RIGHT 3/4 VIEW facing away toward upper-right. Back of helmet and full back of cape MUST be visible in ALL 4 frames. NEVER show face or front chestplate.',
+  E:  'Strict right side profile facing directly right. Only right side of helmet and body visible.',
+  SE: 'Front-right 3/4 view facing down-right. Face/visor turned right, chestplate partially visible.',
 };
 
-const COLOR_RAMPS: Record<string, Ramp4> = {
-  gold: PALETTE.gold,
-  silver: PALETTE.steel,
-  red: PALETTE.crimsonCape,
-  blue: PALETTE.royalBlue,
-  green: PALETTE.rangerGreen,
-  purple: PALETTE.mageIndigo,
-  black: PALETTE.darkIron,
-  white: PALETTE.ivory,
-  bronze: PALETTE.bronze,
-  brown: PALETTE.leather,
-  teal: PALETTE.tealScarf,
-  pink: ROSE_RAMP,
+/** Neighboring reference views used when generating a single base/<dir>.png via --only=base --dir=... */
+const BASE_NEIGHBOR_REFS: Record<DirCode, readonly DirCode[]> = {
+  NE: ['N', 'E'],
+  NW: ['N', 'W'],
+  SW: ['S', 'W'],
+  SE: ['S', 'E'],
+  N:  ['W', 'E'],
+  S:  ['W', 'E'],
+  W:  ['S', 'N'],
+  E:  ['S', 'N'],
 };
 
-const COLOR_KEYWORDS: ReadonlyArray<{ key: keyof typeof COLOR_RAMPS; words: string[] }> = [
-  { key: 'gold', words: ['gold', 'golden', 'emas', 'kuning', 'yellow', 'amber', 'holy', 'suci'] },
-  { key: 'silver', words: ['silver', 'perak', 'steel', 'baja', 'gray', 'grey', 'abu-abu', 'abu', 'chrome'] },
-  { key: 'red', words: ['red', 'merah', 'crimson', 'scarlet', 'ruby', 'api', 'fire', 'flame', 'bara'] },
-  { key: 'blue', words: ['blue', 'biru', 'navy', 'cobalt', 'sapphire', 'ice', 'frost', 'es', 'cyan', 'azure'] },
-  { key: 'green', words: ['green', 'hijau', 'emerald', 'zamrud', 'forest', 'venom', 'poison', 'racun', 'jade'] },
-  { key: 'purple', words: ['purple', 'ungu', 'violet', 'indigo', 'arcane', 'amethyst', 'dark', 'gelap'] },
-  { key: 'black', words: ['black', 'hitam', 'obsidian', 'iron', 'besi', 'shadow', 'bayangan', 'onyx'] },
-  { key: 'white', words: ['white', 'putih', 'ivory', 'gading', 'snow', 'salju', 'pearl', 'cahaya'] },
-  { key: 'bronze', words: ['bronze', 'perunggu', 'copper', 'tembaga', 'orange', 'oranye', 'jingga'] },
-  { key: 'brown', words: ['brown', 'coklat', 'cokelat', 'leather', 'kulit', 'wood', 'kayu'] },
-  { key: 'teal', words: ['teal', 'toska', 'aqua', 'turquoise'] },
-  { key: 'pink', words: ['pink', 'rose', 'merah muda', 'magenta'] },
+const DIR_ALIASES: Record<string, DirCode> = {
+  s: 'S', south: 'S',
+  sw: 'SW', 'south-west': 'SW', southwest: 'SW',
+  w: 'W', west: 'W',
+  nw: 'NW', 'north-west': 'NW', northwest: 'NW',
+  n: 'N', north: 'N',
+  ne: 'NE', 'north-east': 'NE', northeast: 'NE',
+  e: 'E', east: 'E',
+  se: 'SE', 'south-east': 'SE', southeast: 'SE',
+};
+
+/** 4x2 base turnaround layout: top row = S,SW,W,NW; bottom row = N,NE,E,SE */
+const BASE_GRID_ORDER: readonly (readonly DirCode[])[] = [
+  ['S', 'SW', 'W', 'NW'],
+  ['N', 'NE', 'E', 'SE'],
 ];
 
-type WeaponType = 'sword' | 'staff' | 'axe' | 'bow' | 'dagger' | 'spear';
-type OffhandType = 'shield' | 'dagger' | 'orb' | 'none';
-type OutfitType = 'armor' | 'robe' | 'tunic';
-type HeadgearType = 'helmet' | 'hood' | 'hat' | 'crown' | 'hair';
-type SpeciesType = 'human' | 'orc' | 'demon' | 'undead';
-
-interface CharacterTraits {
-  weapon: WeaponType;
-  offhand: OffhandType;
-  outfit: OutfitType;
-  headgear: HeadgearType;
-  species: SpeciesType;
-  hasCape: boolean;
-  hasSpikyHair: boolean;
-  hasHorns: boolean;
-  hasTusks: boolean;
-  armorRamp: Ramp4;
-  trimRamp: Ramp4;
-  clothRamp: Ramp4;
-  capeRamp: Ramp4;
-  hairRamp: Ramp4;
-  skinRamp: Ramp4;
-  weaponRamp: Ramp4;
-  shieldRamp: Ramp4;
-  outlineHex: string;
-  vfxColors: { outer: string; mid: string; core: string };
-}
-
-function hasAnyWord(text: string, words: string[]): boolean {
-  for (const w of words) {
-    const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`\\b${escaped}\\b`, 'i').test(text)) return true;
-  }
-  return false;
-}
-
-/**
- * Finds a color word immediately preceding (English: "gold armor") or following
- * (Indonesian: "zirah emas") any of the given part keywords.
- */
-function findColorNearPart(text: string, partKeywords: string[]): string | null {
-  const lower = text.toLowerCase();
-  const colorTerms = COLOR_KEYWORDS.flatMap((entry) =>
-    entry.words.map((w) => ({ word: w, key: entry.key })),
-  ).sort((a, b) => b.word.length - a.word.length);
-
-  for (const part of partKeywords) {
-    const partRe = new RegExp(`\\b${part}\\b`, 'gi');
-    let match: RegExpExecArray | null;
-    while ((match = partRe.exec(lower)) !== null) {
-      const start = Math.max(0, match.index - 26);
-      const end = Math.min(lower.length, match.index + part.length + 26);
-      const windowText = lower.slice(start, end);
-
-      let bestKey: string | null = null;
-      let bestDist = Infinity;
-      const partLocalIdx = match.index - start;
-
-      for (const ct of colorTerms) {
-        const cRe = new RegExp(`\\b${ct.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-        const cm = cRe.exec(windowText);
-        if (!cm) continue;
-        // Do not cross comma/semicolon clause boundaries
-        const between =
-          cm.index < partLocalIdx
-            ? windowText.slice(cm.index + ct.word.length, partLocalIdx)
-            : windowText.slice(partLocalIdx + part.length, cm.index);
-        if (/[,;.]/.test(between)) continue;
-
-        const dist = Math.abs(cm.index - partLocalIdx);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestKey = ct.key;
-        }
-      }
-      if (bestKey) return bestKey;
-    }
-  }
-  return null;
-}
-
-function resolveVfxColors(colorKey: string | null, weapon: WeaponType): {
-  outer: string;
-  mid: string;
-  core: string;
-} {
-  if (colorKey === 'red' || colorKey === 'bronze') {
-    return { outer: '#b81d38', mid: '#ff7b3b', core: '#fff6c2' };
-  }
-  if (colorKey === 'gold') {
-    return { outer: '#c97a16', mid: '#ffe066', core: '#fffdf2' };
-  }
-  if (colorKey === 'green') {
-    return { outer: '#1d8a4b', mid: '#78ff5e', core: '#f2ffe6' };
-  }
-  if (colorKey === 'purple' || colorKey === 'black') {
-    return { outer: '#5224b8', mid: '#b87aff', core: '#f5e8ff' };
-  }
-  if (colorKey === 'pink') {
-    return { outer: '#a6245e', mid: '#ff85b3', core: '#fff0f7' };
-  }
-  if (weapon === 'axe') return { outer: '#b82525', mid: '#ff9642', core: '#fff6cc' };
-  if (weapon === 'bow') return { outer: '#1f8a4c', mid: '#80ff66', core: '#f2ffe8' };
-  if (weapon === 'staff') return { outer: '#4a2be0', mid: '#6beeff', core: '#ffffff' };
-  return { outer: '#1e88e5', mid: '#78f0ff', core: '#fffef2' };
-}
-
-/**
- * Parses a natural-language EN/ID character description into structured visual traits.
- */
-function parseCharacterDescription(desc: string): CharacterTraits {
-  const lower = desc.toLowerCase();
-
-  // 1. Species detection
-  let species: SpeciesType = 'human';
-  if (hasAnyWord(lower, ['orc', 'goblin', 'troll', 'ogre'])) species = 'orc';
-  else if (hasAnyWord(lower, ['demon', 'iblis', 'minotaur', 'fiend', 'devil'])) species = 'demon';
-  else if (hasAnyWord(lower, ['undead', 'skeleton', 'lich', 'vampire', 'tengkorak'])) species = 'undead';
-
-  // 2. Weapon detection (EN + ID)
-  let weapon: WeaponType = 'sword';
-  if (hasAnyWord(lower, ['staff', 'tongkat', 'wand', 'scepter'])) weapon = 'staff';
-  else if (hasAnyWord(lower, ['axe', 'kapak', 'battleaxe', 'greataxe', 'halberd'])) weapon = 'axe';
-  else if (hasAnyWord(lower, ['bow', 'panah', 'busur', 'archer', 'pemanah', 'ranger'])) weapon = 'bow';
-  else if (hasAnyWord(lower, ['spear', 'tombak', 'lance', 'lancer', 'dragoon', 'pike'])) weapon = 'spear';
-  else if (hasAnyWord(lower, ['dagger', 'belati', 'knife', 'pisau', 'assassin', 'rogue', 'ninja'])) weapon = 'dagger';
-  else if (hasAnyWord(lower, ['sword', 'pedang', 'broadsword', 'katana', 'blade', 'greatsword'])) weapon = 'sword';
-  else if (hasAnyWord(lower, ['mage', 'penyihir', 'wizard', 'sorcerer', 'warlock', 'cleric'])) weapon = 'staff';
-  else if (hasAnyWord(lower, ['berserker', 'barbarian', 'barbar', 'orc'])) weapon = 'axe';
-
-  // 3. Offhand detection
-  let offhand: OffhandType = 'none';
-  if (hasAnyWord(lower, ['shield', 'perisai', 'buckler', 'tameng', 'aegis'])) {
-    offhand = 'shield';
-  } else if (hasAnyWord(lower, ['orb', 'tome', 'book', 'buku', 'grimoire'])) {
-    offhand = 'orb';
-  } else if (weapon === 'dagger' || hasAnyWord(lower, ['dual', 'kembar', 'twin'])) {
-    offhand = 'dagger';
-  } else if (hasAnyWord(lower, ['paladin']) && weapon === 'sword') {
-    offhand = 'shield';
-  }
-
-  // 4. Outfit silhouette
-  let outfit: OutfitType = 'armor';
-  if (hasAnyWord(lower, ['robe', 'robes', 'jubah penyihir', 'mage', 'penyihir', 'wizard', 'cleric', 'priest'])) {
-    outfit = 'robe';
-  } else if (hasAnyWord(lower, ['armor', 'armour', 'zirah', 'plate', 'knight', 'ksatria', 'paladin', 'valkyrie'])) {
-    outfit = 'armor';
-  } else if (hasAnyWord(lower, ['tunic', 'leather', 'kulit', 'ranger', 'archer', 'pemanah', 'rogue', 'assassin', 'orc'])) {
-    outfit = 'tunic';
-  }
-
-  // 5. Headgear & hair features
-  let headgear: HeadgearType = 'hair';
-  if (hasAnyWord(lower, ['helmet', 'helm', 'ketopong', 'visor'])) headgear = 'helmet';
-  else if (hasAnyWord(lower, ['hat', 'topi', 'wizard hat', 'witch'])) headgear = 'hat';
-  else if (hasAnyWord(lower, ['hood', 'tudung', 'kerudung', 'cloak hood'])) headgear = 'hood';
-  else if (hasAnyWord(lower, ['crown', 'mahkota', 'tiara', 'circlet'])) headgear = 'crown';
-  else if (outfit === 'robe' && !hasAnyWord(lower, ['hair', 'rambut'])) headgear = 'hat';
-
-  const hasCape =
-    hasAnyWord(lower, ['cape', 'jubah', 'cloak', 'mantle', 'scarf', 'syal']) ||
-    (outfit === 'armor' && hasAnyWord(lower, ['paladin', 'knight', 'ksatria', 'king', 'raja']));
-
-  const hasSpikyHair =
-    hasAnyWord(lower, ['spiky', 'runcing', 'wild', 'anime']) || headgear === 'hair';
-  const hasHorns =
-    hasAnyWord(lower, ['horn', 'horns', 'tanduk', 'minotaur', 'demon', 'iblis', 'horned']) ||
-    species === 'demon';
-  const hasTusks = species === 'orc' || hasAnyWord(lower, ['tusk', 'tusks', 'taring']);
-
-  // 6. Contextual part colors (EN + ID)
-  const armorKey = findColorNearPart(lower, ['armor', 'armour', 'zirah', 'plate', 'robe', 'tunic', 'vest', 'baju']);
-  const capeKey = findColorNearPart(lower, ['cape', 'jubah', 'cloak', 'mantle', 'scarf', 'syal']);
-  const hairKey = findColorNearPart(lower, ['hair', 'rambut', 'plume', 'crest']);
-  const headKey = findColorNearPart(lower, ['helmet', 'helm', 'hat', 'topi', 'hood', 'tudung']);
-  const weaponKey = findColorNearPart(lower, ['sword', 'pedang', 'staff', 'tongkat', 'axe', 'kapak', 'spear', 'tombak', 'bow', 'panah', 'dagger', 'belati', 'slash', 'magic', 'fire', 'api', 'ice', 'es']);
-  const shieldKey = findColorNearPart(lower, ['shield', 'perisai', 'buckler', 'tameng']);
-
-  // Smart fallback defaults based on archetype/species
-  const defaultArmorKey =
-    outfit === 'robe'
-      ? 'purple'
-      : outfit === 'tunic'
-        ? species === 'orc'
-          ? 'brown'
-          : 'green'
-        : hasAnyWord(lower, ['paladin'])
-          ? 'gold'
-          : 'silver';
-
-  const defaultCapeKey =
-    armorKey === 'gold'
-      ? 'blue'
-      : armorKey === 'red'
-        ? 'black'
-        : outfit === 'robe'
-          ? 'teal'
-          : 'red';
-
-  const chosenArmorKey = armorKey ?? headKey ?? defaultArmorKey;
-  const chosenCapeKey = capeKey ?? defaultCapeKey;
-  const chosenHairKey = hairKey ?? (species === 'orc' ? 'black' : 'black');
-
-  const armorRamp = COLOR_RAMPS[chosenArmorKey] ?? PALETTE.steel;
-  const capeRamp = COLOR_RAMPS[chosenCapeKey] ?? PALETTE.crimsonCape;
-  const clothRamp =
-    outfit === 'armor'
-      ? COLOR_RAMPS[chosenCapeKey] ?? PALETTE.royalBlue
-      : armorRamp;
-  const trimRamp = chosenArmorKey === 'gold' ? PALETTE.ivory : PALETTE.gold;
-  const hairRamp =
-    hairKey && COLOR_RAMPS[hairKey]
-      ? COLOR_RAMPS[hairKey]
-      : chosenHairKey === 'black'
-        ? PALETTE.darkHair
-        : PALETTE.darkHair;
-
-  const skinRamp =
-    species === 'orc'
-      ? PALETTE.goblinSkin
-      : species === 'demon'
-        ? PALETTE.minotaurFur
-        : species === 'undead'
-          ? PALETTE.ivory
-          : PALETTE.skin;
-
-  const weaponRamp =
-    weaponKey && COLOR_RAMPS[weaponKey]
-      ? COLOR_RAMPS[weaponKey]
-      : weapon === 'staff'
-        ? PALETTE.iceCrystal
-        : PALETTE.steel;
-
-  const shieldRamp =
-    shieldKey && COLOR_RAMPS[shieldKey] ? COLOR_RAMPS[shieldKey] : capeRamp;
-
-  const outlineHex =
-    species === 'orc' || chosenArmorKey === 'green'
-      ? OUTLINES.forest
-      : species === 'demon' || chosenArmorKey === 'red' || chosenArmorKey === 'bronze'
-        ? OUTLINES.espresso
-        : chosenArmorKey === 'purple'
-          ? OUTLINES.plum
-          : OUTLINES.indigo;
-
-  const vfxColors = resolveVfxColors(weaponKey ?? (hasAnyWord(lower, ['fire', 'api']) ? 'red' : hasAnyWord(lower, ['holy', 'suci', 'paladin']) ? 'gold' : null), weapon);
-
-  return {
-    weapon,
-    offhand,
-    outfit,
-    headgear,
-    species,
-    hasCape,
-    hasSpikyHair,
-    hasHorns,
-    hasTusks,
-    armorRamp,
-    trimRamp,
-    clothRamp,
-    capeRamp,
-    hairRamp,
-    skinRamp,
-    weaponRamp,
-    shieldRamp,
-    outlineHex,
-    vfxColors,
-  };
-}
-
-/* ============================================================================
- * NODE-NATIVE INTEGER PIXEL BUFFER (SCALABLE 64 / 96 / 128px, 4-TONE SHADING)
- * ==========================================================================*/
-
-function packRGBA(hex: string, alpha = 255): number {
-  const clean = hex.charCodeAt(0) === 35 ? hex.slice(1) : hex;
-  const r = parseInt(clean.slice(0, 2), 16) & 0xff;
-  const g = parseInt(clean.slice(2, 4), 16) & 0xff;
-  const b = parseInt(clean.slice(4, 6), 16) & 0xff;
-  return (((alpha & 0xff) << 24) | (b << 16) | (g << 8) | r) >>> 0;
-}
-
-class ModularPixelCanvas {
-  public readonly rgba: Uint8Array;
-  private readonly u32: Uint32Array;
-  private readonly s: number; // scale relative to 64px reference space
-
-  constructor(public readonly size: number) {
-    this.rgba = new Uint8Array(size * size * 4);
-    this.u32 = new Uint32Array(this.rgba.buffer);
-    this.s = size / 64;
-  }
-
-  private sx(v: number): number {
-    return Math.round(v * this.s);
-  }
-
-  px(x: number, y: number, hex: string, alpha = 255): void {
-    const ix = this.sx(x);
-    const iy = this.sx(y);
-    const sz = Math.max(1, Math.round(this.s));
-    const packed = packRGBA(hex, alpha);
-    for (let dy = 0; dy < sz; dy++) {
-      const yy = iy + dy;
-      if (yy < 1 || yy >= this.size - 1) continue;
-      for (let dx = 0; dx < sz; dx++) {
-        const xx = ix + dx;
-        if (xx < 1 || xx >= this.size - 1) continue;
-        this.u32[yy * this.size + xx] = packed;
-      }
-    }
-  }
-
-  rect(x: number, y: number, w: number, h: number, hex: string, alpha = 255): void {
-    const x0 = Math.max(1, this.sx(x));
-    const y0 = Math.max(1, this.sx(y));
-    const x1 = Math.min(this.size - 1, this.sx(x + w));
-    const y1 = Math.min(this.size - 1, this.sx(y + h));
-    if (x1 <= x0 || y1 <= y0) return;
-    const packed = packRGBA(hex, alpha);
-    for (let yy = y0; yy < y1; yy++) {
-      const off = yy * this.size;
-      for (let xx = x0; xx < x1; xx++) this.u32[off + xx] = packed;
-    }
-  }
-
-  shadedRect(x: number, y: number, w: number, h: number, ramp: Ramp4, dither = false): void {
-    const x0 = Math.max(1, this.sx(x));
-    const y0 = Math.max(1, this.sx(y));
-    const x1 = Math.min(this.size - 1, this.sx(x + w));
-    const y1 = Math.min(this.size - 1, this.sx(y + h));
-    if (x1 <= x0 || y1 <= y0) return;
-
-    const cDeep = packRGBA(ramp.deep);
-    const cMid = packRGBA(ramp.mid);
-    const cBase = packRGBA(ramp.base);
-    const cLight = packRGBA(ramp.light);
-    const cSpec = packRGBA(ramp.spec ?? ramp.light);
-
-    const spanX = Math.max(1, x1 - x0 - 1);
-    const spanY = Math.max(1, y1 - y0 - 1);
-
-    for (let yy = y0; yy < y1; yy++) {
-      const ny = (yy - y0) / spanY;
-      const off = yy * this.size;
-      for (let xx = x0; xx < x1; xx++) {
-        const nx = (xx - x0) / spanX;
-        let v = nx * 0.42 + (1 - ny) * 0.58;
-        if (dither) v += ((xx + yy) & 1) === 0 ? 0.045 : -0.045;
-        let col = cBase;
-        if (v < 0.22) col = cDeep;
-        else if (v < 0.44) col = cMid;
-        else if (v > 0.76) col = cLight;
-        if (ramp.spec && v > 0.91 && yy === y0) col = cSpec;
-        this.u32[off + xx] = col;
-      }
-    }
-  }
-
-  line(x0: number, y0: number, x1: number, y1: number, hex: string, thickness = 1): void {
-    let ix0 = this.sx(x0);
-    let iy0 = this.sx(y0);
-    const ix1 = this.sx(x1);
-    const iy1 = this.sx(y1);
-    const th = Math.max(1, Math.round(thickness * this.s));
-    const half = Math.floor(th / 2);
-    const packed = packRGBA(hex);
-
-    const dx = Math.abs(ix1 - ix0);
-    const dy = Math.abs(iy1 - iy0);
-    const sx = ix0 < ix1 ? 1 : -1;
-    const sy = iy0 < iy1 ? 1 : -1;
-    let err = dx - dy;
-
-    while (true) {
-      for (let oy = -half; oy < th - half; oy++) {
-        const yy = iy0 + oy;
-        if (yy < 1 || yy >= this.size - 1) continue;
-        for (let ox = -half; ox < th - half; ox++) {
-          const xx = ix0 + ox;
-          if (xx < 1 || xx >= this.size - 1) continue;
-          this.u32[yy * this.size + xx] = packed;
-        }
-      }
-      if (ix0 === ix1 && iy0 === iy1) break;
-      const e2 = err * 2;
-      if (e2 > -dy) {
-        err -= dy;
-        ix0 += sx;
-      }
-      if (e2 < dx) {
-        err += dx;
-        iy0 += sy;
-      }
-    }
-  }
-
-  shadedEllipse(cx: number, cy: number, rx: number, ry: number, ramp: Ramp4, dither = false): void {
-    const icx = this.sx(cx);
-    const icy = this.sx(cy);
-    const irx = Math.max(1, this.sx(rx));
-    const iry = Math.max(1, this.sx(ry));
-
-    const cDeep = packRGBA(ramp.deep);
-    const cMid = packRGBA(ramp.mid);
-    const cBase = packRGBA(ramp.base);
-    const cLight = packRGBA(ramp.light);
-    const cSpec = packRGBA(ramp.spec ?? ramp.light);
-
-    for (let dy = -iry; dy <= iry; dy++) {
-      const yy = icy + dy;
-      if (yy < 1 || yy >= this.size - 1) continue;
-      const ny = dy / iry;
-      for (let dx = -irx; dx <= irx; dx++) {
-        const xx = icx + dx;
-        if (xx < 1 || xx >= this.size - 1) continue;
-        const nx = dx / irx;
-        const distSq = nx * nx + ny * ny;
-        if (distSq > 1.0) continue;
-        let shade = nx * 0.48 - ny * 0.88;
-        if (dither) shade += ((xx + yy) & 1) === 0 ? 0.08 : -0.08;
-        let col = cBase;
-        if (shade < -0.42) col = cDeep;
-        else if (shade < -0.08) col = cMid;
-        else if (shade > 0.36) col = cLight;
-        if (ramp.spec && shade > 0.68 && distSq < 0.72) col = cSpec;
-        this.u32[yy * this.size + xx] = col;
-      }
-    }
-  }
-
-  shadedPoly(points: Array<[number, number]>, ramp: Ramp4, dither = false): void {
-    if (points.length < 3) return;
-    const scaled = points.map(([x, y]): [number, number] => [x * this.s, y * this.s]);
-    let minX = Infinity,
-      maxX = -Infinity,
-      minY = Infinity,
-      maxY = -Infinity;
-    for (const [x, y] of scaled) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    const spanX = Math.max(1, maxX - minX);
-    const spanY = Math.max(1, maxY - minY);
-    const yStart = Math.max(1, Math.floor(minY));
-    const yEnd = Math.min(this.size - 2, Math.ceil(maxY));
-
-    const cDeep = packRGBA(ramp.deep);
-    const cMid = packRGBA(ramp.mid);
-    const cBase = packRGBA(ramp.base);
-    const cLight = packRGBA(ramp.light);
-    const cSpec = packRGBA(ramp.spec ?? ramp.light);
-
-    for (let y = yStart; y <= yEnd; y++) {
-      const xs: number[] = [];
-      for (let i = 0; i < scaled.length; i++) {
-        const [x1, y1] = scaled[i];
-        const [x2, y2] = scaled[(i + 1) % scaled.length];
-        if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
-          xs.push(x1 + ((y - y1) * (x2 - x1)) / (y2 - y1));
-        }
-      }
-      xs.sort((a, b) => a - b);
-      const ny = (y - minY) / spanY;
-      for (let i = 0; i + 1 < xs.length; i += 2) {
-        const x0 = Math.max(1, Math.round(xs[i]));
-        const x1 = Math.min(this.size - 2, Math.round(xs[i + 1]));
-        for (let x = x0; x <= x1; x++) {
-          const nx = (x - minX) / spanX;
-          let lv = nx * 0.44 + (1 - ny) * 0.56;
-          if (dither) lv += ((x + y) & 1) === 0 ? 0.045 : -0.045;
-          let col = cBase;
-          if (lv < 0.22) col = cDeep;
-          else if (lv < 0.44) col = cMid;
-          else if (lv > 0.76) col = cLight;
-          if (ramp.spec && lv > 0.9) col = cSpec;
-          this.u32[y * this.size + x] = col;
-        }
-      }
-    }
-  }
-
-  drawSlashSmearArc(
-    cx: number,
-    cy: number,
-    innerR: number,
-    outerR: number,
-    startAngle: number,
-    endAngle: number,
-    outerCol: string,
-    midCol: string,
-    coreCol: string,
-  ): void {
-    const scx = cx * this.s;
-    const scy = cy * this.s;
-    const sIn = innerR * this.s;
-    const sOut = outerR * this.s;
-    const pOuter = packRGBA(outerCol);
-    const pMid = packRGBA(midCol);
-    const pCore = packRGBA(coreCol);
-    const rMax = Math.ceil(sOut) + 1;
-    const span = Math.max(0.001, endAngle - startAngle);
-
-    for (let dy = -rMax; dy <= rMax; dy++) {
-      const yy = Math.round(scy + dy);
-      if (yy < 1 || yy >= this.size - 1) continue;
-      for (let dx = -rMax; dx <= rMax; dx++) {
-        const xx = Math.round(scx + dx);
-        if (xx < 1 || xx >= this.size - 1) continue;
-        const dist = Math.hypot(dx, dy);
-        if (dist < sIn || dist > sOut) continue;
-        let ang = Math.atan2(dy, dx);
-        while (ang < startAngle - Math.PI) ang += Math.PI * 2;
-        while (ang > startAngle + Math.PI) ang -= Math.PI * 2;
-        if (ang < startAngle || ang > endAngle) continue;
-
-        const tAng = (ang - startAngle) / span;
-        const taper = Math.sin(Math.pow(tAng, 0.68) * Math.PI);
-        const effInner = sOut - (sOut - sIn) * taper;
-        if (dist < effInner) continue;
-
-        const frac = (dist - effInner) / Math.max(0.5, sOut - effInner);
-        this.u32[yy * this.size + xx] =
-          frac > 0.64 && tAng > 0.22 ? pCore : frac > 0.3 ? pMid : pOuter;
-      }
-    }
-  }
-
-  /** Crisp 1px dark colored outline (strictly 1px at final output resolution) */
-  outline1px(outlineHex: string): void {
-    const packed = packRGBA(outlineHex);
-    const w = this.size;
-    const u32 = this.u32;
-    const targets: number[] = [];
-
-    for (let y = 0; y < w; y++) {
-      const off = y * w;
-      for (let x = 0; x < w; x++) {
-        const idx = off + x;
-        if ((u32[idx] >>> 24) > 20) continue;
-        const l = x > 0 && (u32[idx - 1] >>> 24) > 20;
-        const r = x + 1 < w && (u32[idx + 1] >>> 24) > 20;
-        const u = y > 0 && (u32[idx - w] >>> 24) > 20;
-        const d = y + 1 < w && (u32[idx + w] >>> 24) > 20;
-        if (l || r || u || d) targets.push(idx);
-      }
-    }
-    for (let i = 0; i < targets.length; i++) u32[targets[i]] = packed;
-  }
-
-  async toPngBuffer(): Promise<Buffer> {
-    return sharp(Buffer.from(this.rgba), {
-      raw: { width: this.size, height: this.size, channels: 4 },
-    })
-      .png({ compressionLevel: 9 })
-      .toBuffer();
-  }
-}
-
-/* ============================================================================
- * MODULAR WEAPON & SHIELD LAYER PAINTERS
- * ==========================================================================*/
-
-function paintSword(
-  p: ModularPixelCanvas,
-  gx: number,
-  gy: number,
-  tx: number,
-  ty: number,
-  bladeRamp: Ramp4,
-  trimRamp: Ramp4,
-  width = 4.2,
-): void {
-  const dx = tx - gx;
-  const dy = ty - gy;
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-
-  p.line(gx - ux * 4, gy - uy * 4, gx, gy, PALETTE.leather.mid, 2);
-  p.rect(gx - ux * 5 - 1, gy - uy * 5 - 1, 2, 2, trimRamp.light);
-
-  const steps = Math.ceil(len);
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const taper = t > 0.78 ? (1 - t) / 0.22 : 1;
-    const halfW = Math.max(0.6, width * 0.5 * taper);
-    const bx = gx + ux * i;
-    const by = gy + uy * i;
-    for (let s = -Math.ceil(halfW); s <= Math.ceil(halfW); s++) {
-      if (Math.abs(s) > halfW + 0.15) continue;
-      const col =
-        s < -0.6
-          ? bladeRamp.deep
-          : s < 0
-            ? bladeRamp.mid
-            : s > halfW * 0.45 && t > 0.15
-              ? bladeRamp.spec ?? bladeRamp.light
-              : s > 0
-                ? bladeRamp.light
-                : bladeRamp.base;
-      p.px(bx + px * s, by + py * s, col);
-    }
-  }
-  p.line(gx - px * 4.5, gy - py * 4.5, gx + px * 4.5, gy + py * 4.5, trimRamp.deep, 3);
-  p.line(gx - px * 4.5, gy - py * 4.5, gx + px * 4.5, gy + py * 4.5, trimRamp.light, 1);
-  p.rect(gx - 1, gy - 1, 2, 2, '#6beeff');
-}
-
-function paintAxe(
-  p: ModularPixelCanvas,
-  gx: number,
-  gy: number,
-  tx: number,
-  ty: number,
-  bladeRamp: Ramp4,
-  trimRamp: Ramp4,
-): void {
-  const dx = tx - gx;
-  const dy = ty - gy;
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-
-  p.line(gx - ux * 5, gy - uy * 5, tx, ty, PALETTE.wood.deep, 3);
-  p.line(gx - ux * 5, gy - uy * 5, tx, ty, PALETTE.wood.light, 1);
-
-  const hx = gx + ux * (len * 0.8);
-  const hy = gy + uy * (len * 0.8);
-  p.shadedPoly(
-    [
-      [hx - ux * 4 - px * 6, hy - uy * 4 - py * 6],
-      [hx + ux * 4 - px * 7, hy + uy * 4 - py * 7],
-      [hx + ux * 4 + px * 7, hy + uy * 4 + py * 7],
-      [hx - ux * 4 + px * 6, hy - uy * 4 + py * 6],
-    ],
-    bladeRamp,
-  );
-  p.rect(hx - 1.5, hy - 1.5, 3, 3, trimRamp.light);
-}
-
-function paintSpear(
-  p: ModularPixelCanvas,
-  gx: number,
-  gy: number,
-  tx: number,
-  ty: number,
-  bladeRamp: Ramp4,
-  pennantRamp: Ramp4,
-): void {
-  const dx = tx - gx;
-  const dy = ty - gy;
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
-
-  p.line(gx - ux * 10, gy - uy * 10, tx - ux * 5, ty - uy * 5, PALETTE.wood.deep, 3);
-  p.line(gx - ux * 10, gy - uy * 10, tx - ux * 5, ty - uy * 5, PALETTE.wood.light, 1);
-
-  const neckX = tx - ux * 7;
-  const neckY = ty - uy * 7;
-  p.shadedPoly(
-    [
-      [neckX - px * 2.5, neckY - py * 2.5],
-      [tx + ux * 3, ty + uy * 3],
-      [neckX + px * 2.5, neckY + py * 2.5],
-    ],
-    bladeRamp,
-  );
-  // Cloth pennant beneath spearhead
-  p.shadedPoly(
-    [
-      [neckX, neckY],
-      [neckX - ux * 4 + px * 5, neckY - uy * 4 + py * 5],
-      [neckX - ux * 6, neckY - uy * 6],
-    ],
-    pennantRamp,
-  );
-}
-
-function paintStaff(
-  p: ModularPixelCanvas,
-  gx: number,
-  gy: number,
-  tx: number,
-  ty: number,
-  orbRamp: Ramp4,
-  trimRamp: Ramp4,
-  pulse: number,
-): void {
-  const dx = tx - gx;
-  const dy = ty - gy;
-  const len = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / len;
-  const uy = dy / len;
-
-  p.line(gx - ux * 9, gy - uy * 9, tx, ty, PALETTE.wood.deep, 3);
-  p.line(gx - ux * 9, gy - uy * 9, tx, ty, PALETTE.wood.light, 1);
-  p.shadedEllipse(tx - ux * 1, ty - uy * 1, 3.5, 2.5, trimRamp);
-  p.shadedEllipse(tx + ux * 2.5, ty + uy * 2.5, 4 + pulse, 4.5 + pulse, orbRamp);
-  p.px(tx + ux * 2.5 - 1, ty + uy * 2.5 - 1, '#ffffff');
-}
-
-function paintShield(
-  p: ModularPixelCanvas,
-  sx: number,
-  sy: number,
-  widthFactor: number,
-  shieldRamp: Ramp4,
-  trimRamp: Ramp4,
-): void {
-  const hw = Math.max(3, Math.round(5.4 * widthFactor));
-  p.shadedPoly(
-    [
-      [sx - hw - 1, sy - 6.5],
-      [sx + hw + 1, sy - 6.5],
-      [sx + hw + 1, sy + 2],
-      [sx, sy + 9.5],
-      [sx - hw - 1, sy + 2],
-    ],
-    trimRamp,
-  );
-  p.shadedPoly(
-    [
-      [sx - hw + 1, sy - 4.5],
-      [sx + hw - 1, sy - 4.5],
-      [sx + hw - 1, sy + 1.5],
-      [sx, sy + 7.5],
-      [sx - hw + 1, sy + 1.5],
-    ],
-    shieldRamp,
-    true,
-  );
-  // Central heraldic cross emblem
-  p.rect(sx - 1, sy - 3, 2, 8, trimRamp.light);
-  p.rect(sx - Math.max(1, hw - 2), sy - 1, Math.max(3, (hw - 2) * 2 + 1), 2, trimRamp.light);
-  p.px(sx, sy - 1, trimRamp.spec ?? '#ffffff');
-}
-
-/* ============================================================================
- * TRUE 8-POV MODULAR FRAME RENDERER (BASE / IDLE / WALK / ATTACK)
- * ==========================================================================*/
-async function renderModularFramePng(
-  traits: CharacterTraits,
-  dir: DirName,
-  motion: TargetName,
-  frameIdx: number,
-  size: number,
-): Promise<Buffer> {
-  const dirIdx = DIRECTIONS.indexOf(dir);
-  const ang = dirIdx * (Math.PI / 4);
-  const fx = -Math.sin(ang);
-  const fz = Math.cos(ang);
-  const rx = -fz;
-  const rz = fx;
-  const lx = fz;
-  const lz = -fx;
-  const isBack = fz < -0.25;
-  const aimAngle = Math.atan2(fz * 0.6, fx);
-
-  const isBase = motion === 'base';
-  const isIdle = motion === 'idle';
-  const isWalk = motion === 'walk';
-  const isAtk = motion === 'attack';
-  const col = isBase ? 0 : ((frameIdx % COLS) + COLS) % COLS;
-
-  const p = new ModularPixelCanvas(size);
-
-  const bob = isBase
-    ? 0
-    : isIdle
-      ? [0, 1, 2, 1][col]
-      : isWalk
-        ? [0, -3, 0, -3][col]
-        : [0, -1, 0, 1][col];
-
-  const leanAmt = isWalk ? 3 : isAtk ? [-3, 4.5, 5.5, 2][col] : 0;
-  const cx = 32 + Math.round(fx * leanAmt);
-  const cy = 33 + bob + Math.round(fz * leanAmt * 0.35);
-
-  const layers: Array<{ z: number; draw: () => void }> = [];
-
-  // 1. FLOWING CAPE (behind on S/SW/SE, draped across back on N/NW/NE!)
-  if (traits.hasCape) {
-    const capeSway = isBase
-      ? 0
-      : isWalk
-        ? [4, 7, 6, 8][col]
-        : isAtk
-          ? [2, 9, 10, 5][col]
-          : [0, 1, 3, 1][col];
-    const capeBaseX = cx - Math.round(fx * 5);
-    const capeTailX = cx - Math.round(fx * (13 + capeSway * 0.85));
-    const capeTailY = cy + 19 - Math.round(fz * 2.5) - (isWalk ? 3 : 0);
-    const capeHW = Math.round(7.5 + Math.abs(fz) * 4.5);
-
-    layers.push({
-      z: -fz * 1.32,
-      draw: () => {
-        p.shadedPoly(
-          [
-            [capeBaseX - capeHW + 1, cy - 6],
-            [capeBaseX + capeHW - 1, cy - 6],
-            [capeTailX + capeHW + 1, capeTailY],
-            [capeTailX + 2, capeTailY + 3 - (col % 2)],
-            [capeTailX - capeHW - 1, capeTailY - 1],
-          ],
-          traits.capeRamp,
-          true,
-        );
-        p.line(
-          capeTailX - capeHW,
-          capeTailY - 1,
-          capeTailX + capeHW,
-          capeTailY,
-          traits.trimRamp.base,
-          1,
-        );
-        p.line(capeBaseX - 2, cy - 3, capeTailX - 2, capeTailY - 2, traits.capeRamp.light, 1);
-        if (isBack) {
-          p.shadedRect(capeBaseX - 6, cy - 6, 12, 3, traits.trimRamp);
-        }
-      },
-    });
-  }
-
-  // Quiver on back if archer/bow user
-  if (traits.weapon === 'bow') {
-    layers.push({
-      z: -fz * 1.38,
-      draw: () => {
-        const bx = cx - Math.round(fx * 6);
-        p.shadedRect(bx - 3, cy - 8, 6, 14, PALETTE.leather);
-        p.rect(bx - 3, cy - 11, 2, 3, traits.vfxColors.mid);
-        p.rect(bx, cy - 12, 2, 4, '#fffef2');
-        p.rect(bx + 2, cy - 10, 2, 3, traits.vfxColors.mid);
-      },
-    });
-  }
-
-  // 2. DISTINCT LEFT & RIGHT LEGS + BOOTS/GREAVES
-  const stepPhase = isWalk ? [-1, 0, 1, 0][col] : isAtk && col >= 1 ? 0.8 : 0;
-  const legSpread = 4.2;
-  const rLegX = cx + Math.round(rx * legSpread + fx * stepPhase * 6.5);
-  const rLegY = cy + 14 + Math.round(fz * stepPhase * 2.5) + (isWalk && col === 1 ? -3 : 0);
-  const lLegX = cx + Math.round(lx * legSpread - fx * stepPhase * 6.5);
-  const lLegY = cy + 14 - Math.round(fz * stepPhase * 2.5) + (isWalk && col === 3 ? -3 : 0);
-
-  const bootRamp = traits.outfit === 'armor' ? traits.armorRamp : PALETTE.leather;
-  const pushLeg = (lxPos: number, lyPos: number, zVal: number) => {
-    layers.push({
-      z: zVal,
-      draw: () => {
-        p.shadedRect(lxPos - 3, lyPos, 6, 7, PALETTE.darkIron);
-        p.shadedRect(lxPos - 3, lyPos + 5, 7, 7, bootRamp);
-        p.rect(lxPos - 2, lyPos + 4, 4, 2, traits.trimRamp.light);
-        p.shadedRect(lxPos - 3, lyPos + 10, 8, 3, PALETTE.darkIron);
-      },
-    });
-  };
-  pushLeg(rLegX, rLegY, rz * 0.6 + fz * stepPhase * 0.35);
-  pushLeg(lLegX, lLegY, lz * 0.6 - fz * stepPhase * 0.35);
-
-  // 3. TORSO / OUTFIT (ARMOR PLATE vs MYSTIC ROBE vs RANGER TUNIC)
-  const torsoW = Math.round(13 + Math.abs(fz) * 4);
-  layers.push({
-    z: 0,
-    draw: () => {
-      if (traits.outfit === 'robe') {
-        const flare = isWalk ? 3 : 0;
-        p.shadedPoly(
-          [
-            [cx - 7, cy - 6],
-            [cx + 7, cy - 6],
-            [cx + 11 + flare, cy + 19],
-            [cx - 11 - flare, cy + 19],
-          ],
-          traits.armorRamp,
-          true,
-        );
-        p.line(cx - 11 - flare, cy + 16, cx + 11 + flare, cy + 16, traits.trimRamp.light, 2);
-        if (!isBack) {
-          p.shadedRect(cx - 2 + Math.round(fx * 2.5), cy - 4, 5, 19, traits.capeRamp);
-        }
-        p.shadedRect(cx - 7, cy + 5, 14, 3, traits.trimRamp);
-      } else if (traits.outfit === 'armor') {
-        // Pleated battle skirt / tabard
-        p.shadedPoly(
-          [
-            [cx - Math.floor(torsoW / 2), cy + 7],
-            [cx + Math.ceil(torsoW / 2), cy + 7],
-            [cx + Math.ceil(torsoW / 2) + 2, cy + 16],
-            [cx - Math.floor(torsoW / 2) - 2, cy + 16],
-          ],
-          traits.clothRamp,
-        );
-        p.line(cx, cy + 8, cx, cy + 15, traits.trimRamp.light, 1);
-        // Sculpted 4-tone cuirass
-        p.shadedRect(cx - Math.floor(torsoW / 2), cy - 6, torsoW, 13, traits.armorRamp, true);
-        p.line(
-          cx - Math.floor(torsoW / 2),
-          cy - 5,
-          cx + Math.floor(torsoW / 2),
-          cy - 5,
-          traits.trimRamp.light,
-          1,
-        );
-        p.shadedRect(cx - Math.floor(torsoW / 2) - 1, cy + 6, torsoW + 2, 3, PALETTE.leather);
-        if (!isBack) {
-          const bx = cx + Math.round(fx * 2.5);
-          p.shadedRect(bx - 2, cy + 5, 5, 4, traits.trimRamp);
-        }
-        // Layered pauldrons
-        const rpx = cx + Math.round(rx * 7.5);
-        const lpx = cx + Math.round(lx * 7.5);
-        p.shadedEllipse(rpx, cy - 3, 5, 4, traits.armorRamp);
-        p.rect(rpx - 3, cy - 2, 6, 1, traits.trimRamp.light);
-        p.shadedEllipse(lpx, cy - 3, 5, 4, traits.armorRamp);
-        p.rect(lpx - 3, cy - 2, 6, 1, traits.trimRamp.light);
-      } else {
-        // Leather tunic / brigandine
-        p.shadedRect(cx - 7, cy - 6, 14, 18, traits.clothRamp);
-        p.shadedRect(cx - 6, cy - 5, 12, 11, traits.armorRamp, true);
-        p.shadedRect(cx - 7, cy + 6, 14, 3, traits.trimRamp);
-        p.shadedEllipse(cx + Math.round(rx * 7), cy - 3, 4, 3, traits.armorRamp);
-        p.shadedEllipse(cx + Math.round(lx * 7), cy - 3, 4, 3, traits.armorRamp);
-      }
-    },
-  });
-
-  // 4. LEFT ARM / OFFHAND (SHIELD, BOW, OFFHAND DAGGER, ORB, OR FREE ARM)
-  if (traits.weapon === 'bow') {
-    const ax = Math.cos(aimAngle);
-    const ay = Math.sin(aimAngle);
-    const bowX = cx + Math.round(isAtk ? ax * 11 : lx * 9 + fx * 3);
-    const bowY = cy + Math.round(isAtk ? ay * 7 : 0);
-    layers.push({
-      z: isAtk ? (isBack ? -0.35 : 1.85) : lz * 1.25 + 0.25,
-      draw: () => {
-        const perpX = -ay;
-        const perpY = ax;
-        p.line(bowX + perpX * 11 - ax * 3, bowY + perpY * 11 - ay * 3, bowX + ax * 3, bowY + ay * 3, PALETTE.wood.light, 3);
-        p.line(bowX + ax * 3, bowY + ay * 3, bowX - perpX * 11 - ax * 3, bowY - perpY * 11 - ay * 3, PALETTE.wood.mid, 3);
-        const pull = isAtk && col <= 1 ? 7 : 1;
-        p.line(bowX + perpX * 11 - ax * 3, bowY + perpY * 11 - ay * 3, bowX - ax * pull, bowY - ay * pull, '#ebe3cf', 1);
-        p.line(bowX - ax * pull, bowY - ay * pull, bowX - perpX * 11 - ax * 3, bowY - perpY * 11 - ay * 3, '#ebe3cf', 1);
-
-        if (isAtk) {
-          if (col <= 1) {
-            p.line(bowX - ax * pull, bowY - ay * pull, bowX + ax * 11, bowY + ay * 11, PALETTE.ivory.base, 2);
-            p.rect(bowX + ax * 11 - 1, bowY + ay * 11 - 1, 4, 4, traits.vfxColors.mid);
-          } else if (col === 2) {
-            p.line(bowX, bowY, bowX + ax * 24, bowY + ay * 21, traits.vfxColors.mid, 4);
-            p.line(bowX + ax * 3, bowY + ay * 3, bowX + ax * 25, bowY + ay * 22, traits.vfxColors.core, 1);
-          }
-        }
-      },
-    });
-  } else if (traits.offhand === 'shield') {
-    const shieldAdvance = isAtk ? [2, -1, 1, 0][col] : isWalk ? [-1, 0, 1, 0][col] : 0;
-    const shieldX = cx + Math.round(lx * 9.2 + fx * (2 + shieldAdvance));
-    const shieldY = cy + 3 + Math.round(fz * 2);
-    const widthFactor = 0.62 + Math.abs(lz) * 0.4;
-    layers.push({
-      z: lz * 1.25 + 0.2,
-      draw: () => paintShield(p, shieldX, shieldY, widthFactor, traits.shieldRamp, traits.trimRamp),
-    });
-  } else if (traits.offhand === 'dagger') {
-    const offX = cx + Math.round(lx * 8.5 + fx * (isAtk && col === 2 ? 6 : 1));
-    const offY = cy + 4 + Math.round(fz * 1.5);
-    layers.push({
-      z: lz * 1.2 + 0.2,
-      draw: () =>
-        paintSword(
-          p,
-          offX,
-          offY,
-          offX + Math.round(lx * 5 + fx * 8),
-          offY - 7,
-          traits.weaponRamp,
-          traits.trimRamp,
-          3.0,
-        ),
-    });
-  } else if (traits.offhand === 'orb') {
-    const orbX = cx + Math.round(lx * 9.5 + fx * 2);
-    const orbY = cy + 1 + [0, -1, -2, -1][col];
-    layers.push({
-      z: lz * 1.25 + 0.25,
-      draw: () => {
-        p.shadedEllipse(orbX, orbY, 4, 4, traits.weaponRamp);
-        p.px(orbX - 1, orbY - 1, '#ffffff');
-      },
-    });
-  } else {
-    const armSwing = isWalk ? [-3, 0, 3, 0][col] : 0;
-    layers.push({
-      z: lz * 1.1 + 0.15,
-      draw: () => {
-        const ax = cx + Math.round(lx * 8.5 + fx * armSwing);
-        const ay = cy + 3 + Math.round(fz * 1.5);
-        p.shadedRect(ax - 2, ay - 3, 5, 8, traits.armorRamp);
-        p.shadedEllipse(ax, ay + 5, 2, 2, traits.skinRamp);
-      },
-    });
-  }
-
-  // 5. HEAD, FACE/VISOR, HELMET / HAT / HOOD / CROWN / SPIKY HAIR / HORNS
-  const headX = cx + Math.round(fx * 1.5);
-  const headY = cy - 15;
-  const hairSway = isIdle ? [0, 0, 1, 0][col] : isWalk ? (col % 2 === 0 ? 1 : -1) : 0;
-
-  layers.push({
-    z: 0.48,
-    draw: () => {
-      p.shadedRect(headX - 4, headY + 7, 8, 3, traits.trimRamp);
-
-      // Pointed ears for orc/goblin species
-      if (traits.species === 'orc') {
-        const earSpan = 7 + Math.round(Math.abs(fz) * 6);
-        p.shadedPoly([[headX - 5, headY - 2], [headX - earSpan, headY - 5], [headX - 5, headY + 2]], traits.skinRamp);
-        p.shadedPoly([[headX + 5, headY - 2], [headX + earSpan, headY - 5], [headX + 5, headY + 2]], traits.skinRamp);
-      }
-
-      if (traits.headgear === 'helmet') {
-        // Full sculpted visored knight/paladin helmet with flowing plume!
-        p.shadedEllipse(headX, headY, 8, 7.5, traits.armorRamp, true);
-        p.shadedRect(headX - 7, headY + 2, 14, 5, traits.armorRamp);
-        p.line(headX - 6, headY - 2, headX + 6, headY - 2, traits.trimRamp.light, 2);
-        // Crest plume matching cape color
-        const plumeDir = -Math.sign(fx || 1);
-        p.shadedPoly(
-          [
-            [headX - 2, headY - 7],
-            [headX + plumeDir * 8 + hairSway, headY - 12],
-            [headX + plumeDir * 11 + hairSway, headY - 6],
-            [headX + 3, headY - 6],
-          ],
-          traits.capeRamp,
-        );
-        if (!isBack) {
-          // Dark visor slit + bright eye gleam
-          const vx = headX + Math.round(fx * 2.8);
-          p.rect(vx - 4, headY, 9, 2, traits.outlineHex);
-          p.px(vx - 2, headY, '#7beeff');
-          p.px(vx + 2, headY, '#7beeff');
-        }
-      } else if (traits.headgear === 'hood') {
-        if (isBack) {
-          p.shadedEllipse(headX, headY - 1, 8, 8, traits.capeRamp, true);
-          p.shadedPoly([[headX - 6, headY + 3], [headX, headY + 11], [headX + 6, headY + 3]], traits.capeRamp);
-        } else {
-          p.shadedEllipse(headX, headY + 1, 6, 6, traits.skinRamp);
-          const ex = headX + Math.round(fx * 3);
-          p.rect(ex - 2, headY, 2, 3, '#1e2c52');
-          p.px(ex - 2, headY, '#ffffff');
-          if (Math.abs(fx) <= 0.85) {
-            p.rect(ex + 1, headY, 2, 3, '#1e2c52');
-            p.px(ex + 1, headY, '#ffffff');
-          }
-          p.shadedPoly(
-            [
-              [headX - 8, headY + 5],
-              [headX - 9, headY - 5],
-              [headX, headY - 10],
-              [headX + 9, headY - 5],
-              [headX + 8, headY + 5],
-              [headX + 5, headY - 4],
-              [headX - 5, headY - 4],
-            ],
-            traits.capeRamp,
-          );
-        }
-      } else {
-        // Face or Back of Hair (shared base for `hair`, `hat`, `crown`)
-        if (isBack) {
-          p.shadedEllipse(headX, headY, 8, 7, traits.hairRamp, true);
-          if (traits.hasSpikyHair && traits.headgear !== 'hat') {
-            p.shadedPoly([[headX - 8, headY - 3], [headX - 13 + hairSway, headY - 8], [headX - 3, headY - 7]], traits.hairRamp);
-            p.shadedPoly([[headX + 8, headY - 3], [headX + 13 + hairSway, headY - 8], [headX + 3, headY - 7]], traits.hairRamp);
-            p.shadedPoly([[headX - 4, headY - 7], [headX + hairSway, headY - 14], [headX + 5, headY - 7]], traits.hairRamp);
-          }
-          p.shadedRect(headX - 6, headY + 3, 12, 5, traits.hairRamp);
-        } else {
-          p.shadedEllipse(headX, headY + 1, 7, 7, traits.skinRamp);
-          const ex = headX + Math.round(fx * 3.5);
-          const eyeColor = traits.species === 'orc' || traits.species === 'demon' ? '#ffe047' : '#1b2d69';
-          const eyeSpread = Math.abs(fx) > 0.85 ? 0 : 3;
-          const drawEye = (xPos: number) => {
-            p.rect(xPos, headY, 2, 3, eyeColor);
-            p.px(xPos, headY, '#ffffff');
-          };
-          if (eyeSpread === 0) drawEye(ex);
-          else {
-            drawEye(ex - eyeSpread);
-            drawEye(ex + eyeSpread - 1);
-          }
-          if (traits.hasTusks) {
-            p.rect(ex - 2, headY + 4, 2, 2, PALETTE.ivory.spec!);
-            p.rect(ex + 2, headY + 4, 2, 2, PALETTE.ivory.spec!);
-          }
-
-          p.shadedEllipse(headX - Math.round(fx), headY - 4, 8, 5, traits.hairRamp);
-          if (traits.hasSpikyHair && traits.headgear !== 'hat') {
-            const backSign = -Math.sign(fx || 1);
-            p.shadedPoly([[headX + backSign * 4, headY - 7], [headX + backSign * 13 + hairSway, headY - 9], [headX + backSign * 5, headY]], traits.hairRamp);
-            p.shadedPoly([[headX - 3, headY - 8], [headX - 6 + hairSway, headY - 14], [headX + 3, headY - 8]], traits.hairRamp);
-            p.shadedPoly([[headX + 1, headY - 8], [headX + 6 + hairSway, headY - 14], [headX + 7, headY - 6]], traits.hairRamp);
-          }
-          p.rect(headX - 7, headY - 2, 2, 6, traits.hairRamp.deep);
-          p.rect(headX + 6, headY - 2, 2, 6, traits.hairRamp.deep);
-        }
-
-        if (traits.headgear === 'hat') {
-          const hatTipX = headX - Math.round(fx * 7) + hairSway;
-          p.shadedEllipse(headX, headY - 4, 14, 4, traits.armorRamp);
-          p.shadedPoly([[headX - 8, headY - 5], [hatTipX, headY - 19], [headX + 8, headY - 5]], traits.armorRamp, true);
-          p.line(headX - 7, headY - 5, headX + 8, headY - 5, traits.trimRamp.light, 2);
-        } else if (traits.headgear === 'crown') {
-          p.shadedRect(headX - 6, headY - 8, 12, 3, PALETTE.gold);
-          p.rect(headX - 6, headY - 11, 2, 3, PALETTE.gold.light);
-          p.rect(headX - 1, headY - 12, 2, 4, PALETTE.gold.spec!);
-          p.rect(headX + 4, headY - 11, 2, 3, PALETTE.gold.light);
-        }
-      }
-
-      // Sweeping ivory horns (when `horns`/`tanduk`/`demon` detected!)
-      if (traits.hasHorns) {
-        const hs = Math.max(7, Math.round(Math.abs(fz) * 14 + Math.abs(fx) * 8));
-        p.shadedPoly([[headX - 5, headY - 5], [headX - hs, headY - 14], [headX - hs + 4, headY - 16], [headX - 3, headY - 8]], PALETTE.ivory);
-        p.shadedPoly([[headX + 5, headY - 5], [headX + hs, headY - 14], [headX + hs - 4, headY - 16], [headX + 3, headY - 8]], PALETTE.ivory);
-      }
-    },
-  });
-
-  // 6. RIGHT-HAND MAIN WEAPON + DIRECTIONAL ATTACK PIXEL SMEAR (ZERO SLASH ON BASE/IDLE/WALK!)
-  if (traits.weapon !== 'bow') {
-    const handX = cx + Math.round(rx * 9 + fx * (isWalk ? [3, 0, -3, 0][col] : 1.5));
-    const handY = cy + 3 + Math.round(fz * 1.5);
-    const weaponZ = isAtk && col >= 1 ? (isBack ? -0.45 : 1.95) : rz * 1.3 + 0.25;
-
-    layers.push({
-      z: weaponZ,
-      draw: () => {
-        const ax = Math.cos(aimAngle);
-        const ay = Math.sin(aimAngle);
-
-        if (isAtk) {
-          if (traits.weapon === 'spear') {
-            // Piercing linear lance thrust smear!
-            if (col === 0) {
-              paintSpear(p, cx + rx * 6 - ax * 5, cy - ay * 3, cx + rx * 6 + ax * 10, cy + ay * 7, traits.weaponRamp, traits.capeRamp);
-            } else if (col === 1 || col === 2) {
-              p.line(cx + ax * 4, cy + ay * 4, cx + ax * 28, cy + ay * 24, traits.vfxColors.outer, 6);
-              p.line(cx + ax * 6, cy + ay * 6, cx + ax * 29, cy + ay * 25, traits.vfxColors.mid, 3);
-              p.line(cx + ax * 8, cy + ay * 8, cx + ax * 29, cy + ay * 25, traits.vfxColors.core, 1);
-              paintSpear(p, cx + rx * 4 + ax * 4, cy + ay * 3, cx + ax * 26, cy + ay * 22, traits.weaponRamp, traits.capeRamp);
-            } else {
-              paintSpear(p, cx + rx * 6, cy + 2, cx + rx * 6 + ax * 17, cy + ay * 14, traits.weaponRamp, traits.capeRamp);
-            }
-          } else if (traits.weapon === 'staff') {
-            // Radiant arcane/elemental staff burst!
-            const sx = cx + Math.round(rx * 10 + ax * [1, 6, 7, 3][col]);
-            const sy = cy + [-3, -6, -5, -1][col] + Math.round(ay * 4);
-            paintStaff(p, sx, sy + 6, sx, sy - 14, traits.weaponRamp, traits.trimRamp, col >= 1 ? 1.5 : 0);
-            if (col === 1 || col === 2) {
-              p.drawSlashSmearArc(
-                sx + Math.round(ax * 3),
-                sy - 12 + Math.round(ay * 3),
-                7,
-                16,
-                aimAngle - Math.PI * 0.65,
-                aimAngle + Math.PI * 0.65,
-                traits.vfxColors.outer,
-                traits.vfxColors.mid,
-                traits.vfxColors.core,
-              );
-            }
-          } else {
-            // Sword / Axe / Dagger wide directional crescent cleave!
-            const drawBlade = (gx: number, gy: number, tx: number, ty: number, thick = 4.4) => {
-              if (traits.weapon === 'axe') paintAxe(p, gx, gy, tx, ty, traits.weaponRamp, traits.trimRamp);
-              else paintSword(p, gx, gy, tx, ty, traits.weaponRamp, traits.trimRamp, traits.weapon === 'dagger' ? 3.2 : thick);
-            };
-
-            if (col === 0) {
-              const gx = cx + Math.round(rx * 6 - ax * 4);
-              const gy = cy - 6 - Math.round(ay * 3);
-              drawBlade(gx, gy, gx - Math.round(ax * 15) + Math.round(rx * 6), gy - 15, 4);
-            } else if (col === 1) {
-              p.drawSlashSmearArc(
-                cx + Math.round(ax * 3),
-                cy + Math.round(ay * 3),
-                13,
-                28,
-                aimAngle - Math.PI * 0.5,
-                aimAngle + Math.PI * 0.44,
-                traits.vfxColors.outer,
-                traits.vfxColors.mid,
-                traits.vfxColors.core,
-              );
-              const gx = cx + Math.round(ax * 7 + rx * 2.5);
-              const gy = cy + Math.round(ay * 5);
-              drawBlade(gx, gy, gx + Math.round(ax * 22), gy + Math.round(ay * 19), 5);
-            } else if (col === 2) {
-              p.drawSlashSmearArc(
-                cx + Math.round(ax * 4),
-                cy + Math.round(ay * 4),
-                15,
-                28,
-                aimAngle - Math.PI * 0.24,
-                aimAngle + Math.PI * 0.52,
-                traits.vfxColors.outer,
-                traits.vfxColors.mid,
-                traits.vfxColors.core,
-              );
-              const gx = cx + Math.round(ax * 8 - rx * 3);
-              const gy = cy + 3 + Math.round(ay * 6);
-              drawBlade(gx, gy, gx + Math.round(ax * 19 - rx * 6), gy + Math.round(ay * 16), 4.2);
-            } else {
-              const gx = cx + Math.round(rx * 5 + ax * 4);
-              const gy = cy + 4 + Math.round(ay * 4);
-              drawBlade(gx, gy, gx + Math.round(ax * 16), gy + Math.round(ay * 13), 4);
-            }
-          }
-        } else {
-          // Calm base/idle/walk stance (ZERO slash arcs!)
-          const idleBob = isIdle ? [0, 1, 0, -1][col] : 0;
-          p.shadedEllipse(handX, handY, 3, 3, traits.armorRamp);
-          if (traits.weapon === 'staff') {
-            paintStaff(p, handX, handY + 5 + idleBob, handX, handY - 16 + idleBob, traits.weaponRamp, traits.trimRamp, col % 2 === 1 ? 0.6 : 0);
-          } else if (traits.weapon === 'spear') {
-            paintSpear(p, handX, handY + idleBob, handX + Math.round(rx * 6 + fx * 6), handY - 19 + idleBob, traits.weaponRamp, traits.capeRamp);
-          } else if (traits.weapon === 'axe') {
-            paintAxe(p, handX, handY + idleBob, handX + Math.round(rx * 9 + fx * 7), handY - 15 + idleBob, traits.weaponRamp, traits.trimRamp);
-          } else {
-            const lenScale = traits.weapon === 'dagger' ? 0.65 : 1.0;
-            paintSword(
-              p,
-              handX,
-              handY + idleBob,
-              handX + Math.round((rx * 9 + fx * 8) * lenScale),
-              handY - Math.round(16 * lenScale) + idleBob + Math.round(fz * 2),
-              traits.weaponRamp,
-              traits.trimRamp,
-              traits.weapon === 'dagger' ? 3.2 : 4.2,
-            );
-          }
-        }
-      },
-    });
-  }
-
-  layers.sort((a, b) => a.z - b.z);
-  for (const layer of layers) layer.draw();
-
-  p.outline1px(traits.outlineHex);
-  return p.toPngBuffer();
-}
-
-/* ============================================================================
- * CLI PARSING, CACHE ISOLATION & ATLAS STITCHING
- * ==========================================================================*/
-
-interface CliArgs {
+const ALL_TARGETS: readonly TargetName[] = ['base', 'idle', 'walk', 'attack'];
+const MOTIONS: readonly MotionName[] = ['idle', 'walk', 'attack'];
+const FRAMES_PER_DIR = 4;
+
+/** 5 core directions generated by Gemini in --mirror-right mode (default) */
+const CORE_MIRROR_DIRS: readonly DirCode[] = ['S', 'SW', 'W', 'NW', 'N'];
+
+/** Right-facing directions mirrored horizontally from left-facing counterparts */
+const MIRROR_SOURCE_MAP: Partial<Record<DirCode, DirCode>> = {
+  NE: 'NW', // Row 5 (NE) = horizontal flip of Row 3 (NW)
+  E:  'W',  // Row 6 (E)  = horizontal flip of Row 2 (W)
+  SE: 'SW', // Row 7 (SE) = horizontal flip of Row 1 (SW)
+};
+
+/** High-resolution reference square size saved in base/<dir>.png for crisp Gemini inlineData */
+const BASE_REF_SIZE = 256;
+
+const DEFAULT_MODEL = 'gemini-2.5-flash-image';
+const FALLBACK_MODELS = [
+  'gemini-2.5-flash-image',
+  'gemini-3.1-flash-image',
+  'gemini-3.1-flash-lite-image',
+  'gemini-3-pro-image',
+];
+
+const MAX_RETRIES = 4;
+const STRIP_CONCURRENCY = 2;
+
+interface CliOptions {
   name: string;
   desc: string;
   size: number;
   targets: Set<TargetName>;
+  dirs: Set<DirCode>;
+  dirFilterExplicit: boolean;
+  mirrorRight: boolean;
   force: boolean;
+  stitchOnly: boolean;
+  dryRun: boolean;
 }
 
-function parseCliArgs(): CliArgs {
-  const args = process.argv.slice(2);
+interface RawImage {
+  data: Uint8Array;
+  width: number;
+  height: number;
+}
+
+interface BBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+  anchorX: number; // Horizontal feet/torso anchor relative to minX
+  pixelCount: number;
+}
+
+interface Band {
+  start: number;
+  end: number; // inclusive
+}
+
+// ── CLI Parsing ──────────────────────────────────────────────────────────────
+
+function printUsageAndExit(msg?: string): never {
+  if (msg) console.error(`Error: ${msg}\n`);
+  console.log(`Usage:
+  npm run gen:char -- --name=<id> --desc="<description>" [options]
+
+Options:
+  --name=<id>         (required) Character folder ID (e.g. ksatria, paladin, fire_mage)
+  --desc="<text>"     (required) Character appearance description (English or Indonesian)
+  --size=<px>         Frame size in px (default: 64; e.g. 64, 96, 128)
+  --only=<targets>    Comma-separated subset: base,idle,walk,attack or all (default: all)
+  --dir=<dirs>        Optional single or comma-separated direction filter: S,SW,W,NW,N,NE,E,SE (works for base & motions)
+  --mirror-right      (optional) Generate 5 core POVs (S,SW,W,NW,N) and flip NW->NE, W->E, SW->SE
+  --no-mirror         (default) Generate all 8 directions natively via Gemini for true handedness & lighting
+  --force             Regenerate raw & sliced frames for targeted motions/directions
+  --stitch-only       Skip Gemini API calls; re-process & re-stitch from cached raw files
+  --dry-run           Preview planned Gemini API requests without calling the API
+`);
+  process.exit(1);
+}
+
+function parseCli(argv: string[]): CliOptions {
   let name = '';
   let desc = '';
   let size = 64;
-  let targets = new Set<TargetName>(ALL_TARGETS);
+  let onlyRaw = 'all';
+  let dirRaw = '';
+  let mirrorRight = false;
   let force = false;
+  let stitchOnly = false;
+  let dryRun = false;
 
-  for (const arg of args) {
-    if (arg === '--force') {
-      force = true;
-    } else if (arg.startsWith('--name=')) {
-      name = arg.slice('--name='.length).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    } else if (arg.startsWith('--desc=')) {
-      desc = arg.slice('--desc='.length).trim();
-    } else if (arg.startsWith('--size=')) {
-      const parsed = Number(arg.slice('--size='.length));
-      if (!Number.isInteger(parsed) || parsed < 32 || parsed > 256 || parsed % 4 !== 0) {
-        throw new Error(`Invalid --size="${parsed}". Expected a multiple of 4 between 32 and 256 (e.g. 64, 96, 128).`);
-      }
-      size = parsed;
-    } else if (arg.startsWith('--only=')) {
-      const raw = arg.slice('--only='.length);
-      const parts = raw
-        .split(',')
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-      if (parts.includes('all') || parts.length === 0) {
-        targets = new Set<TargetName>(ALL_TARGETS);
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') printUsageAndExit();
+    else if (arg === '--force') force = true;
+    else if (arg === '--stitch-only') stitchOnly = true;
+    else if (arg === '--dry-run') dryRun = true;
+    else if (arg === '--mirror-right') mirrorRight = true;
+    else if (arg === '--no-mirror') mirrorRight = false;
+    else if (arg.startsWith('--name=')) name = arg.slice('--name='.length).trim();
+    else if (arg === '--name' && argv[i + 1]) name = argv[++i].trim();
+    else if (arg.startsWith('--desc=')) desc = arg.slice('--desc='.length).trim();
+    else if (arg === '--desc' && argv[i + 1]) desc = argv[++i].trim();
+    else if (arg.startsWith('--size=')) size = Number(arg.slice('--size='.length));
+    else if (arg === '--size' && argv[i + 1]) size = Number(argv[++i]);
+    else if (arg.startsWith('--only=')) onlyRaw = arg.slice('--only='.length).trim();
+    else if (arg === '--only' && argv[i + 1]) onlyRaw = argv[++i].trim();
+    else if (arg.startsWith('--dir=')) dirRaw = arg.slice('--dir='.length).trim();
+    else if (arg === '--dir' && argv[i + 1]) dirRaw = argv[++i].trim();
+    else printUsageAndExit(`Unknown argument: ${arg}`);
+  }
+
+  if (!name) printUsageAndExit('Missing required --name=<id>.');
+  if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
+    printUsageAndExit('--name must contain only letters, numbers, hyphens, or underscores.');
+  }
+  if (!desc && !stitchOnly) {
+    printUsageAndExit('Missing required --desc="<description>".');
+  }
+  if (!Number.isInteger(size) || size < 32 || size > 256) {
+    printUsageAndExit('--size must be an integer between 32 and 256 (e.g. 64, 96, 128).');
+  }
+
+  const targets = new Set<TargetName>();
+  const normalizedOnly = onlyRaw.toLowerCase();
+  if (!normalizedOnly || normalizedOnly === 'all') {
+    for (const t of ALL_TARGETS) targets.add(t);
+  } else {
+    for (const tok of normalizedOnly.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if ((ALL_TARGETS as readonly string[]).includes(tok)) {
+        targets.add(tok as TargetName);
       } else {
-        targets = new Set<TargetName>();
-        for (const p of parts) {
-          if (p === 'base' || p === 'idle' || p === 'walk' || p === 'attack') targets.add(p);
-          else throw new Error(`Invalid --only target "${p}". Expected base, idle, walk, attack, or all.`);
-        }
+        printUsageAndExit(`Invalid --only target "${tok}". Valid: base, idle, walk, attack, all.`);
       }
     }
   }
+  if (targets.size === 0) printUsageAndExit('--only produced no valid targets.');
 
-  if (!name) {
-    throw new Error('Missing required flag --name=<id> (e.g. --name=paladin).');
+  const dirs = new Set<DirCode>();
+  let dirFilterExplicit = false;
+  if (!dirRaw || dirRaw.toLowerCase() === 'all') {
+    for (const d of DIRECTIONS) dirs.add(d);
+  } else {
+    dirFilterExplicit = true;
+    for (const tok of dirRaw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+      const mapped = DIR_ALIASES[tok];
+      if (!mapped) {
+        printUsageAndExit(`Invalid --dir value "${tok}". Valid: S, SW, W, NW, N, NE, E, SE.`);
+      }
+      dirs.add(mapped);
+    }
   }
-  if (!desc) {
-    throw new Error('Missing required flag --desc="<description>" (e.g. --desc="knight wearing gold armor, blue cape, holding shield and sword").');
-  }
+  if (dirs.size === 0) printUsageAndExit('--dir produced no valid directions.');
 
-  return { name, desc, size, targets, force };
+  return { name, desc, size, targets, dirs, dirFilterExplicit, mirrorRight, force, stitchOnly, dryRun };
 }
+
+// ── Filesystem & Async Helpers ───────────────────────────────────────────────
 
 async function fileExists(filePath: string): Promise<boolean> {
   try {
@@ -1420,30 +271,1136 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
-async function stitchAtlas(
-  motion: MotionName,
-  framesByDir: Map<DirName, Buffer[]>,
-  size: number,
-  outputDir: string,
-): Promise<string> {
-  await fs.mkdir(outputDir, { recursive: true });
-  const atlasW = size * COLS;
-  const atlasH = size * ROWS;
-  const outputPath = path.join(outputDir, `${motion}.png`);
+async function ensureDir(dirPath: string): Promise<void> {
+  await fs.mkdir(dirPath, { recursive: true });
+}
 
-  const composites: OverlayOptions[] = [];
+async function clearDirPngs(dirPath: string): Promise<void> {
+  if (!(await fileExists(dirPath))) return;
+  const entries = await fs.readdir(dirPath);
+  for (const entry of entries) {
+    if (entry.toLowerCase().endsWith('.png')) {
+      await fs.unlink(path.join(dirPath, entry));
+    }
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+// ── Prompt Builders (32-Bit Japanese Anime JRPG Pixel Art) ───────────────────
+
+const STYLE_CORE = [
+  'Authentic 32-bit Japanese anime JRPG pixel art game sprite (inspired by Octopath Traveler, Star Ocean: The Second Story R, and Ragnarok Online).',
+  'Heroic anime chibi RPG proportions (~2.5 heads tall), expressive silhouette, crisp hand-crafted pixel clusters, intricate metallic/fabric shading with warm highlights and cool dark-indigo shadows, crisp 1px dark-tinted outlines.',
+  'Pixel art ONLY — strictly NO blurry gradients, NO soft airbrushing, NO 3D render look, NO painterly smudges.',
+  'CRITICAL BACKGROUND & LAYOUT RULES:',
+  '- ENTIRE background MUST be 100% solid flat pure magenta (#FF00FF) with ZERO gradients, ZERO vignette, ZERO drop shadows, and ZERO ground circles under the feet.',
+  '- STRICTLY NO grid lines, NO boxes, NO borders, NO frames, NO text, NO labels, NO arrows, NO numbers anywhere in the image.',
+  '- Leave clean empty magenta space around every sprite so weapons, capes, and effects NEVER touch neighboring sprites.',
+].join('\n');
+
+function buildBasePrompt(desc: string): string {
+  return [
+    'Generate a clean 8-directional character turnaround pixel-art sprite sheet in a strict, evenly spaced 4 columns × 2 rows grid (8 sprites total, identical character scale across all 8 cells, feet aligned horizontally on each row).',
+    '',
+    'CHARACTER DESCRIPTION (interpret all English or Indonesian terms faithfully):',
+    `"${desc}"`,
+    '',
+    'EXACT 4×2 GRID DIRECTION ORDER (left to right):',
+    'Top Row (Row 1 — 4 sprites):',
+    `  Col 1: ${DIR_LABELS.S}`,
+    `  Col 2: ${DIR_LABELS.SW}`,
+    `  Col 3: ${DIR_LABELS.W}`,
+    `  Col 4: ${DIR_LABELS.NW}`,
+    'Bottom Row (Row 2 — 4 sprites):',
+    `  Col 1: ${DIR_LABELS.N}`,
+    `  Col 2: ${DIR_LABELS.NE}`,
+    `  Col 3: ${DIR_LABELS.E}`,
+    `  Col 4: ${DIR_LABELS.SE}`,
+    '',
+    'POSE: Calm upright heroic standing neutral pose in all 8 directions, feet firmly planted, weapon/shield held steadily in ready position (NO attacking, NO running).',
+    'Ensure anatomical 3D consistency: the same hand holds the main weapon and the same hand holds any offhand/shield across all 8 angles, and any cape drapes cleanly across the back in NW, N, and NE views.',
+    '',
+    STYLE_CORE,
+  ].join('\n');
+}
+
+function buildMotionFrameSpec(motion: MotionName, dirLabel: string): string {
+  switch (motion) {
+    case 'idle':
+      return `4-frame subtle breathing idle loop in ${dirLabel} view: Frame 1 neutral stance, Frame 2 slight inhale/chest rise and subtle cape sway, Frame 3 slight exhale/knees relax, Frame 4 return toward neutral. Weapon and shield stay still. STRICTLY NO swinging, NO slashing, NO attack effects, NO running.`;
+    case 'walk':
+      return `4-frame RPG walking/running cycle locked strictly to ${dirLabel} view: Frame 1 left foot forward, Frame 2 passing mid-stride, Frame 3 right foot forward, Frame 4 passing mid-stride. Cape flows backward. STRICTLY NO attacking or slashing.`;
+    case 'attack':
+      return `4-frame weapon attack animation locked strictly to ${dirLabel} view: Frame 1 weapon wind-up, Frame 2 wide forward slash with glowing pixel smear arc aimed forward in ${dirLabel} direction, Frame 3 follow-through, Frame 4 recovery back to stance.`;
+  }
+}
+
+function buildSingleBaseDirPrompt(desc: string, dir: DirCode, neighborDirs: readonly DirCode[]): string {
+  const dirLabel = DIR_LABELS[dir];
+  const isBackView = dir === 'N' || dir === 'NW' || dir === 'NE';
+  const backViewLock = isBackView
+    ? [
+        'BACK VIEW LOCKED: We MUST see the back of the character\'s helmet/head and the full back of the cape. NEVER show the character\'s face, front visor slits, or front chestplate.',
+        '',
+      ]
+    : [];
+  const refNote =
+    neighborDirs.length >= 2
+      ? `The two attached images show the EXACT same character from neighboring angles (${neighborDirs[0]} and ${neighborDirs[1]}). Interpolate smoothly halfway between those two camera angles to produce the exact ${dir} view while keeping identical armor, cape, shield emblem, sword hand, and proportions.`
+      : `Match the attached character reference 100% (identical armor, cape, shield emblem, sword hand, and proportions) rotated cleanly to the ${dir} view.`;
+
+  const sideGuard =
+    dir === 'NW' || dir === 'W' || dir === 'SW'
+      ? 'HORIZONTAL ORIENTATION LOCK: The character MUST face toward the LEFT edge of the image (NEVER toward the right edge).'
+      : dir === 'NE' || dir === 'E' || dir === 'SE'
+        ? 'HORIZONTAL ORIENTATION LOCK: The character MUST face toward the RIGHT edge of the image (NEVER toward the left edge).'
+        : '';
+
+  return [
+    `Generate ONE SINGLE centered pixel-art character sprite (1 sprite only, NOT a sprite sheet, NOT multiple views) standing in a calm neutral upright pose facing ${dir}.`,
+    '',
+    `EXACT CAMERA ANGLE (${dir}): ${dirLabel}`,
+    ...(sideGuard ? ['', sideGuard] : []),
+    '',
+    ...backViewLock,
+    refNote,
+    `CHARACTER SUMMARY: "${desc}"`,
+    '',
+    'Keep anatomical handedness 100% consistent with the reference images (same hand holds the sword, same hand holds the shield).',
+    '',
+    STYLE_CORE,
+  ].join('\n');
+}
+
+function buildSingleDirStripPrompt(desc: string, motion: MotionName, dir: DirCode): string {
+  const dirLabel = DIR_LABELS[dir];
+  const isBackView = dir === 'N' || dir === 'NW' || dir === 'NE';
+  const backViewLock = isBackView
+    ? [
+        'BACK VIEW LOCKED: We MUST see the back of the character\'s helmet/head and the full back of the cape in ALL 4 frames. NEVER show the character\'s face, helmet visor, or front chestplate in any frame.',
+        '',
+      ]
+    : [];
+
+  return [
+    'Generate a SINGLE HORIZONTAL ROW sprite animation strip containing EXACTLY 4 COLUMNS × 1 ROW (4 sprites side by side in ONE straight horizontal line, NEVER 2 rows, NEVER 3 sprites, NEVER 5 sprites) based on the attached single-pose reference sprite.',
+    '',
+    `CRITICAL: This is a 4-frame animation strip for ONE SINGLE LOCKED CAMERA ANGLE (${dir}: ${dirLabel}). ALL 4 frames (Frame 1, Frame 2, Frame 3, AND Frame 4) MUST face the EXACT same ${dir} direction as the reference image. Keep exact same proportions, armor, cape, shield, weapon hand, and facing angle in all 4 frames.`,
+    '',
+    ...backViewLock,
+    'STRICT 4-SLOT SEPARATION:',
+    'Draw EXACTLY 4 separate characters spaced evenly in 4 distinct horizontal columns with wide empty pure magenta (#FF00FF) gaps between them. Never draw 5 characters, never put 2 characters in one slot, and NEVER rotate the character\'s facing direction across the 4 frames.',
+    '',
+    `CHARACTER SUMMARY: "${desc}"`,
+    '',
+    'ANIMATION SEQUENCE (left to right, Frame 1 → Frame 2 → Frame 3 → Frame 4, ALL 4 locked to the exact same facing angle):',
+    buildMotionFrameSpec(motion, `${dir} (${dirLabel})`),
+    '',
+    'STRICT 4×1 HORIZONTAL STRIP LAYOUT:',
+    '- Place all 4 frames evenly spaced left-to-right along ONE horizontal baseline with generous empty solid magenta (#FF00FF) gaps between Frame 1, Frame 2, Frame 3, and Frame 4.',
+    '- All 4 sprites must have identical character height/scale and horizontally aligned feet (keep body size identical even during wide attack slash arcs).',
+    '',
+    STYLE_CORE,
+  ].join('\n');
+}
+
+// ── Gemini Image Generation Client ───────────────────────────────────────────
+
+function isHardQuotaZeroError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message ?? err).toLowerCase();
+  return (
+    msg.includes('limit: 0') ||
+    msg.includes('quota exceeded for metric') ||
+    (msg.includes('resource_exhausted') && msg.includes('free_tier'))
+  );
+}
+
+function isTransientError(err: unknown): boolean {
+  if (isHardQuotaZeroError(err)) return false;
+  const msg = String((err as { message?: string })?.message ?? err).toLowerCase();
+  const status = (err as { status?: number; code?: number })?.status ?? (err as { code?: number })?.code;
+  if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return true;
+  return (
+    msg.includes('429') ||
+    msg.includes('503') ||
+    msg.includes('500') ||
+    msg.includes('overloaded') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('temporarily') ||
+    msg.includes('timeout') ||
+    msg.includes('econnreset')
+  );
+}
+
+function isModelNotFoundError(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message ?? err).toLowerCase();
+  const status = (err as { status?: number; code?: number })?.status ?? (err as { code?: number })?.code;
+  return status === 404 || msg.includes('not found') || msg.includes('not supported for generatecontent');
+}
+
+function isImageConfigUnsupported(err: unknown): boolean {
+  const msg = String((err as { message?: string })?.message ?? err).toLowerCase();
+  return msg.includes('imageconfig') || msg.includes('image_config') || msg.includes('aspect_ratio') || msg.includes('aspectratio');
+}
+
+async function generateGeminiImage(
+  ai: GoogleGenAI,
+  modelCandidates: string[],
+  prompt: string,
+  aspectRatio: '16:9' | '21:9' | '3:4' | '1:1',
+  referencePngs?: Buffer | Buffer[],
+  label = 'image',
+  expectedGrid?: { cols: number; rows: number },
+): Promise<{ buffer: Buffer; modelUsed: string }> {
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+  const refs = referencePngs
+    ? Array.isArray(referencePngs)
+      ? referencePngs
+      : [referencePngs]
+    : [];
+  for (const refPng of refs) {
+    parts.push({
+      inlineData: {
+        mimeType: 'image/png',
+        data: refPng.toString('base64'),
+      },
+    });
+  }
+  parts.push({ text: prompt });
+
+  let lastError: unknown;
+  const quotaZeroModels: string[] = [];
+
+  for (const model of modelCandidates) {
+    let useImageConfig = true;
+
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        const config: Record<string, unknown> = {
+          responseModalities: ['IMAGE', 'TEXT'],
+        };
+        if (useImageConfig) {
+          config.imageConfig = { aspectRatio };
+        }
+
+        const response = await ai.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts }],
+          config,
+        });
+
+        const candidates = response.candidates ?? [];
+        let gotImageButWrongGrid = false;
+        for (const cand of candidates) {
+          const respParts = cand.content?.parts ?? [];
+          for (const p of respParts) {
+            if (p.inlineData?.data) {
+              const rawBuf = Buffer.from(p.inlineData.data, 'base64');
+              const pngBuf = await sharp(rawBuf).png().toBuffer();
+
+              if (expectedGrid && attempt < MAX_RETRIES) {
+                const check = await inspectGridBands(pngBuf, expectedGrid.cols, expectedGrid.rows);
+                if (
+                  check.detectedRows !== expectedGrid.rows ||
+                  check.detectedCols !== expectedGrid.cols ||
+                  check.hasDoubleSpriteBand
+                ) {
+                  const reason = check.hasDoubleSpriteBand
+                    ? `detected merged/double-sprite band (${check.detectedCols}x${check.detectedRows})`
+                    : `returned ${check.detectedCols}x${check.detectedRows} instead of ${expectedGrid.cols}x${expectedGrid.rows}`;
+                  console.warn(
+                    `  [RETRY ${attempt}/${MAX_RETRIES}] "${label}" ${reason}; regenerating...`,
+                  );
+                  gotImageButWrongGrid = true;
+                  break;
+                }
+              }
+
+              return { buffer: pngBuf, modelUsed: model };
+            }
+          }
+          if (gotImageButWrongGrid) break;
+        }
+
+        if (gotImageButWrongGrid) {
+          await sleep(1000);
+          continue;
+        }
+
+        const textFeedback = candidates
+          .flatMap((c) => c.content?.parts ?? [])
+          .map((p) => p.text)
+          .filter(Boolean)
+          .join(' ')
+          .slice(0, 240);
+
+        throw new Error(
+          `Gemini returned no image for "${label}" (model=${model})${textFeedback ? `: ${textFeedback}` : ''}`,
+        );
+      } catch (err) {
+        lastError = err;
+
+        if (useImageConfig && isImageConfigUnsupported(err)) {
+          useImageConfig = false;
+          console.warn(`  [WARN] Model "${model}" does not accept imageConfig; retrying without imageConfig...`);
+          attempt--;
+          continue;
+        }
+
+        if (isModelNotFoundError(err)) {
+          console.warn(`  [WARN] Model "${model}" unavailable; trying next fallback model...`);
+          break;
+        }
+
+        if (isHardQuotaZeroError(err)) {
+          quotaZeroModels.push(model);
+          console.warn(`  [WARN] Model "${model}" has 0 quota on current tier; trying next fallback model...`);
+          break;
+        }
+
+        if (attempt < MAX_RETRIES && isTransientError(err)) {
+          const backoffMs = 2000 * Math.pow(2, attempt - 1);
+          console.warn(`  [RETRY ${attempt}/${MAX_RETRIES}] Transient error on "${label}" — waiting ${backoffMs}ms...`);
+          await sleep(backoffMs);
+          continue;
+        }
+
+        if (attempt < MAX_RETRIES) {
+          console.warn(`  [RETRY ${attempt}/${MAX_RETRIES}] Retrying "${label}" after error: ${String((err as Error).message ?? err)}`);
+          await sleep(1500);
+          continue;
+        }
+
+        throw err;
+      }
+    }
+  }
+
+  if (quotaZeroModels.length > 0) {
+    throw new Error(
+      `Gemini image generation quota is 0 (Free Tier) for: ${quotaZeroModels.join(', ')}.\n` +
+      `Enable billing on your Google AI Studio project (https://aistudio.google.com/apikey) ` +
+      `or set a billed GEMINI_API_KEY / GEMINI_IMAGE_MODEL in .env, then re-run.`,
+    );
+  }
+
+  throw lastError ?? new Error(`Failed to generate "${label}" with all candidate models.`);
+}
+
+// ── Pixel-Art Post-Processing Pipeline (Auto Chroma-Key, Slice, Center, Resize)
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function colorDist(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number): number {
+  const dr = r1 - r2;
+  const dg = g1 - g2;
+  const db = b1 - b2;
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function sampleBackgroundColor(img: RawImage): [number, number, number] {
+  const { data, width, height } = img;
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  const magRs: number[] = [];
+  const magGs: number[] = [];
+  const magBs: number[] = [];
+
+  const pushPx = (x: number, y: number) => {
+    const cx = Math.max(0, Math.min(width - 1, x));
+    const cy = Math.max(0, Math.min(height - 1, y));
+    const idx = (cy * width + cx) * 4;
+    if (data[idx + 3] < 128) return;
+    const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+    rs.push(r);
+    gs.push(g);
+    bs.push(b);
+    if (r > 165 && b > 130 && g < 100 && b > g + 60) {
+      magRs.push(r);
+      magGs.push(g);
+      magBs.push(b);
+    }
+  };
+
+  // Sample inset strips (avoiding any stray 2-12px outer frame Gemini might draw)
+  const insetX = Math.max(4, Math.min(28, Math.floor(width * 0.025)));
+  const insetY = Math.max(4, Math.min(28, Math.floor(height * 0.04)));
+
+  for (const [cx, cy] of [
+    [insetX, insetY],
+    [width - 1 - insetX, insetY],
+    [insetX, height - 1 - insetY],
+    [width - 1 - insetX, height - 1 - insetY],
+  ]) {
+    pushPx(cx, cy);
+  }
+
+  const stepX = Math.max(1, Math.floor(width / 48));
+  for (let x = insetX; x < width - insetX; x += stepX) {
+    pushPx(x, insetY);
+    pushPx(x, height - 1 - insetY);
+  }
+  const stepY = Math.max(1, Math.floor(height / 48));
+  for (let y = insetY; y < height - insetY; y += stepY) {
+    pushPx(insetX, y);
+    pushPx(width - 1 - insetX, y);
+  }
+
+  // Prefer magenta samples whenever present so a thin dark border never hijacks chroma-keying
+  if (magRs.length >= 6) {
+    return [median(magRs), median(magGs), median(magBs)];
+  }
+  if (rs.length === 0) return [255, 0, 255];
+  return [median(rs), median(gs), median(bs)];
+}
+
+/**
+ * Auto chroma-key with border-seeded BFS flood-fill, enclosed bright-magenta
+ * pocket removal (tuned tightly to sampled Gemini magenta so crimson red capes
+ * stay 100% solid), 2-pass halo erosion, edge color decontamination, and top-left
+ * corner origin speck clearing.
+ */
+function autoChromaKey(img: RawImage): [number, number, number] {
+  const { data, width, height } = img;
+  const [bgR, bgG, bgB] = sampleBackgroundColor(img);
+  const isMagentaBg = bgR > 155 && bgB > 120 && bgG < 115 && bgB > bgG + 55 && Math.abs(bgR - bgB) < 105;
+
+  const isBgPixel = (r: number, g: number, b: number, a: number): boolean => {
+    if (a < 32) return true;
+    const d = colorDist(r, g, b, bgR, bgG, bgB);
+    if (isMagentaBg) {
+      if (d < 56 && b > g + 55 && b > bgB - 42 && g < bgG + 48) return true;
+      return false;
+    }
+    return d < 42;
+  };
+
+  const isPureMagentaPocket = (r: number, g: number, b: number, a: number): boolean => {
+    if (a < 32) return false;
+    const d = colorDist(r, g, b, bgR, bgG, bgB);
+    if (!isMagentaBg) return d < 20;
+    return d < 42 && b > bgB - 32 && b > g + 70 && g < bgG + 36;
+  };
+
+  const total = width * height;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const trySeed = (x: number, y: number) => {
+    const pos = y * width + x;
+    if (visited[pos]) return;
+    const idx = pos * 4;
+    if (isBgPixel(data[idx], data[idx + 1], data[idx + 2], data[idx + 3])) {
+      visited[pos] = 1;
+      queue[tail++] = pos;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    trySeed(x, 0);
+    trySeed(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    trySeed(0, y);
+    trySeed(width - 1, y);
+  }
+
+  while (head < tail) {
+    const pos = queue[head++];
+    data[pos * 4 + 3] = 0;
+    const x = pos % width;
+    const y = (pos - x) / width;
+
+    if (x > 0) trySeed(x - 1, y);
+    if (x + 1 < width) trySeed(x + 1, y);
+    if (y > 0) trySeed(x, y - 1);
+    if (y + 1 < height) trySeed(x, y + 1);
+  }
+
+  // Enclosed pockets (e.g., magenta trapped inside curved slash arcs or between legs)
+  for (let pos = 0; pos < total; pos++) {
+    if (visited[pos]) continue;
+    const idx = pos * 4;
+    if (data[idx + 3] === 0) continue;
+    if (isPureMagentaPocket(data[idx], data[idx + 1], data[idx + 2], data[idx + 3])) {
+      visited[pos] = 1;
+      head = 0;
+      tail = 0;
+      queue[tail++] = pos;
+      while (head < tail) {
+        const cur = queue[head++];
+        data[cur * 4 + 3] = 0;
+        const cx = cur % width;
+        const cy = (cur - cx) / width;
+        const neighbors = [
+          cx > 0 ? cur - 1 : -1,
+          cx + 1 < width ? cur + 1 : -1,
+          cy > 0 ? cur - width : -1,
+          cy + 1 < height ? cur + width : -1,
+        ];
+        for (const nb of neighbors) {
+          if (nb < 0 || visited[nb]) continue;
+          const nIdx = nb * 4;
+          if (data[nIdx + 3] === 0) continue;
+          if (isBgPixel(data[nIdx], data[nIdx + 1], data[nIdx + 2], data[nIdx + 3])) {
+            visited[nb] = 1;
+            queue[tail++] = nb;
+          }
+        }
+      }
+    }
+  }
+
+  // 2-Pass Edge Halo Cleanup
+  if (isMagentaBg) {
+    for (let pass = 0; pass < 2; pass++) {
+      const toErase: number[] = [];
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const pos = y * width + x;
+          const idx = pos * 4;
+          if (data[idx + 3] === 0) continue;
+
+          let touchesTransparent = false;
+          for (let dy = -1; dy <= 1 && !touchesTransparent; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= height) { touchesTransparent = true; break; }
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx;
+              if (nx < 0 || nx >= width) { touchesTransparent = true; break; }
+              if (data[(ny * width + nx) * 4 + 3] === 0) {
+                touchesTransparent = true;
+                break;
+              }
+            }
+          }
+          if (!touchesTransparent) continue;
+
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const magentaExcess = Math.min(r, b) - g;
+          const d = colorDist(r, g, b, bgR, bgG, bgB);
+
+          if (
+            (d < 74 && b > g + 48 && b > bgB - 55) ||
+            (magentaExcess > 40 && b > bgB - 48 && Math.abs(r - b) < 80 && (r + b) > 220)
+          ) {
+            toErase.push(pos);
+          }
+        }
+      }
+      for (const pos of toErase) {
+        data[pos * 4 + 3] = 0;
+      }
+    }
+
+    // Pass 3: Decontaminate mild magenta spill on dark outline edges
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const pos = y * width + x;
+        const idx = pos * 4;
+        if (data[idx + 3] === 0) continue;
+
+        let touchesTransparent = false;
+        if (
+          (x > 0 && data[(pos - 1) * 4 + 3] === 0) ||
+          (x + 1 < width && data[(pos + 1) * 4 + 3] === 0) ||
+          (y > 0 && data[(pos - width) * 4 + 3] === 0) ||
+          (y + 1 < height && data[(pos + width) * 4 + 3] === 0)
+        ) {
+          touchesTransparent = true;
+        }
+        if (!touchesTransparent) continue;
+
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const magentaExcess = Math.min(r, b) - g;
+
+        if (magentaExcess > 16 && Math.abs(r - b) < 65) {
+          let sr = 0, sg = 0, sb = 0, count = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const ny = y + dy;
+            if (ny < 0 || ny >= height) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              if (nx < 0 || nx >= width) continue;
+              const nIdx = (ny * width + nx) * 4;
+              if (data[nIdx + 3] === 0) continue;
+              const nr = data[nIdx], ng = data[nIdx + 1], nb = data[nIdx + 2];
+              if (Math.min(nr, nb) - ng <= 14) {
+                sr += nr; sg += ng; sb += nb; count++;
+              }
+            }
+          }
+          if (count > 0) {
+            data[idx] = Math.round(sr / count);
+            data[idx + 1] = Math.round(sg / count);
+            data[idx + 2] = Math.round(sb / count);
+          } else {
+            data[idx] = Math.max(18, Math.round(r - magentaExcess * 0.75));
+            data[idx + 2] = Math.max(24, Math.round(b - magentaExcess * 0.55));
+          }
+        }
+      }
+    }
+  }
+
+  // Clear tiny top-left corner artifact marks (within ~18px of raw sheet origin)
+  const cornerClear = Math.min(18, Math.floor(width * 0.025), Math.floor(height * 0.025));
+  for (let y = 0; y < cornerClear; y++) {
+    for (let x = 0; x < cornerClear; x++) {
+      const idx = (y * width + x) * 4;
+      data[idx] = 0;
+      data[idx + 1] = 0;
+      data[idx + 2] = 0;
+      data[idx + 3] = 0;
+    }
+  }
+
+  for (let pos = 0; pos < total; pos++) {
+    const idx = pos * 4;
+    if (data[idx + 3] === 0) {
+      data[idx] = 0;
+      data[idx + 1] = 0;
+      data[idx + 2] = 0;
+    } else {
+      data[idx + 3] = 255;
+    }
+  }
+
+  return [bgR, bgG, bgB];
+}
+
+function findForegroundBands(density: Uint32Array, minDensity: number, minBandSpan: number): Band[] {
+  const bands: Band[] = [];
+  let inBand = false;
+  let start = 0;
+
+  for (let i = 0; i < density.length; i++) {
+    if (density[i] >= minDensity) {
+      if (!inBand) {
+        inBand = true;
+        start = i;
+      }
+    } else if (inBand) {
+      bands.push({ start, end: i - 1 });
+      inBand = false;
+    }
+  }
+  if (inBand) bands.push({ start, end: density.length - 1 });
+
+  const merged: Band[] = [];
+  for (const b of bands) {
+    if (merged.length > 0 && b.start - merged[merged.length - 1].end <= 4) {
+      merged[merged.length - 1].end = b.end;
+    } else {
+      merged.push({ ...b });
+    }
+  }
+
+  return merged.filter((b) => b.end - b.start + 1 >= minBandSpan);
+}
+
+function cutsFromBandsOrFallback(
+  density: Uint32Array,
+  length: number,
+  expectedCount: number,
+): { cuts: number[]; detectedCount: number } {
+  const minBandSpan = Math.max(12, Math.floor(length / (expectedCount * 4.5)));
+  const bands = findForegroundBands(density, 3, minBandSpan);
+
+  if (expectedCount === 1) {
+    return { cuts: [0, length], detectedCount: bands.length };
+  }
+
+  if (bands.length === expectedCount) {
+    const cuts: number[] = [0];
+    for (let i = 0; i < bands.length - 1; i++) {
+      cuts.push(Math.floor((bands[i].end + bands[i + 1].start) / 2));
+    }
+    cuts.push(length);
+    return { cuts, detectedCount: bands.length };
+  }
+
+  const cuts: number[] = [0];
+  const cellSpan = length / expectedCount;
+  const searchRadius = Math.max(4, Math.floor(cellSpan * 0.16));
+
+  for (let i = 1; i < expectedCount; i++) {
+    const nominal = Math.round(i * cellSpan);
+    const lo = Math.max(cuts[i - 1] + Math.floor(cellSpan * 0.45), nominal - searchRadius);
+    const hi = Math.min(length - 2, nominal + searchRadius);
+
+    let bestPos = nominal;
+    let bestScore = Number.POSITIVE_INFINITY;
+    for (let p = lo; p <= hi; p++) {
+      const d3 =
+        density[p] +
+        (p > 0 ? density[p - 1] : 0) +
+        (p + 1 < length ? density[p + 1] : 0);
+      const driftPenalty = Math.abs(p - nominal) * 0.012;
+      const score = d3 + driftPenalty;
+      if (score < bestScore) {
+        bestScore = score;
+        bestPos = p;
+      }
+    }
+    cuts.push(bestPos);
+  }
+  cuts.push(length);
+  return { cuts, detectedCount: bands.length };
+}
+
+async function inspectGridBands(
+  rawPngBuffer: Buffer,
+  expectedCols: number,
+  expectedRows: number,
+): Promise<{ detectedCols: number; detectedRows: number; hasDoubleSpriteBand: boolean }> {
+  const { data, info } = await sharp(rawPngBuffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const sheet: RawImage = {
+    data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+    width: info.width,
+    height: info.height,
+  };
+  autoChromaKey(sheet);
+
+  const colDensity = new Uint32Array(sheet.width);
+  const rowDensity = new Uint32Array(sheet.height);
+  for (let y = 0; y < sheet.height; y++) {
+    const rowOff = y * sheet.width;
+    let rSum = 0;
+    for (let x = 0; x < sheet.width; x++) {
+      if (sheet.data[(rowOff + x) * 4 + 3] > 0) {
+        colDensity[x]++;
+        rSum++;
+      }
+    }
+    rowDensity[y] = rSum;
+  }
+
+  const rowRes = cutsFromBandsOrFallback(rowDensity, sheet.height, expectedRows);
+  const colRes = cutsFromBandsOrFallback(colDensity, sheet.width, expectedCols);
+
+  // Detect merged double-sprite bands in 4x1 strips (e.g. 2 sprites overlapping in 1 cell)
+  let hasDoubleSpriteBand = false;
+  if (expectedRows === 1 && expectedCols === 4) {
+    const minBandSpan = Math.max(12, Math.floor(sheet.width / (expectedCols * 4.5)));
+    const colBands = findForegroundBands(colDensity, 3, minBandSpan);
+    if (colBands.length === expectedCols) {
+      const spans = colBands.map((b) => b.end - b.start + 1);
+      const medSpan = Math.max(1, median(spans));
+      const maxSpan = Math.max(...spans);
+      if (maxSpan > medSpan * 1.75) {
+        hasDoubleSpriteBand = true;
+      }
+    }
+  }
+
+  return {
+    detectedCols: colRes.detectedCount,
+    detectedRows: rowRes.detectedCount,
+    hasDoubleSpriteBand,
+  };
+}
+
+function findGridCutsPerRow(
+  img: RawImage,
+  cols: number,
+  rows: number,
+): { yCuts: number[]; xCutsPerRow: number[][] } {
+  const { data, width, height } = img;
+  const rowDensity = new Uint32Array(height);
+  for (let y = 0; y < height; y++) {
+    let rSum = 0;
+    const rowOffset = y * width;
+    for (let x = 0; x < width; x++) {
+      if (data[(rowOffset + x) * 4 + 3] > 0) rSum++;
+    }
+    rowDensity[y] = rSum;
+  }
+
+  const { cuts: yCuts } = cutsFromBandsOrFallback(rowDensity, height, rows);
+  const xCutsPerRow: number[][] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const y0 = yCuts[r];
+    const y1 = yCuts[r + 1];
+    const rowColDensity = new Uint32Array(width);
+    for (let y = y0; y < y1; y++) {
+      const rowOffset = y * width;
+      for (let x = 0; x < width; x++) {
+        if (data[(rowOffset + x) * 4 + 3] > 0) rowColDensity[x]++;
+      }
+    }
+    const { cuts: xCuts } = cutsFromBandsOrFallback(rowColDensity, width, cols);
+    xCutsPerRow.push(xCuts);
+  }
+
+  return { yCuts, xCutsPerRow };
+}
+
+function extractSubImage(img: RawImage, x0: number, y0: number, x1: number, y1: number): RawImage {
+  const w = Math.max(1, x1 - x0);
+  const h = Math.max(1, y1 - y0);
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const srcStart = ((y0 + y) * img.width + x0) * 4;
+    const dstStart = y * w * 4;
+    out.set(img.data.subarray(srcStart, srcStart + w * 4), dstStart);
+  }
+  return { data: out, width: w, height: h };
+}
+
+function despeckleCell(cell: RawImage): void {
+  const { data, width, height } = cell;
+  const total = width * height;
+  const labels = new Int32Array(total);
+  const compSizes: number[] = [0];
+  const queue = new Int32Array(total);
+  let nextLabel = 1;
+
+  for (let pos = 0; pos < total; pos++) {
+    if (labels[pos] !== 0 || data[pos * 4 + 3] === 0) continue;
+    const label = nextLabel++;
+    let head = 0;
+    let tail = 0;
+    labels[pos] = label;
+    queue[tail++] = pos;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const cx = cur % width;
+      const cy = (cur - cx) / width;
+
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = cy + dy;
+        if (ny < 0 || ny >= height) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx;
+          if (nx < 0 || nx >= width) continue;
+          const nb = ny * width + nx;
+          if (labels[nb] === 0 && data[nb * 4 + 3] > 0) {
+            labels[nb] = label;
+            queue[tail++] = nb;
+          }
+        }
+      }
+    }
+    compSizes.push(tail);
+  }
+
+  let maxComp = 0;
+  for (let i = 1; i < compSizes.length; i++) {
+    if (compSizes[i] > maxComp) maxComp = compSizes[i];
+  }
+  if (maxComp === 0) return;
+
+  const minKeep = Math.max(8, Math.floor(maxComp * 0.004));
+  for (let pos = 0; pos < total; pos++) {
+    const lbl = labels[pos];
+    if (lbl > 0 && compSizes[lbl] < minKeep) {
+      const idx = pos * 4;
+      data[idx] = 0;
+      data[idx + 1] = 0;
+      data[idx + 2] = 0;
+      data[idx + 3] = 0;
+    }
+  }
+}
+
+function measureCellBBox(cell: RawImage): BBox | null {
+  const { data, width, height } = cell;
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  let pixelCount = 0;
+  let allXSum = 0;
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      if (data[(rowOff + x) * 4 + 3] > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        allXSum += x;
+        pixelCount++;
+      }
+    }
+  }
+
+  if (pixelCount === 0 || maxX < minX || maxY < minY) return null;
+
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+
+  const feetTopY = Math.max(minY, maxY - Math.max(2, Math.floor(bh * 0.16)));
+  let feetXSum = 0;
+  let feetCount = 0;
+  for (let y = feetTopY; y <= maxY; y++) {
+    const rowOff = y * width;
+    for (let x = minX; x <= maxX; x++) {
+      if (data[(rowOff + x) * 4 + 3] > 0) {
+        feetXSum += x;
+        feetCount++;
+      }
+    }
+  }
+
+  const bodyCenterX = allXSum / pixelCount - minX;
+  const feetCenterX = feetCount > 0 ? feetXSum / feetCount - minX : bw / 2;
+  const anchorX = feetCenterX * 0.65 + bodyCenterX * 0.35;
+
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: bw,
+    height: bh,
+    anchorX,
+    pixelCount,
+  };
+}
+
+/**
+ * Slices a raw Gemini grid/strip PNG into `cols × rows` cleaned, chroma-keyed,
+ * uniformly scaled, bottom-center feet-aligned `targetSize × targetSize` transparent
+ * PNGs using nearest-neighbor downscaling.
+ */
+async function sliceAndCleanSheet(
+  rawPngBuffer: Buffer,
+  cols: number,
+  rows: number,
+  targetSize: number,
+  isAttack: boolean,
+): Promise<{ cells: Buffer[][]; sampledBg: [number, number, number] }> {
+  const { data, info } = await sharp(rawPngBuffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const sheet: RawImage = {
+    data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+    width: info.width,
+    height: info.height,
+  };
+
+  const sampledBg = autoChromaKey(sheet);
+  const { yCuts, xCutsPerRow } = findGridCutsPerRow(sheet, cols, rows);
+
+  const extracted: { sub: RawImage; bbox: BBox | null }[][] = [];
+  const heights: number[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const rowList: { sub: RawImage; bbox: BBox | null }[] = [];
+    const xCuts = xCutsPerRow[r];
+    for (let c = 0; c < cols; c++) {
+      const sub = extractSubImage(sheet, xCuts[c], yCuts[r], xCuts[c + 1], yCuts[r + 1]);
+      despeckleCell(sub);
+      const bbox = measureCellBBox(sub);
+      if (bbox) heights.push(bbox.height);
+      rowList.push({ sub, bbox });
+    }
+    extracted.push(rowList);
+  }
+
+  // For attack strips, compute body height from the non-tallest frames (so a tall overhead
+  // slash arc on Frame 2 doesn't inflate the reference height and shrink the knight).
+  const sortedH = [...heights].sort((a, b) => a - b);
+  const refBodyH =
+    isAttack && sortedH.length >= 3
+      ? Math.max(1, median(sortedH.slice(0, sortedH.length - 1)))
+      : Math.max(1, median(sortedH));
+  const targetCharH = Math.round(targetSize * 0.84);
+  const uniformScale = targetCharH / refBodyH;
+  const bottomPad = Math.max(2, Math.round(targetSize * 0.03));
+  const maxInner = targetSize - 2;
+
+  const outCells: Buffer[][] = [];
+
+  for (let r = 0; r < rows; r++) {
+    const outRow: Buffer[] = [];
+    for (let c = 0; c < cols; c++) {
+      const { sub, bbox } = extracted[r][c];
+      if (!bbox) {
+        const empty = await sharp({
+          create: {
+            width: targetSize,
+            height: targetSize,
+            channels: 4,
+            background: { r: 0, g: 0, b: 0, alpha: 0 },
+          },
+        })
+          .png()
+          .toBuffer();
+        outRow.push(empty);
+        continue;
+      }
+
+      const cropped = extractSubImage(sub, bbox.minX, bbox.minY, bbox.maxX + 1, bbox.maxY + 1);
+      // In attack frames, cap how much a wide horizontal slash VFX can shrink the knight body
+      // (preserve at least 90% of uniform body scale; extreme slash tips clip cleanly at cell edge).
+      const fitScale = Math.min(uniformScale, maxInner / bbox.width, maxInner / bbox.height);
+      const cellScale = isAttack
+        ? Math.min(uniformScale, Math.max(fitScale, uniformScale * 0.90))
+        : fitScale;
+      const dstW = Math.max(1, Math.round(bbox.width * cellScale));
+      const dstH = Math.max(1, Math.round(bbox.height * cellScale));
+
+      const resizedRaw = await sharp(Buffer.from(cropped.data), {
+        raw: { width: cropped.width, height: cropped.height, channels: 4 },
+      })
+        .resize(dstW, dstH, {
+          kernel: sharp.kernel.nearest,
+          fit: 'fill',
+        })
+        .ensureAlpha()
+        .raw()
+        .toBuffer();
+
+      const resizedPx = new Uint8Array(resizedRaw.buffer, resizedRaw.byteOffset, resizedRaw.byteLength);
+      for (let i = 0; i < resizedPx.length; i += 4) {
+        if (resizedPx[i + 3] < 128) {
+          resizedPx[i] = 0;
+          resizedPx[i + 1] = 0;
+          resizedPx[i + 2] = 0;
+          resizedPx[i + 3] = 0;
+        } else {
+          resizedPx[i + 3] = 255;
+        }
+      }
+
+      const scaledAnchorX = bbox.anchorX * cellScale;
+      // Place centered on feet/torso anchor; allow wide attack slash tips to clip gently at edges
+      const offsetX =
+        dstW <= targetSize
+          ? Math.max(0, Math.min(targetSize - dstW, Math.round(targetSize / 2 - scaledAnchorX)))
+          : Math.round(targetSize / 2 - scaledAnchorX);
+      const offsetY =
+        dstH <= targetSize
+          ? Math.max(0, Math.min(targetSize - dstH, targetSize - bottomPad - dstH))
+          : targetSize - bottomPad - dstH;
+
+      const cellCanvas = new Uint8Array(targetSize * targetSize * 4);
+      for (let y = 0; y < dstH; y++) {
+        const dstY = offsetY + y;
+        if (dstY < 0 || dstY >= targetSize) continue;
+        for (let x = 0; x < dstW; x++) {
+          const dstX = offsetX + x;
+          if (dstX < 0 || dstX >= targetSize) continue;
+          const srcIdx = (y * dstW + x) * 4;
+          const dstIdx = (dstY * targetSize + dstX) * 4;
+          cellCanvas[dstIdx] = resizedPx[srcIdx];
+          cellCanvas[dstIdx + 1] = resizedPx[srcIdx + 1];
+          cellCanvas[dstIdx + 2] = resizedPx[srcIdx + 2];
+          cellCanvas[dstIdx + 3] = resizedPx[srcIdx + 3];
+        }
+      }
+
+      const cellPng = await sharp(Buffer.from(cellCanvas), {
+        raw: { width: targetSize, height: targetSize, channels: 4 },
+      })
+        .png({ compressionLevel: 9 })
+        .toBuffer();
+
+      outRow.push(cellPng);
+    }
+    outCells.push(outRow);
+  }
+
+  return { cells: outCells, sampledBg };
+}
+
+/**
+ * Composites a single transparent base/<dir>.png onto a flat pure `#FF00FF`
+ * magenta square before sending as inlineData to Gemini so alpha edges never
+ * render black/white and Gemini inherits the exact chroma background.
+ */
+async function prepareReferenceForGemini(baseDirPngPath: string): Promise<Buffer> {
+  const spriteBuf = await fs.readFile(baseDirPngPath);
+  const meta = await sharp(spriteBuf).metadata();
+  const w = meta.width ?? BASE_REF_SIZE;
+  const h = meta.height ?? BASE_REF_SIZE;
+  return sharp({
+    create: {
+      width: w,
+      height: h,
+      channels: 4,
+      background: { r: 255, g: 0, b: 255, alpha: 1 },
+    },
+  })
+    .composite([{ input: spriteBuf, left: 0, top: 0 }])
+    .png()
+    .toBuffer();
+}
+
+/**
+ * Stitches a brand-new transparent `(size * 4) × (size * 8)` RGBA atlas from
+ * `.cache/characters/<name>/<motion>/{S,SW,W,NW,N,NE,E,SE}_{0..3}.png`.
+ */
+async function stitchMotionAtlas(
+  motionCacheDir: string,
+  outPath: string,
+  size: number,
+): Promise<void> {
+  const atlasW = size * FRAMES_PER_DIR;
+  const atlasH = size * DIRECTIONS.length;
+  const overlays: OverlayOptions[] = [];
+
   for (let row = 0; row < DIRECTIONS.length; row++) {
     const dir = DIRECTIONS[row];
-    const rowFrames = framesByDir.get(dir)!;
-    for (let col = 0; col < COLS; col++) {
-      composites.push({
-        input: rowFrames[col],
+    for (let col = 0; col < FRAMES_PER_DIR; col++) {
+      const framePath = path.join(motionCacheDir, `${dir}_${col}.png`);
+      if (!(await fileExists(framePath))) {
+        throw new Error(`Missing sliced frame for stitching: ${framePath}`);
+      }
+      const buf = await fs.readFile(framePath);
+      overlays.push({
+        input: buf,
         left: col * size,
         top: row * size,
       });
     }
   }
 
+  await ensureDir(path.dirname(outPath));
   await sharp({
     create: {
       width: atlasW,
@@ -1452,102 +1409,441 @@ async function stitchAtlas(
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     },
   })
-    .composite(composites)
-    .png({ compressionLevel: 9, palette: false })
-    .toFile(outputPath);
-
-  const meta = await sharp(outputPath).metadata();
-  if (meta.width !== atlasW || meta.height !== atlasH) {
-    throw new Error(`Atlas dimension mismatch: got ${meta.width}x${meta.height}, expected ${atlasW}x${atlasH}`);
-  }
-  return outputPath;
+    .composite(overlays)
+    .png({ compressionLevel: 9 })
+    .toFile(outPath);
 }
 
-async function main(): Promise<void> {
-  const cli = parseCliArgs();
-  const traits = parseCharacterDescription(cli.desc);
+// ── Pipeline Steps ───────────────────────────────────────────────────────────
 
-  const charCacheDir = path.resolve(process.cwd(), '.cache/characters', cli.name);
-  const outputDir = path.resolve(process.cwd(), 'public/sprites', cli.name);
-  const atlasW = cli.size * COLS;
-  const atlasH = cli.size * ROWS;
+async function hasAllBaseDirRefs(baseDir: string): Promise<boolean> {
+  for (const dir of DIRECTIONS) {
+    if (!(await fileExists(path.join(baseDir, `${dir}.png`)))) return false;
+  }
+  return true;
+}
 
-  console.log('====================================================================');
-  console.log(`  AETHERIA — Local 8-POV Modular Character Generator (${cli.name})`);
-  console.log('====================================================================');
-  console.log(`Prompt:     "${cli.desc}"`);
-  console.log(`Frame Size: ${cli.size}x${cli.size}px -> Atlas ${atlasW}x${atlasH}px (4 cols x 8 rows)`);
-  console.log(`Targets:    ${Array.from(cli.targets).join(', ')} (force=${cli.force})`);
-  console.log(
-    `Traits:     species=${traits.species}, outfit=${traits.outfit}, weapon=${traits.weapon}, offhand=${traits.offhand}, headgear=${traits.headgear}, cape=${traits.hasCape}, horns=${traits.hasHorns}`,
-  );
-  console.log(
-    `Palette:    armor=${traits.armorRamp.base}, cape=${traits.capeRamp.base}, hair=${traits.hairRamp.base}, weapon=${traits.weaponRamp.base}, outline=${traits.outlineHex}\n`,
-  );
-
-  // 1. Base static stances (8 POVs)
-  if (cli.targets.has('base')) {
-    const baseDir = path.join(charCacheDir, 'base');
-    await fs.mkdir(baseDir, { recursive: true });
-    let generated = 0;
-    let cached = 0;
-
-    for (const dir of DIRECTIONS) {
-      const fp = path.join(baseDir, `${dir}.png`);
-      if (!cli.force && (await fileExists(fp))) {
-        cached++;
-        continue;
-      }
-      const png = await renderModularFramePng(traits, dir, 'base', 0, cli.size);
-      await fs.writeFile(fp, png);
-      generated++;
+async function runSingleBaseDirStep(
+  ai: GoogleGenAI | null,
+  modelCandidates: string[],
+  opts: CliOptions,
+  rawDir: string,
+  baseDir: string,
+  targetDirs: readonly DirCode[],
+): Promise<void> {
+  if (opts.dryRun) {
+    for (const dir of targetDirs) {
+      const neighbors = BASE_NEIGHBOR_REFS[dir];
+      console.log(
+        `  [DRY-RUN] Step 1 (BASE ${dir.padEnd(2, ' ')} 1x1, 1:1, refs=base/${neighbors.join('+')}.png) -> ${path.relative(process.cwd(), path.join(baseDir, `${dir}.png`))}`,
+      );
     }
-    console.log(
-      `  [BASE]   .cache/characters/${cli.name}/base/ -> ${generated} generated, ${cached} cached`,
-    );
+    return;
   }
 
-  // 2. Strictly isolated motion sheets (`idle`, `walk`, `attack`)
-  const motions: MotionName[] = ['idle', 'walk', 'attack'];
-  for (const motion of motions) {
-    if (!cli.targets.has(motion)) continue;
+  await ensureDir(rawDir);
+  await ensureDir(baseDir);
 
-    const motionDir = path.join(charCacheDir, motion);
-    await fs.mkdir(motionDir, { recursive: true });
-    const framesByDir = new Map<DirName, Buffer[]>();
-    let generated = 0;
-    let cached = 0;
+  for (const dir of targetDirs) {
+    const rawSinglePath = path.join(rawDir, `base_${dir}.png`);
+    const outRefPath = path.join(baseDir, `${dir}.png`);
+    const needGenerate = !opts.stitchOnly && (opts.force || !(await fileExists(rawSinglePath)));
 
-    for (const dir of DIRECTIONS) {
-      const rowBufs: Buffer[] = [];
-      for (let col = 0; col < COLS; col++) {
-        const fp = path.join(motionDir, `${dir}_${col}.png`);
-        if (!cli.force && (await fileExists(fp))) {
-          rowBufs.push(await fs.readFile(fp));
-          cached++;
-        } else {
-          const png = await renderModularFramePng(traits, dir, motion, col, cli.size);
-          await fs.writeFile(fp, png);
-          rowBufs.push(png);
-          generated++;
+    let rawBuf: Buffer;
+    if (needGenerate) {
+      if (!ai) throw new Error('Gemini client not initialized.');
+      const neighbors = BASE_NEIGHBOR_REFS[dir];
+      const existingNeighbors: DirCode[] = [];
+      const refBufs: Buffer[] = [];
+      for (const nb of neighbors) {
+        const nbPath = path.join(baseDir, `${nb}.png`);
+        if (await fileExists(nbPath)) {
+          existingNeighbors.push(nb);
+          refBufs.push(await prepareReferenceForGemini(nbPath));
         }
       }
-      framesByDir.set(dir, rowBufs);
+      if (refBufs.length === 0) {
+        throw new Error(`No neighbor base references found in ${baseDir} to generate base/${dir}.png.`);
+      }
+      const prompt = buildSingleBaseDirPrompt(opts.desc, dir, existingNeighbors);
+      console.log(
+        `  [BASE  ] [${dir.padEnd(2, ' ')}] Calling Gemini (1x1 single POV, 1:1, refs=${existingNeighbors.map((d) => `${d}.png`).join(' + ')})...`,
+      );
+      const { buffer, modelUsed } = await generateGeminiImage(
+        ai,
+        modelCandidates,
+        prompt,
+        '1:1',
+        refBufs,
+        `${opts.name}:base:${dir}`,
+        { cols: 1, rows: 1 },
+      );
+      await fs.writeFile(rawSinglePath, buffer);
+      rawBuf = buffer;
+      console.log(
+        `  [BASE  ] [${dir.padEnd(2, ' ')}] Saved raw single-POV base (${modelUsed}) -> ${path.relative(process.cwd(), rawSinglePath)}`,
+      );
+    } else {
+      if (!(await fileExists(rawSinglePath))) {
+        throw new Error(`Missing cached raw single base image: ${rawSinglePath}`);
+      }
+      rawBuf = await fs.readFile(rawSinglePath);
+      console.log(`  [BASE  ] [${dir.padEnd(2, ' ')}] Re-processing cached single base -> ${path.relative(process.cwd(), rawSinglePath)}`);
     }
 
-    const outPath = await stitchAtlas(motion, framesByDir, cli.size, outputDir);
+    const { cells, sampledBg } = await sliceAndCleanSheet(rawBuf, 1, 1, BASE_REF_SIZE, false);
+    await fs.writeFile(outRefPath, cells[0][0]);
     console.log(
-      `  [${motion.toUpperCase().padEnd(6)}] ${path.relative(process.cwd(), outPath)} (${atlasW}x${atlasH}px, 32 frames: ${generated} new, ${cached} cached)`,
+      `  [BASE  ] [${dir.padEnd(2, ' ')}] Saved cleaned ref (${BASE_REF_SIZE}x${BASE_REF_SIZE}px, bg=rgb(${sampledBg.join(',')})) -> ${path.relative(process.cwd(), outRefPath)}`,
     );
   }
+}
 
-  console.log('\n====================================================================');
-  console.log(`  DONE! Character "${cli.name}" ready in public/sprites/${cli.name}/`);
-  console.log('====================================================================');
+async function runBaseStep(
+  ai: GoogleGenAI | null,
+  modelCandidates: string[],
+  opts: CliOptions,
+  rawDir: string,
+  baseDir: string,
+  forceRegenerateRaw: boolean,
+): Promise<void> {
+  // Targeted per-direction base regeneration (e.g. --only=base --dir=NE,NW --force)
+  if (opts.targets.has('base') && opts.dirFilterExplicit) {
+    const targetDirs = DIRECTIONS.filter((d) => opts.dirs.has(d));
+    await runSingleBaseDirStep(ai, modelCandidates, opts, rawDir, baseDir, targetDirs);
+    return;
+  }
+
+  const rawBasePath = path.join(rawDir, 'base.png');
+  const prompt = buildBasePrompt(opts.desc);
+
+  if (opts.dryRun) {
+    console.log(`  [DRY-RUN] Step 1 (BASE 4x2, 16:9) -> ${path.relative(process.cwd(), rawBasePath)}`);
+    console.log(`            Slice 8 refs -> ${path.relative(process.cwd(), baseDir)}/{${DIRECTIONS.join(',')}}.png (${BASE_REF_SIZE}x${BASE_REF_SIZE}px)`);
+    return;
+  }
+
+  await ensureDir(rawDir);
+  await ensureDir(baseDir);
+
+  let rawBuf: Buffer;
+  const needGenerate = !opts.stitchOnly && (forceRegenerateRaw || !(await fileExists(rawBasePath)));
+
+  if (needGenerate) {
+    if (!ai) throw new Error('Gemini client not initialized.');
+    console.log(`  [BASE  ] Calling Gemini (4x2 8-POV turnaround, 16:9)...`);
+    const { buffer, modelUsed } = await generateGeminiImage(
+      ai,
+      modelCandidates,
+      prompt,
+      '16:9',
+      undefined,
+      `${opts.name}:base`,
+      { cols: 4, rows: 2 },
+    );
+    const idx = modelCandidates.indexOf(modelUsed);
+    if (idx > 0) {
+      modelCandidates.splice(idx, 1);
+      modelCandidates.unshift(modelUsed);
+    }
+    await fs.writeFile(rawBasePath, buffer);
+    rawBuf = buffer;
+    console.log(`  [BASE  ] Saved raw turnaround (${modelUsed}) -> ${path.relative(process.cwd(), rawBasePath)}`);
+  } else {
+    if (!(await fileExists(rawBasePath))) {
+      throw new Error(`Missing cached raw base sheet: ${rawBasePath} (run with --only=base first).`);
+    }
+    rawBuf = await fs.readFile(rawBasePath);
+    console.log(`  [BASE  ] Using cached raw turnaround -> ${path.relative(process.cwd(), rawBasePath)}`);
+  }
+
+  if (forceRegenerateRaw) {
+    await clearDirPngs(baseDir);
+  }
+
+  // Save crisp high-res single-direction reference PNGs for Step 2 inlineData
+  const { cells, sampledBg } = await sliceAndCleanSheet(rawBuf, 4, 2, BASE_REF_SIZE, false);
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 4; c++) {
+      const dir = BASE_GRID_ORDER[r][c];
+      await fs.writeFile(path.join(baseDir, `${dir}.png`), cells[r][c]);
+    }
+  }
+  console.log(
+    `  [BASE  ] Sliced 8 single-POV refs (${BASE_REF_SIZE}x${BASE_REF_SIZE}px, bg=rgb(${sampledBg.join(',')})) -> ${path.relative(process.cwd(), baseDir)}/{S..SE}.png`,
+  );
+}
+
+/**
+ * Computes mean RGB difference between two same-size RGBA PNGs over opaque pixels.
+ * Used to verify that `base/NW.png` is actually a back view rather than an accidentally
+ * duplicated front view (`base/S.png`).
+ */
+async function imageRgbDiff(pathA: string, pathB: string): Promise<number> {
+  const [a, b] = await Promise.all([
+    sharp(pathA).resize(64, 64, { kernel: sharp.kernel.nearest }).ensureAlpha().raw().toBuffer(),
+    sharp(pathB).resize(64, 64, { kernel: sharp.kernel.nearest }).ensureAlpha().raw().toBuffer(),
+  ]);
+  let sum = 0;
+  let count = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    if (a[i + 3] < 128 && b[i + 3] < 128) continue;
+    sum +=
+      Math.abs(a[i] - b[i]) +
+      Math.abs(a[i + 1] - b[i + 1]) +
+      Math.abs(a[i + 2] - b[i + 2]);
+    count++;
+  }
+  return count > 0 ? sum / (count * 3) : 255;
+}
+
+/**
+ * Resolves the cleanest single-direction base reference image for Gemini.
+ * For back-diagonal views (`NW` / `NE`), if the sliced turnaround cell resembles
+ * front view (`S`) much more than back view (`N`), automatically substitutes
+ * `base/N.png` so Gemini never hallucinates a front-facing back attack/idle.
+ */
+async function resolveSafeBaseReference(baseDir: string, dir: DirCode): Promise<{ refPath: string; substituted: boolean }> {
+  const directPath = path.join(baseDir, `${dir}.png`);
+  if (dir !== 'NW' && dir !== 'NE') {
+    return { refPath: directPath, substituted: false };
+  }
+  const southPath = path.join(baseDir, 'S.png');
+  const northPath = path.join(baseDir, 'N.png');
+  if (
+    (await fileExists(directPath)) &&
+    (await fileExists(southPath)) &&
+    (await fileExists(northPath))
+  ) {
+    const [diffToS, diffToN] = await Promise.all([
+      imageRgbDiff(directPath, southPath),
+      imageRgbDiff(directPath, northPath),
+    ]);
+    if (diffToS < diffToN * 0.85) {
+      return { refPath: northPath, substituted: true };
+    }
+  }
+  return { refPath: directPath, substituted: false };
+}
+
+/**
+ * Horizontally mirrors left-facing frames to produce right-facing frames:
+ *   Row 5 (NE) = flop(Row 3 NW)
+ *   Row 6 (E)  = flop(Row 2 W)
+ *   Row 7 (SE) = flop(Row 1 SW)
+ */
+async function mirrorRightFrames(motionCacheDir: string, mirrorDirs: readonly DirCode[]): Promise<void> {
+  for (const dstDir of mirrorDirs) {
+    const srcDir = MIRROR_SOURCE_MAP[dstDir];
+    if (!srcDir) continue;
+    for (let col = 0; col < FRAMES_PER_DIR; col++) {
+      const srcPath = path.join(motionCacheDir, `${srcDir}_${col}.png`);
+      const dstPath = path.join(motionCacheDir, `${dstDir}_${col}.png`);
+      if (!(await fileExists(srcPath))) {
+        throw new Error(`Cannot mirror ${dstDir}_${col}.png: missing source frame ${srcPath}`);
+      }
+      const flipped = await sharp(srcPath).flop().png({ compressionLevel: 9 }).toBuffer();
+      await fs.writeFile(dstPath, flipped);
+    }
+  }
+}
+
+async function runMotionStep(
+  ai: GoogleGenAI | null,
+  modelCandidates: string[],
+  opts: CliOptions,
+  motion: MotionName,
+  rawDir: string,
+  baseDir: string,
+  motionCacheDir: string,
+  outDir: string,
+): Promise<void> {
+  const tag = motion.toUpperCase().padEnd(6, ' ');
+
+  // In --mirror-right mode (default), only generate the 5 core directions (S, SW, W, NW, N)
+  // and mirror NW->NE, W->E, SW->SE horizontally via sharp().flop().
+  const requestedDirs = DIRECTIONS.filter((d) => opts.dirs.has(d));
+  const coreDirsToProcess: DirCode[] = opts.mirrorRight
+    ? CORE_MIRROR_DIRS.filter((d) => opts.dirs.has(d))
+    : requestedDirs;
+
+  // Determine which right-facing directions need mirroring
+  const mirrorDirsToUpdate: DirCode[] = opts.mirrorRight
+    ? (['NE', 'E', 'SE'] as const).filter((dst) => {
+        const src = MIRROR_SOURCE_MAP[dst]!;
+        return !opts.dirFilterExplicit || opts.dirs.has(dst) || opts.dirs.has(src);
+      })
+    : [];
+
+  if (opts.dryRun) {
+    for (const dir of coreDirsToProcess) {
+      console.log(
+        `  [DRY-RUN] Step 2 (${tag} ${dir.padEnd(2, ' ')} 4x1 strip, 21:9, ref=base/${dir}.png) -> ${path.relative(process.cwd(), path.join(rawDir, `${motion}_${dir}.png`))}`,
+      );
+    }
+    if (mirrorDirsToUpdate.length > 0) {
+      const pairs = mirrorDirsToUpdate.map((d) => `${MIRROR_SOURCE_MAP[d]}->${d}`).join(', ');
+      console.log(`  [DRY-RUN] Mirror (${tag}) sharp().flop(): ${pairs}`);
+    }
+    console.log(
+      `  [DRY-RUN] Stitch -> ${path.relative(process.cwd(), path.join(outDir, `${motion}.png`))} (${opts.size * 4}x${opts.size * 8}px)`,
+    );
+    return;
+  }
+
+  await ensureDir(rawDir);
+  await ensureDir(motionCacheDir);
+
+  // Only clear frames for targeted core directions when --force is active
+  if (opts.force && !opts.stitchOnly) {
+    if (!opts.dirFilterExplicit) {
+      await clearDirPngs(motionCacheDir);
+    } else {
+      for (const dir of coreDirsToProcess) {
+        for (let col = 0; col < FRAMES_PER_DIR; col++) {
+          const fp = path.join(motionCacheDir, `${dir}_${col}.png`);
+          if (await fileExists(fp)) await fs.unlink(fp);
+        }
+      }
+    }
+  }
+
+  // Generate / re-process each targeted direction as an isolated 4x1 horizontal strip
+  await runWithConcurrency(coreDirsToProcess, STRIP_CONCURRENCY, async (dir) => {
+    const rawStripPath = path.join(rawDir, `${motion}_${dir}.png`);
+    const needGenerate = !opts.stitchOnly && (opts.force || !(await fileExists(rawStripPath)));
+
+    let rawBuf: Buffer;
+    if (needGenerate) {
+      if (!ai) throw new Error('Gemini client not initialized.');
+      const { refPath, substituted } = await resolveSafeBaseReference(baseDir, dir);
+      if (!(await fileExists(refPath))) {
+        throw new Error(`Missing single-direction base reference: ${refPath}. Run --only=base first.`);
+      }
+      if (substituted) {
+        console.warn(`  [${tag}] [${dir.padEnd(2, ' ')}] base/${dir}.png resembles front view (S); using back-view base/N.png as reference`);
+      }
+      const refOnMagenta = await prepareReferenceForGemini(refPath);
+      const prompt = buildSingleDirStripPrompt(opts.desc, motion, dir);
+
+      console.log(`  [${tag}] [${dir.padEnd(2, ' ')}] Calling Gemini (4x1 locked-POV strip, 21:9, ref=${path.basename(refPath)})...`);
+      const { buffer, modelUsed } = await generateGeminiImage(
+        ai,
+        modelCandidates,
+        prompt,
+        '21:9',
+        refOnMagenta,
+        `${opts.name}:${motion}:${dir}`,
+        { cols: FRAMES_PER_DIR, rows: 1 },
+      );
+      await fs.writeFile(rawStripPath, buffer);
+      rawBuf = buffer;
+      console.log(`  [${tag}] [${dir.padEnd(2, ' ')}] Saved raw 4x1 strip (${modelUsed}) -> ${path.relative(process.cwd(), rawStripPath)}`);
+    } else {
+      if (!(await fileExists(rawStripPath))) {
+        throw new Error(`Missing cached raw 4x1 strip: ${rawStripPath}`);
+      }
+      rawBuf = await fs.readFile(rawStripPath);
+      console.log(`  [${tag}] [${dir.padEnd(2, ' ')}] Re-processing cached 4x1 strip -> ${path.relative(process.cwd(), rawStripPath)}`);
+    }
+
+    const { cells, sampledBg } = await sliceAndCleanSheet(
+      rawBuf,
+      FRAMES_PER_DIR,
+      1,
+      opts.size,
+      motion === 'attack',
+    );
+
+    for (let col = 0; col < FRAMES_PER_DIR; col++) {
+      await fs.writeFile(path.join(motionCacheDir, `${dir}_${col}.png`), cells[0][col]);
+    }
+    console.log(
+      `  [${tag}] [${dir.padEnd(2, ' ')}] Cleaned 4 frames (${opts.size}x${opts.size}px, bg=rgb(${sampledBg.join(',')}))`,
+    );
+  });
+
+  // 5-to-8 Horizontal Mirror Pass (NW->NE, W->E, SW->SE)
+  if (mirrorDirsToUpdate.length > 0) {
+    await mirrorRightFrames(motionCacheDir, mirrorDirsToUpdate);
+    const pairs = mirrorDirsToUpdate.map((d) => `${MIRROR_SOURCE_MAP[d]}->${d}`).join(', ');
+    console.log(`  [${tag}] Mirrored right-facing rows via sharp().flop(): ${pairs}`);
+  }
+
+  // Always stitch full 4x8 atlas from all 8 directions in strict game order
+  const outPath = path.join(outDir, `${motion}.png`);
+  await stitchMotionAtlas(motionCacheDir, outPath, opts.size);
+  console.log(
+    `  [${tag}] Stitched final 8-POV atlas -> ${path.relative(process.cwd(), outPath)} (${opts.size * 4}x${opts.size * 8}px)`,
+  );
+}
+
+// ── Main Entrypoint ──────────────────────────────────────────────────────────
+
+async function main(): Promise<void> {
+  const opts = parseCli(process.argv.slice(2));
+
+  const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
+  const configuredModel = (process.env.GEMINI_IMAGE_MODEL ?? '').trim();
+  const modelCandidates = configuredModel
+    ? [configuredModel, ...FALLBACK_MODELS.filter((m) => m !== configuredModel)]
+    : [...FALLBACK_MODELS];
+
+  const needsApi = !opts.dryRun && !opts.stitchOnly;
+  if (needsApi && !apiKey) {
+    console.error('Error: GEMINI_API_KEY is missing in .env.');
+    console.error('Add GEMINI_API_KEY=your_key_here to .env and re-run.');
+    process.exit(1);
+  }
+
+  const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+
+  const projectRoot = process.cwd();
+  const charCacheRoot = path.join(projectRoot, '.cache', 'characters', opts.name);
+  const rawDir = path.join(charCacheRoot, 'raw');
+  const baseDir = path.join(charCacheRoot, 'base');
+  const outDir = path.join(projectRoot, 'public', 'sprites', opts.name);
+
+  console.log('======================================================================');
+  console.log('  AETHERIA — Gemini AI 8-POV 32-Bit Anime JRPG Character Generator');
+  console.log('======================================================================');
+  console.log(`Character:  ${opts.name}`);
+  console.log(`Prompt:     "${opts.desc || '(stitch-only)'}"`);
+  console.log(`Model:      ${modelCandidates[0]}${configuredModel ? ' (from GEMINI_IMAGE_MODEL)' : ' (default)'}`);
+  console.log(`Pipeline:   ${opts.mirrorRight ? '4x2 base -> 5 core 4x1 strips (S,SW,W,NW,N) + sharp().flop() mirror (--mirror-right)' : '4x2 base -> 8 native single-POV 4x1 horizontal strips (S,SW,W,NW,N,NE,E,SE)'}`);
+  console.log(`Frame Size: ${opts.size}x${opts.size}px -> Atlas ${opts.size * 4}x${opts.size * 8}px (4 cols x 8 rows)`);
+  console.log(`Targets:    ${Array.from(opts.targets).join(', ')} (mirrorRight=${opts.mirrorRight}, force=${opts.force}, stitchOnly=${opts.stitchOnly}, dryRun=${opts.dryRun})`);
+  console.log(`Directions: ${Array.from(opts.dirs).join(', ')} (row order: 0:S..7:SE)`);
+  console.log('');
+
+  // Step 1: Ensure raw/base.png & 8 individual base/{S..SE}.png reference images exist
+  const rawBasePath = path.join(rawDir, 'base.png');
+  const anyMotionRequested = MOTIONS.some((m) => opts.targets.has(m));
+  const missingBaseRefs = anyMotionRequested && (!(await fileExists(rawBasePath)) || !(await hasAllBaseDirRefs(baseDir)));
+
+  if (opts.targets.has('base') || missingBaseRefs) {
+    const forceBaseRaw = opts.targets.has('base') && opts.force;
+    await runBaseStep(ai, modelCandidates, opts, rawDir, baseDir, forceBaseRaw);
+  }
+
+  // Step 2 & 3: Per-direction 4x1 strips + 4x8 atlas stitching
+  for (const motion of MOTIONS) {
+    if (!opts.targets.has(motion)) continue;
+    const motionCacheDir = path.join(charCacheRoot, motion);
+    await runMotionStep(ai, modelCandidates, opts, motion, rawDir, baseDir, motionCacheDir, outDir);
+  }
+
+  console.log('');
+  console.log('======================================================================');
+  if (opts.dryRun) {
+    console.log('  DRY-RUN complete. No API requests made.');
+  } else {
+    console.log(`  DONE! Character "${opts.name}" ready in public/sprites/${opts.name}/`);
+  }
+  console.log('======================================================================');
 }
 
 main().catch((err) => {
-  console.error('\n[ERROR]', err instanceof Error ? err.message : err);
+  console.error('\n[FATAL]', err instanceof Error ? err.message : err);
   process.exit(1);
 });
-
