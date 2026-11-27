@@ -42,12 +42,16 @@ const GOBLIN_GEAR_POOL = [
   'leather_armor',
 ] as const;
 
+const GOBLIN_MATERIAL_POOL = ['beast_fang', 'iron_ingot', 'mana_herb'] as const;
+
 const BOSS_GEAR_POOL = [
   'knight_greatsword',
   'arcane_crystal_staff',
   'hunter_longbow',
   'orc_horn_plate',
 ] as const;
+
+const BOSS_TROPHY_POOL = ['orc_horn', 'gold_key'] as const;
 
 function pickRandom<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -141,8 +145,10 @@ export class LootSystem {
         const remaining = BOSS_GEAR_POOL.filter((id) => id !== firstRare);
         payloads.push({ kind: 'item', itemId: pickRandom(remaining), quantity: 1 });
       }
+      // Always drop a rare trophy material or vault key from the Orc Boss
+      payloads.push({ kind: 'item', itemId: pickRandom(BOSS_TROPHY_POOL), quantity: 1 });
     } else {
-      // Goblin Raider: Gold + chance for Health/Mana Potion + chance for Common/Uncommon Gear
+      // Goblin Raider: Gold + chance for Health/Mana Potion + chance for Gear or Material
       payloads.push({ kind: 'gold', amount: randInt(18, 32) });
 
       if (Math.random() < 0.65) {
@@ -157,6 +163,12 @@ export class LootSystem {
         payloads.push({
           kind: 'item',
           itemId: pickRandom(GOBLIN_GEAR_POOL),
+          quantity: 1,
+        });
+      } else if (Math.random() < 0.55) {
+        payloads.push({
+          kind: 'item',
+          itemId: pickRandom(GOBLIN_MATERIAL_POOL),
           quantity: 1,
         });
       }

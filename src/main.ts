@@ -147,6 +147,24 @@ class HD2DActionRPG {
     this.inventoryModal = new InventoryModal(hudRoot, this.progression, {
       onUseSlot: (uid) => this.handleInventoryUseSlot(uid),
       onUnequipSlot: (slot) => this.handleInventoryUnequip(slot),
+      onToggleLock: (uid, equipSlot) => {
+        const res = equipSlot
+          ? this.progression.toggleEquippedLock(equipSlot)
+          : this.progression.toggleSlotLock(uid);
+        if (res.ok) this.audio.playSwitch();
+        else this.audio.playDenied();
+        return res;
+      },
+      onDropSlot: (uid, amount) => {
+        const res = this.progression.dropInventorySlot(uid, amount);
+        if (res.ok) this.audio.playSwing(0);
+        else this.audio.playDenied();
+        return res;
+      },
+      onSort: (mode) => {
+        this.progression.sortInventory(mode);
+        this.audio.playSwitch();
+      },
       onResetSave: () => this.handleResetToCharSelect(),
       onClose: () => this.syncTouchControlsVisibility(),
     });

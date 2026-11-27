@@ -1,4 +1,10 @@
-import { getItemDef, type EquipSlot, type ItemDefinition } from './Items';
+import {
+  getItemDef,
+  type EquipSlot,
+  type ItemCategory,
+  type ItemDefinition,
+  type ItemRarity,
+} from './Items';
 import {
   getDefaultActiveLoadout,
   getDefaultPassiveLoadout,
@@ -11,6 +17,10 @@ import {
 export const SAVE_STORAGE_KEY = 'aetheria_mmorpg_save_v1';
 export const MAX_LEVEL = 30;
 export const DEF_MITIGATION_K = 50;
+export const BAG_CAPACITY = 40;
+export const LOCKED_EXPANSION_SLOTS = 5;
+
+export type InventorySortMode = 'rarity' | 'type';
 
 export interface JobGrowthCurve {
   classLabel: string;
@@ -73,6 +83,11 @@ export interface EquippedGear {
   armor: string | null;
 }
 
+export interface EquippedGearLocks {
+  weapon: boolean;
+  armor: boolean;
+}
+
 export interface PlayerProgressionState {
   name: string;
   role: PlayerClass;
@@ -100,6 +115,7 @@ export interface PlayerProgressionState {
   lifestealPct: number;
   extraMpRegen: number;
   equipment: EquippedGear;
+  equipmentLocked: EquippedGearLocks;
   activeSlots: [string | null, string | null, string | null];
   passiveSlots: [string | null, string | null];
 }
@@ -108,6 +124,7 @@ export interface InventorySlot {
   uid: string;
   itemId: string;
   quantity: number;
+  locked?: boolean;
 }
 
 export interface LevelUpEvent {
@@ -126,6 +143,8 @@ export interface ActionResult {
   healedMp?: number;
   equippedItem?: ItemDefinition;
   unequippedItem?: ItemDefinition;
+  /** Optional new UID to keep selection focused cleanly after Equip/Unequip */
+  nextSelectUid?: string | null;
 }
 
 interface SerializedSingleCharSave {
@@ -139,11 +158,25 @@ interface SerializedSingleCharSave {
     hp: number;
     mp: number;
     equipment: EquippedGear;
+    equipmentLocked?: EquippedGearLocks;
     activeSlots: [string | null, string | null, string | null];
     passiveSlots: [string | null, string | null];
   };
-  inventory: Array<{ itemId: string; quantity: number }>;
+  inventory: Array<{ itemId: string; quantity: number; locked?: boolean }>;
 }
+
+const RARITY_RANK: Record<ItemRarity, number> = {
+  rare: 3,
+  uncommon: 2,
+  common: 1,
+};
+
+const CATEGORY_RANK: Record<ItemCategory, number> = {
+  equipment: 1,
+  consumable: 2,
+  material: 3,
+  key: 4,
+};
 
 export function computeExpToNextLevel(level: number): number {
   const clamped = Math.max(1, Math.min(MAX_LEVEL, Math.floor(level)));
@@ -175,11 +208,12 @@ export function applyDefenseMitigation(rawDamage: number, targetDef: number): nu
 
 /**
  * Classic Single-Character MMORPG Account Progression System.
- * Stores one player hero (class, custom name, level, EXP, derived stats, gear,
- * 3 Active + 2 Passive skill loadout, Gold, and Inventory bag) in localStorage.
+ * Manages Hero stats, Gear + Lock states, 40-slot Bag Capacity + Sorting,
+ * 3 Active + 2 Passive skills, Gold, and localStorage persistence.
  */
 export class ProgressionSystem {
   public gold = 0;
+  public bagCapacity = BAG_CAPACITY;
   public character: PlayerProgressionState | null = null;
   public inventory: InventorySlot[] = [];
 
@@ -194,6 +228,13 @@ export class ProgressionSystem {
 
   get hasCharacter(): boolean {
     return this.character !== null;
+  }
+
+  /** Total occupied slots across equipped items & bag entries */
+  get usedBagSlots(): number {
+    const eqCount =
+      (this.character?.equipment.weapon ? 1 : 0) + (this.character?.equipment.armor ? 1 : 0);
+    return this.inventory.length + eqCount;
   }
 
   onChange(listener: () => void): () => void {
@@ -242,6 +283,7 @@ export class ProgressionSystem {
       lifestealPct: 0,
       extraMpRegen: 0,
       equipment: { weapon: null, armor: null },
+      equipmentLocked: { weapon: false, armor: false },
       activeSlots: getDefaultActiveLoadout(role, 1),
       passiveSlots: getDefaultPassiveLoadout(role, 1),
     };
@@ -259,18 +301,12 @@ export class ProgressionSystem {
     this.addItemInternal('mana_potion', 3);
   }
 
-  /**
-   * Pattern 1 (Modifier Stack): Recomputes all derived stats from base level stats +
-   * flat equipment modifiers + percentage passive modifiers so equipping/unequipping
-   * gear or swapping passives NEVER drifts and NEVER grants free heals.
-   */
   recomputeDerivedStats(fullRestore = false): void {
     const ch = this.character;
     if (!ch) return;
 
     const base = computeBaseStatsForLevel(ch.role, ch.level);
 
-    // 1. Flat equipment bonuses
     let flatAtk = 0;
     let flatDef = 0;
     let flatHp = 0;
@@ -286,7 +322,6 @@ export class ProgressionSystem {
       flatMp += def.stats.maxMp ?? 0;
     }
 
-    // 2. Equipped passive skill modifiers (deduplicated)
     let hpPct = 0;
     let mpPct = 0;
     let atkPct = 0;
@@ -358,7 +393,6 @@ export class ProgressionSystem {
     this.emitChange();
   }
 
-  /** Award EXP to the player character; auto-unlocks & auto-slots new skills on Level Up */
   awardExp(expAmount: number): LevelUpEvent | null {
     const ch = this.character;
     if (!ch || expAmount <= 0 || ch.level >= MAX_LEVEL) return null;
@@ -386,7 +420,6 @@ export class ProgressionSystem {
       return null;
     }
 
-    // Detect newly unlocked class skills and auto-slot them into empty loadout slots
     const newlyUnlockedSkills = getSkillsForClass(ch.role).filter(
       (s) => s.unlockLevel > prevLevel && s.unlockLevel <= ch.level,
     );
@@ -415,7 +448,6 @@ export class ProgressionSystem {
     };
   }
 
-  /** Assign an unlocked Active Skill to slot 0 (K), 1 (L), or 2 (U) */
   assignActiveSkill(slotIndex: 0 | 1 | 2, skillId: string | null): ActionResult {
     const ch = this.character;
     if (!ch) return { ok: false, message: 'No active character.' };
@@ -435,7 +467,6 @@ export class ProgressionSystem {
       return { ok: false, message: `Unlocks at Level ${sk.unlockLevel}!` };
     }
 
-    // If already in another active slot, swap cleanly so no duplicate active skills exist
     const existingIdx = ch.activeSlots.indexOf(skillId);
     if (existingIdx >= 0 && existingIdx !== slotIndex) {
       ch.activeSlots[existingIdx] = ch.activeSlots[slotIndex];
@@ -447,7 +478,6 @@ export class ProgressionSystem {
     return { ok: true, message: `Assigned ${sk.name} to [${keyLabel}]` };
   }
 
-  /** Assign or clear an unlocked Passive Skill in slot 0 or 1 */
   assignPassiveSkill(slotIndex: 0 | 1, skillId: string | null): ActionResult {
     const ch = this.character;
     if (!ch) return { ok: false, message: 'No active character.' };
@@ -479,23 +509,31 @@ export class ProgressionSystem {
     return { ok: true, message: `Slotted Passive: ${sk.name}` };
   }
 
-  private addItemInternal(itemId: string, quantity = 1): boolean {
+  private addItemInternal(itemId: string, quantity = 1, locked = false): InventorySlot | null {
     const def = getItemDef(itemId);
-    if (!def || quantity <= 0) return false;
+    if (!def || quantity <= 0) return null;
 
     if (def.stackable) {
       const existing = this.inventory.find((s) => s.itemId === itemId);
       if (existing) {
         existing.quantity += quantity;
-      } else {
-        this.inventory.push({ uid: this.nextUid(), itemId, quantity });
+        if (locked) existing.locked = true;
+        return existing;
       }
-    } else {
-      for (let i = 0; i < quantity; i++) {
-        this.inventory.push({ uid: this.nextUid(), itemId, quantity: 1 });
-      }
+      if (this.usedBagSlots >= this.bagCapacity) return null;
+      const slot: InventorySlot = { uid: this.nextUid(), itemId, quantity, locked: locked || undefined };
+      this.inventory.push(slot);
+      return slot;
     }
-    return true;
+
+    let lastAdded: InventorySlot | null = null;
+    for (let i = 0; i < quantity; i++) {
+      if (this.usedBagSlots >= this.bagCapacity) break;
+      const slot: InventorySlot = { uid: this.nextUid(), itemId, quantity: 1, locked: locked || undefined };
+      this.inventory.push(slot);
+      lastAdded = slot;
+    }
+    return lastAdded;
   }
 
   addItem(itemId: string, quantity = 1): boolean {
@@ -504,7 +542,91 @@ export class ProgressionSystem {
       this.save();
       this.emitChange();
     }
-    return added;
+    return added !== null;
+  }
+
+  /** Sort bag by Rarity descending -> Category -> Name, or Category -> Rarity descending -> Name */
+  sortInventory(mode: InventorySortMode = 'rarity'): void {
+    this.inventory.sort((a, b) => {
+      const da = getItemDef(a.itemId);
+      const db = getItemDef(b.itemId);
+      if (!da && !db) return 0;
+      if (!da) return 1;
+      if (!db) return -1;
+
+      const rarDiff = RARITY_RANK[db.rarity] - RARITY_RANK[da.rarity];
+      const catDiff = CATEGORY_RANK[da.category] - CATEGORY_RANK[db.category];
+
+      if (mode === 'rarity') {
+        if (rarDiff !== 0) return rarDiff;
+        if (catDiff !== 0) return catDiff;
+      } else {
+        if (catDiff !== 0) return catDiff;
+        if (rarDiff !== 0) return rarDiff;
+      }
+      return da.name.localeCompare(db.name);
+    });
+    this.save();
+    this.emitChange();
+  }
+
+  /** Toggle Lock state (`locked: boolean`) on a bag slot and persist to localStorage */
+  toggleSlotLock(uid: string): ActionResult {
+    const slot = this.inventory.find((s) => s.uid === uid);
+    if (!slot) return { ok: false, message: 'Item not found.' };
+    slot.locked = !slot.locked;
+    this.save();
+    this.emitChange();
+    const def = getItemDef(slot.itemId);
+    return {
+      ok: true,
+      message: slot.locked
+        ? `Locked ${def?.name ?? 'item'}`
+        : `Unlocked ${def?.name ?? 'item'}`,
+    };
+  }
+
+  /** Toggle Lock state on an equipped weapon or armor slot */
+  toggleEquippedLock(equipSlot: EquipSlot): ActionResult {
+    const ch = this.character;
+    if (!ch || !ch.equipment[equipSlot]) return { ok: false, message: 'Nothing equipped.' };
+    ch.equipmentLocked[equipSlot] = !ch.equipmentLocked[equipSlot];
+    this.save();
+    this.emitChange();
+    const def = getItemDef(ch.equipment[equipSlot]!);
+    return {
+      ok: true,
+      message: ch.equipmentLocked[equipSlot]
+        ? `Locked ${def?.name ?? 'gear'}`
+        : `Unlocked ${def?.name ?? 'gear'}`,
+    };
+  }
+
+  /** Drop 1 item or an entire stack from the bag (refuses locked items!) */
+  dropInventorySlot(uid: string, amount: 'one' | 'all' = 'all'): ActionResult {
+    const slotIdx = this.inventory.findIndex((s) => s.uid === uid);
+    if (slotIdx < 0) return { ok: false, message: 'Item not found.' };
+
+    const slot = this.inventory[slotIdx];
+    const def = getItemDef(slot.itemId);
+    if (slot.locked) {
+      return { ok: false, message: 'Unlock first to drop!' };
+    }
+
+    const dropQty = amount === 'one' ? 1 : slot.quantity;
+    slot.quantity -= dropQty;
+    if (slot.quantity <= 0) {
+      this.inventory.splice(slotIdx, 1);
+    }
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      message:
+        dropQty > 1
+          ? `Dropped ${dropQty}× ${def?.name ?? 'item'}`
+          : `Dropped ${def?.name ?? 'item'}`,
+    };
   }
 
   getItemCount(itemId: string): number {
@@ -583,6 +705,7 @@ export class ProgressionSystem {
       }
 
       slot.quantity -= 1;
+      const keptUid = slot.quantity > 0 ? slot.uid : null;
       if (slot.quantity <= 0) {
         this.inventory.splice(slotIdx, 1);
       }
@@ -593,10 +716,13 @@ export class ProgressionSystem {
         message: healedHp > 0 ? `+${healedHp} HP` : `+${healedMp} MP`,
         healedHp,
         healedMp,
+        nextSelectUid: keptUid,
       };
     }
 
-    if (!def.slot) return { ok: false, message: 'Item cannot be equipped.' };
+    if (def.category !== 'equipment' || !def.slot) {
+      return { ok: false, message: 'Item cannot be used directly.' };
+    }
 
     if (def.roleRestriction && def.roleRestriction !== ch.role) {
       return {
@@ -606,12 +732,16 @@ export class ProgressionSystem {
     }
 
     const prevItemId = ch.equipment[def.slot];
+    const prevLocked = ch.equipmentLocked[def.slot];
+    const newLocked = Boolean(slot.locked);
+
     this.inventory.splice(slotIdx, 1);
     if (prevItemId) {
-      this.addItemInternal(prevItemId, 1);
+      this.addItemInternal(prevItemId, 1, prevLocked);
     }
 
     ch.equipment[def.slot] = def.id;
+    ch.equipmentLocked[def.slot] = newLocked;
     this.recomputeDerivedStats(false);
     this.save();
     this.emitChange();
@@ -621,6 +751,7 @@ export class ProgressionSystem {
       message: `Equipped ${def.name}`,
       equippedItem: def,
       unequippedItem: prevItemId ? getItemDef(prevItemId) ?? undefined : undefined,
+      nextSelectUid: `__equip_${def.slot}__`,
     };
   }
 
@@ -630,9 +761,11 @@ export class ProgressionSystem {
     const currentId = ch.equipment[equipSlot];
     if (!currentId) return { ok: false, message: 'Slot is already empty.' };
 
+    const wasLocked = ch.equipmentLocked[equipSlot];
     const def = getItemDef(currentId);
     ch.equipment[equipSlot] = null;
-    this.addItemInternal(currentId, 1);
+    ch.equipmentLocked[equipSlot] = false;
+    const restoredSlot = this.addItemInternal(currentId, 1, wasLocked);
     this.recomputeDerivedStats(false);
     this.save();
     this.emitChange();
@@ -641,6 +774,7 @@ export class ProgressionSystem {
       ok: true,
       message: `Unequipped ${def?.name ?? currentId}`,
       unequippedItem: def ?? undefined,
+      nextSelectUid: restoredSlot?.uid ?? null,
     };
   }
 
@@ -659,10 +793,15 @@ export class ProgressionSystem {
           hp: Math.round(ch.hp),
           mp: Math.round(ch.mp),
           equipment: { ...ch.equipment },
+          equipmentLocked: { ...ch.equipmentLocked },
           activeSlots: [...ch.activeSlots],
           passiveSlots: [...ch.passiveSlots],
         },
-        inventory: this.inventory.map((s) => ({ itemId: s.itemId, quantity: s.quantity })),
+        inventory: this.inventory.map((s) => ({
+          itemId: s.itemId,
+          quantity: s.quantity,
+          ...(s.locked ? { locked: true } : {}),
+        })),
       };
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -676,7 +815,6 @@ export class ProgressionSystem {
       const raw = localStorage.getItem(SAVE_STORAGE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw) as Partial<SerializedSingleCharSave>;
-      // Only load v2 single-character saves; legacy party saves start cleanly at Character Select
       if (parsed.version !== 2 || !parsed.character) return false;
 
       const sc = parsed.character;
@@ -716,7 +854,10 @@ export class ProgressionSystem {
           : 0;
 
       this.character = {
-        name: typeof sc.name === 'string' && sc.name.trim() ? sc.name.trim().slice(0, 18) : JOB_CURVES[sc.role].defaultName,
+        name:
+          typeof sc.name === 'string' && sc.name.trim()
+            ? sc.name.trim().slice(0, 18)
+            : JOB_CURVES[sc.role].defaultName,
         role: sc.role,
         level,
         exp: Math.max(0, Math.floor(sc.exp || 0)),
@@ -742,6 +883,10 @@ export class ProgressionSystem {
           weapon: sc.equipment?.weapon && getItemDef(sc.equipment.weapon) ? sc.equipment.weapon : null,
           armor: sc.equipment?.armor && getItemDef(sc.equipment.armor) ? sc.equipment.armor : null,
         },
+        equipmentLocked: {
+          weapon: Boolean(sc.equipmentLocked?.weapon),
+          armor: Boolean(sc.equipmentLocked?.armor),
+        },
         activeSlots,
         passiveSlots,
       };
@@ -749,7 +894,8 @@ export class ProgressionSystem {
       this.recomputeDerivedStats(true);
 
       if (typeof sc.hp === 'number' && Number.isFinite(sc.hp)) {
-        this.character.hp = sc.hp > 0 ? Math.min(this.character.maxHp, sc.hp) : Math.round(this.character.maxHp * 0.6);
+        this.character.hp =
+          sc.hp > 0 ? Math.min(this.character.maxHp, sc.hp) : Math.round(this.character.maxHp * 0.6);
       }
       if (typeof sc.mp === 'number' && Number.isFinite(sc.mp)) {
         this.character.mp = Math.max(0, Math.min(this.character.maxMp, sc.mp));
@@ -759,7 +905,11 @@ export class ProgressionSystem {
       if (Array.isArray(parsed.inventory)) {
         for (const entry of parsed.inventory) {
           if (entry && typeof entry.itemId === 'string' && typeof entry.quantity === 'number') {
-            this.addItemInternal(entry.itemId, Math.max(1, Math.floor(entry.quantity)));
+            this.addItemInternal(
+              entry.itemId,
+              Math.max(1, Math.floor(entry.quantity)),
+              Boolean(entry.locked),
+            );
           }
         }
       }
@@ -769,7 +919,6 @@ export class ProgressionSystem {
     }
   }
 
-  /** Clear localStorage save so the player returns to the Character Selection screen */
   resetSave(): void {
     if (typeof localStorage !== 'undefined') {
       try {

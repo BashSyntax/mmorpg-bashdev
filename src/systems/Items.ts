@@ -1,6 +1,6 @@
 import type { PlayerClass } from './SkillsSystem';
 
-export type ItemCategory = 'consumable' | 'weapon' | 'armor';
+export type ItemCategory = 'consumable' | 'equipment' | 'material' | 'key';
 export type ItemRarity = 'common' | 'uncommon' | 'rare';
 export type EquipSlot = 'weapon' | 'armor';
 
@@ -39,7 +39,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'consumable',
     rarity: 'common',
     stackable: true,
-    description: 'Restores 150 HP (or 45% Max HP).',
+    description: 'A crimson alchemical draught brewed from sanctuary herbs. Warm to the touch and swift to mend wounds.',
     iconId: 'health_potion',
     dropVisual: 'hp-potion',
     healHp: 150,
@@ -51,7 +51,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'consumable',
     rarity: 'common',
     stackable: true,
-    description: 'Restores 65 MP (or 50% Max MP).',
+    description: 'Distilled cerulean aether sealed in thick crystal. Restores mental clarity and arcane stamina.',
     iconId: 'mana_potion',
     dropVisual: 'mp-potion',
     healMp: 65,
@@ -63,7 +63,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'consumable',
     rarity: 'rare',
     stackable: true,
-    description: 'Restores 340 HP (or 80% Max HP).',
+    description: 'A potent ruby elixir prized by seasoned monster hunters. Rapidly knits even grievous battle injuries.',
     iconId: 'greater_health_potion',
     dropVisual: 'hp-potion',
     healHp: 340,
@@ -75,23 +75,23 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'consumable',
     rarity: 'rare',
     stackable: true,
-    description: 'Restores 130 MP (or 85% Max MP).',
+    description: 'Concentrated starlight essence that floods the caster with surging mana reserves.',
     iconId: 'greater_mana_potion',
     dropVisual: 'mp-potion',
     healMp: 130,
     healMpPct: 0.85,
   },
 
-  // === COMMON / UNCOMMON GEAR (GOBLIN DROPS) ===
+  // === COMMON / UNCOMMON EQUIPMENT (GOBLIN DROPS) ===
   rusty_sword: {
     id: 'rusty_sword',
     name: 'Rusty Sword',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'common',
     slot: 'weapon',
     roleRestriction: 'warrior',
     stackable: false,
-    description: 'A notched iron blade scavenged from goblin raiders.',
+    description: 'A chipped iron broadsword scavenged from goblin raiders. Heavy and rough, yet still keen enough to cleave.',
     iconId: 'rusty_sword',
     dropVisual: 'bag-common',
     stats: { atk: 8 },
@@ -99,12 +99,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   iron_sword: {
     id: 'iron_sword',
     name: 'Iron Sword',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'uncommon',
     slot: 'weapon',
     roleRestriction: 'warrior',
     stackable: false,
-    description: 'Well-balanced tempered steel broadsword.',
+    description: 'Well-balanced tempered steel blade forged by frontier smiths for frontline defenders.',
     iconId: 'iron_sword',
     dropVisual: 'bag-common',
     stats: { atk: 14, maxHp: 20 },
@@ -112,12 +112,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   apprentice_staff: {
     id: 'apprentice_staff',
     name: 'Apprentice Staff',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'common',
     slot: 'weapon',
     roleRestriction: 'mage',
     stackable: false,
-    description: 'Ashwood conduit tipped with a humming mana shard.',
+    description: 'Seasoned ashwood conduit crowned with a raw amber mana shard that steadies elemental spells.',
     iconId: 'apprentice_staff',
     dropVisual: 'bag-common',
     stats: { atk: 9, maxMp: 18 },
@@ -125,12 +125,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   wooden_bow: {
     id: 'wooden_bow',
     name: 'Wooden Bow',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'common',
     slot: 'weapon',
     roleRestriction: 'archer',
     stackable: false,
-    description: 'Supple yew shortbow strung for rapid volleys.',
+    description: 'Supple yew shortbow strung tight for swift, silent volleys through woodland ruins.',
     iconId: 'wooden_bow',
     dropVisual: 'bag-common',
     stats: { atk: 9 },
@@ -138,26 +138,26 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   leather_armor: {
     id: 'leather_armor',
     name: 'Leather Armor',
-    category: 'armor',
+    category: 'equipment',
     rarity: 'common',
     slot: 'armor',
     stackable: false,
-    description: 'Reinforced boiled-leather cuirass wearable by any class.',
+    description: 'Reinforced boiled-leather cuirass stitched with brass buckles. Light enough for any class.',
     iconId: 'leather_armor',
     dropVisual: 'bag-common',
     stats: { def: 7, maxHp: 35 },
   },
 
-  // === RARE GEAR (ORC BOSS DROPS) ===
+  // === RARE EQUIPMENT (ORC BOSS DROPS) ===
   knight_greatsword: {
     id: 'knight_greatsword',
     name: 'Knight Greatsword',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'rare',
     slot: 'weapon',
     roleRestriction: 'warrior',
     stackable: false,
-    description: 'Sanctuary-forged greatsword humming with radiant steel.',
+    description: 'Sanctuary-forged greatsword inlaid with golden runes. Hums with radiant power on every swing.',
     iconId: 'knight_greatsword',
     dropVisual: 'bag-rare',
     stats: { atk: 26, maxHp: 45 },
@@ -165,12 +165,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   arcane_crystal_staff: {
     id: 'arcane_crystal_staff',
     name: 'Arcane Crystal Staff',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'rare',
     slot: 'weapon',
     roleRestriction: 'mage',
     stackable: false,
-    description: 'Crystalline focus amplifying astral bursts and MP reserves.',
+    description: 'Winged silver staff housing a pure sapphire focus that magnifies destructive astral arts.',
     iconId: 'arcane_crystal_staff',
     dropVisual: 'bag-rare',
     stats: { atk: 28, maxMp: 50 },
@@ -178,12 +178,12 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   hunter_longbow: {
     id: 'hunter_longbow',
     name: 'Hunter Longbow',
-    category: 'weapon',
+    category: 'equipment',
     rarity: 'rare',
     slot: 'weapon',
     roleRestriction: 'archer',
     stackable: false,
-    description: 'Horn-laminated warbow capable of piercing heavy plate.',
+    description: 'Steel-braced horn warbow crafted to punch clean through ironplate at extreme range.',
     iconId: 'hunter_longbow',
     dropVisual: 'bag-rare',
     stats: { atk: 25, maxHp: 25 },
@@ -191,14 +191,78 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   orc_horn_plate: {
     id: 'orc_horn_plate',
     name: 'Orc Horn Plate',
-    category: 'armor',
+    category: 'equipment',
     rarity: 'rare',
     slot: 'armor',
     stackable: false,
-    description: 'Trophy warplate forged from the Ironhorn Orc Warlord.',
+    description: 'Trophy warplate hammered from dark iron and crowned with horns of the Ironhorn Orc Warlord.',
     iconId: 'orc_horn_plate',
     dropVisual: 'bag-rare',
     stats: { def: 18, maxHp: 95 },
+  },
+
+  // === MATERIALS ===
+  iron_ingot: {
+    id: 'iron_ingot',
+    name: 'Iron Ingot',
+    category: 'material',
+    rarity: 'common',
+    stackable: true,
+    description: 'Smelted bar of sturdy frontier iron used by town blacksmiths to reinforce weapons and plate.',
+    iconId: 'iron_ingot',
+    dropVisual: 'bag-common',
+  },
+  beast_fang: {
+    id: 'beast_fang',
+    name: 'Goblin Trophy Fang',
+    category: 'material',
+    rarity: 'common',
+    stackable: true,
+    description: 'Bound ivory tusk taken from a fallen raider. Merchants and craftspeople prize these.',
+    iconId: 'beast_fang',
+    dropVisual: 'bag-common',
+  },
+  mana_herb: {
+    id: 'mana_herb',
+    name: 'Aether Mana Leaf',
+    category: 'material',
+    rarity: 'uncommon',
+    stackable: true,
+    description: 'Luminous azure foliage that blooms around ancient ruins, prized for brewing mana elixirs.',
+    iconId: 'mana_herb',
+    dropVisual: 'bag-common',
+  },
+  orc_horn: {
+    id: 'orc_horn',
+    name: 'Ironhorn Trophy',
+    category: 'material',
+    rarity: 'rare',
+    stackable: true,
+    description: 'A gleaming gilded warhorn claimed from the Horned Orc Boss. Radiates fierce battlefield renown.',
+    iconId: 'orc_horn',
+    dropVisual: 'bag-rare',
+  },
+
+  // === KEY ITEMS ===
+  iron_key: {
+    id: 'iron_key',
+    name: 'Sanctuary Cell Key',
+    category: 'key',
+    rarity: 'uncommon',
+    stackable: true,
+    description: 'A rusted iron key stamped with an ancient crest. Unlocks forgotten vaults beneath the ruins.',
+    iconId: 'iron_key',
+    dropVisual: 'bag-common',
+  },
+  gold_key: {
+    id: 'gold_key',
+    name: 'Warlord Vault Key',
+    category: 'key',
+    rarity: 'rare',
+    stackable: true,
+    description: 'An ornate gilded master key guarded by the Horned Orc Boss. Opens royal treasure chambers.',
+    iconId: 'gold_key',
+    dropVisual: 'bag-rare',
   },
 };
 
@@ -209,8 +273,8 @@ export function getItemDef(itemId: string): ItemDefinition | null {
 export function formatItemStatSummary(item: ItemDefinition): string {
   if (item.category === 'consumable') {
     const parts: string[] = [];
-    if (item.healHp) parts.push(`+${item.healHp} HP`);
-    if (item.healMp) parts.push(`+${item.healMp} MP`);
+    if (item.healHp) parts.push(`Restores ${item.healHp} HP`);
+    if (item.healMp) parts.push(`Restores ${item.healMp} MP`);
     return parts.join(' · ');
   }
   const s = item.stats;
