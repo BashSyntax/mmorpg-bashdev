@@ -1,9 +1,13 @@
 import {
+  ALL_EQUIP_SLOTS,
+  canClassEquipItem,
   getItemDef,
+  getItemJobRequirement,
   type EquipSlot,
   type ItemCategory,
   type ItemDefinition,
   type ItemRarity,
+  type JobRequirement,
 } from './Items';
 import {
   getDefaultActiveLoadout,
@@ -20,7 +24,7 @@ export const DEF_MITIGATION_K = 50;
 export const BAG_CAPACITY = 40;
 export const LOCKED_EXPANSION_SLOTS = 5;
 
-export type InventorySortMode = 'rarity' | 'type';
+export type InventorySortMode = 'rarity-desc' | 'rarity-asc' | 'job' | 'newest';
 
 export interface JobGrowthCurve {
   classLabel: string;
@@ -78,14 +82,29 @@ export const JOB_CURVES: Record<PlayerClass, JobGrowthCurve> = {
   },
 };
 
-export interface EquippedGear {
-  weapon: string | null;
-  armor: string | null;
+export type EquippedGear = Record<EquipSlot, string | null>;
+export type EquippedGearLocks = Record<EquipSlot, boolean>;
+
+export function createEmptyEquipment(): EquippedGear {
+  return {
+    weapon: null,
+    offhand: null,
+    armor: null,
+    boots: null,
+    ring: null,
+    necklace: null,
+  };
 }
 
-export interface EquippedGearLocks {
-  weapon: boolean;
-  armor: boolean;
+export function createEmptyEquipmentLocks(): EquippedGearLocks {
+  return {
+    weapon: false,
+    offhand: false,
+    armor: false,
+    boots: false,
+    ring: false,
+    necklace: false,
+  };
 }
 
 export interface PlayerProgressionState {
@@ -120,11 +139,36 @@ export interface PlayerProgressionState {
   passiveSlots: [string | null, string | null];
 }
 
+export interface LockableItemRef {
+  locked?: boolean;
+  isEquipped?: boolean;
+}
+
+/** Protection guard: locked or currently equipped items cannot be permanently dropped */
+export function canDropItem(item: LockableItemRef | null | undefined): boolean {
+  if (!item) return false;
+  return item.locked !== true && item.isEquipped !== true;
+}
+
+/** Protection guard: locked (or currently equipped) items cannot be sold to merchants */
+export function canSellItem(item: LockableItemRef | null | undefined): boolean {
+  if (!item) return false;
+  return item.locked !== true && item.isEquipped !== true;
+}
+
+/** Protection guard: locked (or currently equipped) items cannot be traded with other players */
+export function canTradeItem(item: LockableItemRef | null | undefined): boolean {
+  if (!item) return false;
+  return item.locked !== true && item.isEquipped !== true;
+}
+
 export interface InventorySlot {
   uid: string;
   itemId: string;
   quantity: number;
   locked?: boolean;
+  /** Monotonically increasing sequence number for deterministic Newest sorting */
+  acquiredOrder?: number;
 }
 
 export interface LevelUpEvent {
@@ -157,8 +201,8 @@ interface SerializedSingleCharSave {
     exp: number;
     hp: number;
     mp: number;
-    equipment: EquippedGear;
-    equipmentLocked?: EquippedGearLocks;
+    equipment: Partial<EquippedGear>;
+    equipmentLocked?: Partial<EquippedGearLocks>;
     activeSlots: [string | null, string | null, string | null];
     passiveSlots: [string | null, string | null];
   };
@@ -166,6 +210,8 @@ interface SerializedSingleCharSave {
 }
 
 const RARITY_RANK: Record<ItemRarity, number> = {
+  legend: 5,
+  epic: 4,
   rare: 3,
   uncommon: 2,
   common: 1,
@@ -176,6 +222,13 @@ const CATEGORY_RANK: Record<ItemCategory, number> = {
   consumable: 2,
   material: 3,
   key: 4,
+};
+
+const JOB_RANK: Record<JobRequirement, number> = {
+  warrior: 1,
+  mage: 2,
+  archer: 3,
+  any: 4,
 };
 
 export function computeExpToNextLevel(level: number): number {
@@ -230,10 +283,14 @@ export class ProgressionSystem {
     return this.character !== null;
   }
 
-  /** Total occupied slots across equipped items & bag entries */
+  /** Total occupied slots across equipped items (all 6 slots) & bag entries */
   get usedBagSlots(): number {
-    const eqCount =
-      (this.character?.equipment.weapon ? 1 : 0) + (this.character?.equipment.armor ? 1 : 0);
+    let eqCount = 0;
+    if (this.character) {
+      for (const slot of ALL_EQUIP_SLOTS) {
+        if (this.character.equipment[slot]) eqCount++;
+      }
+    }
     return this.inventory.length + eqCount;
   }
 
@@ -282,8 +339,8 @@ export class ProgressionSystem {
       attackRangeMult: 1,
       lifestealPct: 0,
       extraMpRegen: 0,
-      equipment: { weapon: null, armor: null },
-      equipmentLocked: { weapon: false, armor: false },
+      equipment: createEmptyEquipment(),
+      equipmentLocked: createEmptyEquipmentLocks(),
       activeSlots: getDefaultActiveLoadout(role, 1),
       passiveSlots: getDefaultPassiveLoadout(role, 1),
     };
@@ -312,7 +369,8 @@ export class ProgressionSystem {
     let flatHp = 0;
     let flatMp = 0;
 
-    for (const itemId of [ch.equipment.weapon, ch.equipment.armor]) {
+    for (const eqSlot of ALL_EQUIP_SLOTS) {
+      const itemId = ch.equipment[eqSlot];
       if (!itemId) continue;
       const def = getItemDef(itemId);
       if (!def?.stats) continue;
@@ -517,11 +575,19 @@ export class ProgressionSystem {
       const existing = this.inventory.find((s) => s.itemId === itemId);
       if (existing) {
         existing.quantity += quantity;
+        existing.acquiredOrder = this.uidCounter++;
         if (locked) existing.locked = true;
         return existing;
       }
       if (this.usedBagSlots >= this.bagCapacity) return null;
-      const slot: InventorySlot = { uid: this.nextUid(), itemId, quantity, locked: locked || undefined };
+      const order = this.uidCounter;
+      const slot: InventorySlot = {
+        uid: this.nextUid(),
+        itemId,
+        quantity,
+        locked: locked || undefined,
+        acquiredOrder: order,
+      };
       this.inventory.push(slot);
       return slot;
     }
@@ -529,7 +595,14 @@ export class ProgressionSystem {
     let lastAdded: InventorySlot | null = null;
     for (let i = 0; i < quantity; i++) {
       if (this.usedBagSlots >= this.bagCapacity) break;
-      const slot: InventorySlot = { uid: this.nextUid(), itemId, quantity: 1, locked: locked || undefined };
+      const order = this.uidCounter;
+      const slot: InventorySlot = {
+        uid: this.nextUid(),
+        itemId,
+        quantity: 1,
+        locked: locked || undefined,
+        acquiredOrder: order,
+      };
       this.inventory.push(slot);
       lastAdded = slot;
     }
@@ -545,8 +618,8 @@ export class ProgressionSystem {
     return added !== null;
   }
 
-  /** Sort bag by Rarity descending -> Category -> Name, or Category -> Rarity descending -> Name */
-  sortInventory(mode: InventorySortMode = 'rarity'): void {
+  /** Sort bag by Rarity High->Low, Rarity Low->High, Job, or Newest/Type */
+  sortInventory(mode: InventorySortMode = 'rarity-desc'): void {
     this.inventory.sort((a, b) => {
       const da = getItemDef(a.itemId);
       const db = getItemDef(b.itemId);
@@ -554,20 +627,239 @@ export class ProgressionSystem {
       if (!da) return 1;
       if (!db) return -1;
 
-      const rarDiff = RARITY_RANK[db.rarity] - RARITY_RANK[da.rarity];
+      const rarDesc = RARITY_RANK[db.rarity] - RARITY_RANK[da.rarity];
       const catDiff = CATEGORY_RANK[da.category] - CATEGORY_RANK[db.category];
 
-      if (mode === 'rarity') {
-        if (rarDiff !== 0) return rarDiff;
+      if (mode === 'rarity-desc') {
+        if (rarDesc !== 0) return rarDesc;
         if (catDiff !== 0) return catDiff;
+      } else if (mode === 'rarity-asc') {
+        if (rarDesc !== 0) return -rarDesc;
+        if (catDiff !== 0) return catDiff;
+      } else if (mode === 'job') {
+        const jobDiff = JOB_RANK[getItemJobRequirement(da)] - JOB_RANK[getItemJobRequirement(db)];
+        if (catDiff !== 0) return catDiff;
+        if (jobDiff !== 0) return jobDiff;
+        if (rarDesc !== 0) return rarDesc;
       } else {
+        // 'newest': newest acquired first, then category & rarity
+        const orderDiff = (b.acquiredOrder ?? 0) - (a.acquiredOrder ?? 0);
+        if (orderDiff !== 0) return orderDiff;
         if (catDiff !== 0) return catDiff;
-        if (rarDiff !== 0) return rarDiff;
       }
       return da.name.localeCompare(db.name);
     });
     this.save();
     this.emitChange();
+  }
+
+  /** Composite MMORPG Gear Score / Combat Power for the active character */
+  computeGearScore(): number {
+    const ch = this.character;
+    if (!ch) return 0;
+    let rarityPower = 0;
+    for (const slot of ALL_EQUIP_SLOTS) {
+      const id = ch.equipment[slot];
+      if (!id) continue;
+      const def = getItemDef(id);
+      if (!def) continue;
+      rarityPower += RARITY_RANK[def.rarity] * 18;
+    }
+    const statPower =
+      ch.atk * 5 +
+      ch.def * 4 +
+      ch.maxHp * 0.35 +
+      ch.maxMp * 0.55 +
+      ch.critRateBonus * 250 +
+      (ch.moveSpeedMult - 1) * 120;
+    return Math.round(statPower + rarityPower);
+  }
+
+  /** Item power heuristic used for Quick-Swap sorting and Auto-Equip Best */
+  private scoreEquipmentItem(def: ItemDefinition): number {
+    const s = def.stats;
+    if (!s) return 0;
+    return (
+      (s.atk ?? 0) * 10 +
+      (s.def ?? 0) * 10 +
+      (s.maxHp ?? 0) * 0.25 +
+      (s.maxMp ?? 0) * 0.35 +
+      RARITY_RANK[def.rarity] * 2
+    );
+  }
+
+  /** List all inventory items matching an exact equipment slot & compatible with the active hero's Job */
+  getCompatibleBagItemsForSlot(slot: EquipSlot): Array<{ slot: InventorySlot; def: ItemDefinition }> {
+    const ch = this.character;
+    if (!ch) return [];
+    const results: Array<{ slot: InventorySlot; def: ItemDefinition }> = [];
+    for (const invSlot of this.inventory) {
+      const def = getItemDef(invSlot.itemId);
+      if (!def || def.category !== 'equipment' || def.slot !== slot) continue;
+      if (!canClassEquipItem(def, ch.role)) continue;
+      results.push({ slot: invSlot, def });
+    }
+    results.sort((a, b) => {
+      const scoreDiff = this.scoreEquipmentItem(b.def) - this.scoreEquipmentItem(a.def);
+      if (scoreDiff !== 0) return scoreDiff;
+      const rarDiff = RARITY_RANK[b.def.rarity] - RARITY_RANK[a.def.rarity];
+      if (rarDiff !== 0) return rarDiff;
+      return a.def.name.localeCompare(b.def.name);
+    });
+    return results;
+  }
+
+  /** Protection guard: returns false if item is locked or currently equipped */
+  canDropItem(item: LockableItemRef | null | undefined): boolean {
+    return canDropItem(item);
+  }
+
+  /** Protection guard (Merchant Shop ready): returns false if item is locked */
+  canSellItem(item: LockableItemRef | null | undefined): boolean {
+    return canSellItem(item);
+  }
+
+  /** Protection guard (Multiplayer Trade ready): returns false if item is locked */
+  canTradeItem(item: LockableItemRef | null | undefined): boolean {
+    return canTradeItem(item);
+  }
+
+  /** Automatically equip the highest-stat gear matching the player's Job across all 6 slots (preserves 🔒 lock flags) */
+  autoEquipBest(): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+
+    let swapped = 0;
+    for (const eqSlot of ALL_EQUIP_SLOTS) {
+      const currentId = ch.equipment[eqSlot];
+      const currentDef = currentId ? getItemDef(currentId) : null;
+      const currentScore = currentDef ? this.scoreEquipmentItem(currentDef) : -1;
+
+      let bestIdx = -1;
+      let bestScore = currentScore;
+
+      for (let i = 0; i < this.inventory.length; i++) {
+        const inv = this.inventory[i];
+        const def = getItemDef(inv.itemId);
+        if (!def || def.category !== 'equipment' || def.slot !== eqSlot) continue;
+        if (!canClassEquipItem(def, ch.role)) continue;
+        const score = this.scoreEquipmentItem(def);
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx >= 0) {
+        const chosen = this.inventory[bestIdx];
+        const prevItemId = ch.equipment[eqSlot];
+        const prevLocked = Boolean(ch.equipmentLocked[eqSlot]);
+        const newLocked = Boolean(chosen.locked);
+
+        this.inventory.splice(bestIdx, 1);
+        if (prevItemId) {
+          this.addItemInternal(prevItemId, 1, prevLocked);
+        }
+        ch.equipment[eqSlot] = chosen.itemId;
+        ch.equipmentLocked[eqSlot] = newLocked;
+        swapped++;
+      }
+    }
+
+    if (swapped === 0) {
+      return { ok: false, message: 'Already wearing your best gear!' };
+    }
+
+    this.recomputeDerivedStats(false);
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      message: `Auto-equipped ${swapped} best gear piece${swapped === 1 ? '' : 's'}!`,
+    };
+  }
+
+  /** Unequip all equipped items back into the bag, preserving every item's 🔒 lock flag */
+  unequipAll(): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+
+    let removed = 0;
+    for (const eqSlot of ALL_EQUIP_SLOTS) {
+      const itemId = ch.equipment[eqSlot];
+      if (!itemId) continue;
+      const wasLocked = Boolean(ch.equipmentLocked[eqSlot]);
+      ch.equipment[eqSlot] = null;
+      ch.equipmentLocked[eqSlot] = false;
+      this.addItemInternal(itemId, 1, wasLocked);
+      removed++;
+    }
+
+    if (removed === 0) {
+      return {
+        ok: false,
+        message: 'No gear currently equipped.',
+      };
+    }
+
+    this.recomputeDerivedStats(false);
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      message: `Unequipped ${removed} item${removed === 1 ? '' : 's'} (locks preserved)`,
+    };
+  }
+
+  /** Check whether an unequipped gear item is a direct ATK+DEF upgrade for the current hero */
+  isUpgradeForCurrentHero(itemId: string): boolean {
+    const ch = this.character;
+    if (!ch) return false;
+    const def = getItemDef(itemId);
+    if (!def || def.category !== 'equipment' || !def.slot) return false;
+    if (!canClassEquipItem(def, ch.role)) return false;
+
+    const candidateScore = (def.stats?.atk ?? 0) + (def.stats?.def ?? 0);
+    const equippedId = ch.equipment[def.slot];
+    const equippedDef = equippedId ? getItemDef(equippedId) : null;
+    const currentScore = (equippedDef?.stats?.atk ?? 0) + (equippedDef?.stats?.def ?? 0);
+    return candidateScore > currentScore;
+  }
+
+  /** Count unlocked, unequipped Common equipment items eligible for Clear Junk */
+  getJunkCount(): number {
+    let count = 0;
+    for (const slot of this.inventory) {
+      if (!this.canDropItem(slot)) continue;
+      const def = getItemDef(slot.itemId);
+      if (def && def.category === 'equipment' && def.rarity === 'common') {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** Discard all unlocked, unequipped Common equipment in one action (strictly protects locked items) */
+  clearJunk(): ActionResult {
+    const before = this.inventory.length;
+    this.inventory = this.inventory.filter((slot) => {
+      if (!this.canDropItem(slot)) return true;
+      const def = getItemDef(slot.itemId);
+      if (def && def.category === 'equipment' && def.rarity === 'common') {
+        return false;
+      }
+      return true;
+    });
+    const removed = before - this.inventory.length;
+    if (removed <= 0) {
+      return { ok: false, message: 'No unlocked Common gear to clear.' };
+    }
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      message: `Cleared ${removed} Common gear item${removed === 1 ? '' : 's'}!`,
+    };
   }
 
   /** Toggle Lock state (`locked: boolean`) on a bag slot and persist to localStorage */
@@ -581,12 +873,12 @@ export class ProgressionSystem {
     return {
       ok: true,
       message: slot.locked
-        ? `Locked ${def?.name ?? 'item'}`
+        ? `Locked ${def?.name ?? 'item'} — protected from Drop, Sell & Trade`
         : `Unlocked ${def?.name ?? 'item'}`,
     };
   }
 
-  /** Toggle Lock state on an equipped weapon or armor slot */
+  /** Toggle Lock state on an equipped gear slot (strictly protects from Drop, Sell & Trade) */
   toggleEquippedLock(equipSlot: EquipSlot): ActionResult {
     const ch = this.character;
     if (!ch || !ch.equipment[equipSlot]) return { ok: false, message: 'Nothing equipped.' };
@@ -597,20 +889,20 @@ export class ProgressionSystem {
     return {
       ok: true,
       message: ch.equipmentLocked[equipSlot]
-        ? `Locked ${def?.name ?? 'gear'}`
+        ? `Locked ${def?.name ?? 'gear'} — protected from Drop, Sell & Trade`
         : `Unlocked ${def?.name ?? 'gear'}`,
     };
   }
 
-  /** Drop 1 item or an entire stack from the bag (refuses locked items!) */
+  /** Drop 1 item or an entire stack from the bag (strictly blocked for locked items!) */
   dropInventorySlot(uid: string, amount: 'one' | 'all' = 'all'): ActionResult {
     const slotIdx = this.inventory.findIndex((s) => s.uid === uid);
     if (slotIdx < 0) return { ok: false, message: 'Item not found.' };
 
     const slot = this.inventory[slotIdx];
     const def = getItemDef(slot.itemId);
-    if (slot.locked) {
-      return { ok: false, message: 'Unlock first to drop!' };
+    if (!this.canDropItem(slot)) {
+      return { ok: false, message: 'Locked — cannot be dropped, sold, or traded' };
     }
 
     const dropQty = amount === 'one' ? 1 : slot.quantity;
@@ -724,10 +1016,12 @@ export class ProgressionSystem {
       return { ok: false, message: 'Item cannot be used directly.' };
     }
 
-    if (def.roleRestriction && def.roleRestriction !== ch.role) {
+    if (!canClassEquipItem(def, ch.role)) {
+      const req = getItemJobRequirement(def);
+      const label = req === 'any' ? 'Any' : JOB_CURVES[req].classLabel;
       return {
         ok: false,
-        message: `${def.name} requires ${JOB_CURVES[def.roleRestriction].classLabel}!`,
+        message: `${def.name} requires ${label}!`,
       };
     }
 
@@ -853,6 +1147,19 @@ export class ProgressionSystem {
           ? Math.max(0, Math.round(parsed.gold))
           : 0;
 
+      const loadedEquipment = createEmptyEquipment();
+      const loadedLocks = createEmptyEquipmentLocks();
+      for (const eqSlot of ALL_EQUIP_SLOTS) {
+        const rawId = sc.equipment?.[eqSlot];
+        if (typeof rawId === 'string') {
+          const def = getItemDef(rawId);
+          if (def && def.category === 'equipment' && def.slot === eqSlot && canClassEquipItem(def, sc.role)) {
+            loadedEquipment[eqSlot] = rawId;
+            loadedLocks[eqSlot] = Boolean(sc.equipmentLocked?.[eqSlot]);
+          }
+        }
+      }
+
       this.character = {
         name:
           typeof sc.name === 'string' && sc.name.trim()
@@ -879,14 +1186,8 @@ export class ProgressionSystem {
         attackRangeMult: 1,
         lifestealPct: 0,
         extraMpRegen: 0,
-        equipment: {
-          weapon: sc.equipment?.weapon && getItemDef(sc.equipment.weapon) ? sc.equipment.weapon : null,
-          armor: sc.equipment?.armor && getItemDef(sc.equipment.armor) ? sc.equipment.armor : null,
-        },
-        equipmentLocked: {
-          weapon: Boolean(sc.equipmentLocked?.weapon),
-          armor: Boolean(sc.equipmentLocked?.armor),
-        },
+        equipment: loadedEquipment,
+        equipmentLocked: loadedLocks,
         activeSlots,
         passiveSlots,
       };

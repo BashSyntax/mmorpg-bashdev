@@ -56,27 +56,31 @@ export const ICON_MAP: Record<string, SpriteIconSpec> = {
   emerald_amulet: { sheet: 'equip', row: 3, col: 3 },
 
   // === CLASS SKILLS (public/icons/skills.png) ===
-  // Warrior
+  // Row 0 — Warrior: (0,0) Shield Bash | (0,1) Whirlwind Slash | (0,2) Blade Storm | (0,3) Iron Will
   shield_bash: { sheet: 'skills', row: 0, col: 0 },
   whirlwind_slash: { sheet: 'skills', row: 0, col: 1 },
   blade_storm: { sheet: 'skills', row: 0, col: 2 },
   iron_will: { sheet: 'skills', row: 0, col: 3 },
-  adrenaline_rush: { sheet: 'skills', row: 3, col: 3 },
-  // Mage
+  // Row 1 — Mage: (1,0) Fireball | (1,1) Frost Nova | (1,2) Meteor Strike | (1,3) Arcane Focus
   fireball: { sheet: 'skills', row: 1, col: 0 },
   frost_nova: { sheet: 'skills', row: 1, col: 1 },
   meteor_strike: { sheet: 'skills', row: 1, col: 2 },
   arcane_focus: { sheet: 'skills', row: 1, col: 3 },
-  mana_flow: { sheet: 'items', row: 2, col: 3 },
-  // Archer
+  // Row 2 — Archer: (2,0) Piercing Shot | (2,1) Rain of Arrows | (2,2) Eagle Eye | (2,3) Swift Reflexes
   piercing_shot: { sheet: 'skills', row: 2, col: 0 },
   rain_of_arrows: { sheet: 'skills', row: 2, col: 1 },
   eagle_eye: { sheet: 'skills', row: 2, col: 2 },
   swift_reflexes: { sheet: 'skills', row: 2, col: 3 },
+  // Row 3 — Utility & Passives: (3,0) Dash | (3,1) War Cry / Adrenaline | (3,2) Lifesteal Blade | (3,3) Vitality Heart
+  dash: { sheet: 'skills', row: 3, col: 0 },
+  war_cry: { sheet: 'skills', row: 3, col: 1 },
+  adrenaline_rush: { sheet: 'skills', row: 3, col: 1 },
+  lifesteal_blade: { sheet: 'skills', row: 3, col: 2 },
   eagle_eye_focus: { sheet: 'skills', row: 3, col: 2 },
+  vitality_heart: { sheet: 'skills', row: 3, col: 3 },
+  mana_flow: { sheet: 'items', row: 2, col: 3 },
 
   // === UTILITY / HUD / BASIC ATTACKS ===
-  dash: { sheet: 'skills', row: 3, col: 0 },
   basic_warrior: { sheet: 'equip', row: 0, col: 1 },
   basic_mage: { sheet: 'equip', row: 1, col: 0 },
   basic_archer: { sheet: 'equip', row: 1, col: 2 },
@@ -84,7 +88,11 @@ export const ICON_MAP: Record<string, SpriteIconSpec> = {
   class_mage: { sheet: 'skills', row: 1, col: 3 },
   class_archer: { sheet: 'equip', row: 1, col: 2 },
   slot_weapon_empty: { sheet: 'equip', row: 0, col: 1 },
+  slot_offhand_empty: { sheet: 'equip', row: 2, col: 3 },
   slot_armor_empty: { sheet: 'equip', row: 2, col: 1 },
+  slot_boots_empty: { sheet: 'equip', row: 3, col: 0 },
+  slot_ring_empty: { sheet: 'equip', row: 3, col: 2 },
+  slot_necklace_empty: { sheet: 'equip', row: 3, col: 3 },
 };
 
 export function getIconSpec(iconId: string): SpriteIconSpec {

@@ -1,7 +1,8 @@
 import type { InputManager } from '../core/Input';
 import type { Player } from '../entities/Player';
+import { getItemDef } from '../systems/Items';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
-import { getSkillDef } from '../systems/SkillsSystem';
+import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 
 export interface TouchControlsCallbacks {
@@ -19,9 +20,11 @@ interface TouchSkillUI {
 
 /**
  * Multi-touch Virtual Controller Overlay for Single-Character Mobile Mode.
- * - Left side: Floating/fixed 360° Virtual Analog Joystick
- * - Right side thumb-arc: Large Basic Attack (hold-to-combo), surrounded by
- *   Skill 1, Skill 2, Ultimate, Dash, and quick-use HP & MP Potions with illustrated icons.
+ * - Left side: Generous 120×120 Virtual Analog Joystick (52px thumb knob) with safe-area padding
+ * - Bottom-center: Dedicated Quick-Use Potion Dock (HP & MP Potions, 54×54, separate from skills)
+ * - Right side thumb-arc: 5 thumb-friendly Espresso & Gold circular combat buttons:
+ *     Basic Attack (80×80, hold-to-combo, shows equipped or class weapon),
+ *     Skill 1 (60×60), Skill 2 (60×60), Ultimate (62×62), and Dash (56×56).
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
@@ -34,6 +37,7 @@ export class TouchControls {
   private readonly skillBtns: [TouchSkillUI, TouchSkillUI, TouchSkillUI];
   private readonly dashBtn: HTMLButtonElement;
   private readonly dashCdSweep: HTMLDivElement;
+  private readonly dashCdText: HTMLSpanElement;
   private readonly hpPotBtn: HTMLButtonElement;
   private readonly hpPotCount: HTMLSpanElement;
   private readonly mpPotBtn: HTMLButtonElement;
@@ -43,8 +47,10 @@ export class TouchControls {
   private joyPointerId: number | null = null;
   private joyOriginX = 0;
   private joyOriginY = 0;
-  private readonly maxRadius = 46;
+  private readonly maxRadius = 48;
   private attackPointerId: number | null = null;
+  private lastAttackIconId = '';
+  private readonly lastSkillIconIds: [string, string, string] = ['', '', ''];
 
   constructor(
     parent: HTMLElement,
@@ -55,7 +61,7 @@ export class TouchControls {
     this.root.className = 'touch-controls-layer hidden';
     this.root.id = 'touch-controls';
     this.root.innerHTML = `
-      <!-- LEFT SIDE: FLOATING/FIXED 360° VIRTUAL ANALOG JOYSTICK -->
+      <!-- LEFT SIDE: 120×120 FLOATING/FIXED 360° VIRTUAL ANALOG JOYSTICK -->
       <div class="touch-joystick-zone" id="touch-joystick-zone" aria-label="Movement Joystick">
         <div class="touch-joystick-base" id="touch-joystick-base">
           <div class="joystick-crosshair"></div>
@@ -63,51 +69,59 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- RIGHT SIDE: THUMB-FRIENDLY MMORPG ACTION ARC -->
-      <div class="touch-action-cluster" id="touch-action-cluster">
-        <!-- Quick HP & MP Potions -->
-        <button class="touch-btn touch-btn-pot touch-btn-hp-pot" id="touch-btn-hp-pot" type="button" aria-label="Health Potion">
-          ${renderIconHtml('health_potion', 'touch-pixel-icon')}
-          <span class="touch-pot-count" id="touch-hp-count">×3</span>
+      <!-- BOTTOM-CENTER: DEDICATED QUICK-USE POTION DOCK (SEPARATE FROM RIGHT SKILL CLUSTER) -->
+      <div class="touch-potion-dock" id="touch-potion-dock" aria-label="Quick Potions">
+        <button class="touch-btn touch-btn-pot touch-btn-hp-pot" id="touch-btn-hp-pot" type="button" aria-label="Use Health Potion">
+          ${renderIconHtml('health_potion', 'touch-pot-sprite')}
+          <span class="touch-pot-tag tag-hp">HP</span>
+          <span class="touch-pot-count" id="touch-hp-count">x3</span>
         </button>
 
-        <button class="touch-btn touch-btn-pot touch-btn-mp-pot" id="touch-btn-mp-pot" type="button" aria-label="Mana Potion">
-          ${renderIconHtml('mana_potion', 'touch-pixel-icon')}
-          <span class="touch-pot-count" id="touch-mp-count">×3</span>
+        <button class="touch-btn touch-btn-pot touch-btn-mp-pot" id="touch-btn-mp-pot" type="button" aria-label="Use Mana Potion">
+          ${renderIconHtml('mana_potion', 'touch-pot-sprite')}
+          <span class="touch-pot-tag tag-mp">MP</span>
+          <span class="touch-pot-count" id="touch-mp-count">x3</span>
         </button>
+      </div>
 
-        <!-- 3 Active Class Skills (Skill 1, Skill 2, Ultimate) -->
+      <!-- RIGHT SIDE: 5-BUTTON THUMB-FRIENDLY COMBAT ARC (ATTACK + 3 SKILLS + DASH) -->
+      <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
+        <!-- Skill 1 (Lower-Left Arc) -->
         <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
+          <span class="pixel-icon touch-skill-art" id="touch-skill-0-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-0-mp"></span>
-          <span class="pixel-icon touch-pixel-icon" id="touch-skill-0-icon"></span>
           <div class="touch-cd-radial hidden" id="touch-skill-0-cd">
             <span class="touch-cd-text" id="touch-skill-0-cd-text"></span>
           </div>
         </button>
 
+        <!-- Skill 2 (Upper-Left Arc) -->
         <button class="touch-btn touch-btn-skill touch-skill-1" id="touch-skill-1" type="button" aria-label="Skill 2">
+          <span class="pixel-icon touch-skill-art" id="touch-skill-1-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-1-mp"></span>
-          <span class="pixel-icon touch-pixel-icon" id="touch-skill-1-icon"></span>
           <div class="touch-cd-radial hidden" id="touch-skill-1-cd">
             <span class="touch-cd-text" id="touch-skill-1-cd-text"></span>
           </div>
         </button>
 
+        <!-- Skill 3 / Ultimate (Top Arc above Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-2" id="touch-skill-2" type="button" aria-label="Ultimate Skill">
+          <span class="pixel-icon touch-skill-art" id="touch-skill-2-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-2-mp"></span>
-          <span class="pixel-icon touch-pixel-icon" id="touch-skill-2-icon"></span>
           <div class="touch-cd-radial hidden" id="touch-skill-2-cd">
             <span class="touch-cd-text" id="touch-skill-2-cd-text"></span>
           </div>
         </button>
 
-        <!-- Dash -->
+        <!-- Dash (Lower-Left of Basic Attack) -->
         <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
-          ${renderIconHtml('dash', 'touch-pixel-icon')}
-          <div class="touch-cd-radial hidden" id="touch-dash-cd"></div>
+          ${renderIconHtml('dash', 'touch-skill-art')}
+          <div class="touch-cd-radial hidden" id="touch-dash-cd">
+            <span class="touch-cd-text" id="touch-dash-cd-text"></span>
+          </div>
         </button>
 
-        <!-- Large Primary Attack Anchor -->
+        <!-- Basic Attack (Large Bottom-Right Anchor, Hold-to-Combo) -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
           <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
         </button>
@@ -132,6 +146,7 @@ export class TouchControls {
 
     this.dashBtn = this.root.querySelector('#touch-btn-dash')!;
     this.dashCdSweep = this.root.querySelector('#touch-dash-cd')!;
+    this.dashCdText = this.root.querySelector('#touch-dash-cd-text')!;
     this.hpPotBtn = this.root.querySelector('#touch-btn-hp-pot')!;
     this.hpPotCount = this.root.querySelector('#touch-hp-count')!;
     this.mpPotBtn = this.root.querySelector('#touch-btn-mp-pot')!;
@@ -150,8 +165,9 @@ export class TouchControls {
       this.joystickZone.setPointerCapture?.(e.pointerId);
 
       const zoneRect = this.joystickZone.getBoundingClientRect();
-      const localX = Math.max(58, Math.min(zoneRect.width - 58, e.clientX - zoneRect.left));
-      const localY = Math.max(58, Math.min(zoneRect.height - 58, e.clientY - zoneRect.top));
+      const pad = 62;
+      const localX = Math.max(pad, Math.min(zoneRect.width - pad, e.clientX - zoneRect.left));
+      const localY = Math.max(pad, Math.min(zoneRect.height - pad, e.clientY - zoneRect.top));
       this.joyOriginX = zoneRect.left + localX;
       this.joyOriginY = zoneRect.top + localY;
 
@@ -209,7 +225,7 @@ export class TouchControls {
   private bindButtons(): void {
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // Attack (tap + hold-to-combo)
+    // Basic Attack (tap + hold-to-combo)
     this.attackBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -228,7 +244,7 @@ export class TouchControls {
     this.attackBtn.addEventListener('pointercancel', releaseAttack);
     this.attackBtn.addEventListener('lostpointercapture', releaseAttack);
 
-    // 3 Skill Slots
+    // 3 Active Skill Slots
     ([0, 1, 2] as const).forEach((idx) => {
       const btn = this.skillBtns[idx].btn;
       btn.addEventListener('pointerdown', (e: PointerEvent) => {
@@ -255,7 +271,7 @@ export class TouchControls {
     this.dashBtn.addEventListener('pointercancel', relDash);
     this.dashBtn.addEventListener('pointerleave', relDash);
 
-    // Quick HP & MP Potions
+    // Quick-Use Bottom-Center HP & MP Potions
     this.hpPotBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -294,22 +310,51 @@ export class TouchControls {
   update(player: Player | null, hasBrokenEnemyInRange: boolean, progression: ProgressionSystem): void {
     if (!this.visible || !player) return;
 
-    applyIconToElement(this.attackIcon, `basic_${player.role}`);
+    // 1. Basic Attack icon: show currently equipped weapon from equip.png, or class signature weapon
+    const equippedWeaponId = progression.character?.equipment.weapon ?? null;
+    const equippedWeapon = equippedWeaponId ? getItemDef(equippedWeaponId) : null;
+    const attackIconId = equippedWeapon?.iconId ?? `basic_${player.role}`;
+    if (attackIconId !== this.lastAttackIconId) {
+      this.lastAttackIconId = attackIconId;
+      applyIconToElement(this.attackIcon, attackIconId);
+    }
+
+    // 2. Active Skill Slots (dynamically reflect equipped SkillModal loadout & class)
+    const activeLoadout = progression.character?.activeSlots ?? player.activeSlots;
+    const classActives = getSkillsForClass(player.role).filter((s) => s.kind === 'active');
 
     for (const idx of [0, 1, 2] as const) {
       const ui = this.skillBtns[idx];
-      const sk = getSkillDef(player.activeSlots[idx]);
+      const sk = getSkillDef(activeLoadout[idx]);
+
       if (!sk) {
+        // Show dimmed preview of the class's locked/default active skill so all 5 combat buttons stay clear
+        const fallbackSk = classActives[idx] ?? null;
         ui.btn.classList.add('is-locked');
         ui.btn.classList.remove('is-finish-ready', 'is-no-mp', 'is-cooling');
-        ui.icon.style.backgroundImage = 'none';
-        ui.mp.textContent = '';
+        if (fallbackSk) {
+          if (this.lastSkillIconIds[idx] !== fallbackSk.iconId) {
+            this.lastSkillIconIds[idx] = fallbackSk.iconId;
+            applyIconToElement(ui.icon, fallbackSk.iconId);
+          }
+          const heroLvl = progression.character?.level ?? 1;
+          ui.mp.textContent = heroLvl < fallbackSk.unlockLevel ? `LV.${fallbackSk.unlockLevel}` : '—';
+          ui.btn.setAttribute('aria-label', `${fallbackSk.name} (Unlocks Lv.${fallbackSk.unlockLevel})`);
+        } else {
+          this.lastSkillIconIds[idx] = '';
+          ui.icon.style.backgroundImage = 'none';
+          ui.mp.textContent = '—';
+        }
         ui.cdSweep.classList.add('hidden');
         continue;
       }
 
       ui.btn.classList.remove('is-locked');
-      applyIconToElement(ui.icon, sk.iconId);
+      if (this.lastSkillIconIds[idx] !== sk.iconId) {
+        this.lastSkillIconIds[idx] = sk.iconId;
+        applyIconToElement(ui.icon, sk.iconId);
+        ui.btn.setAttribute('aria-label', sk.name);
+      }
 
       const isFinishReady = idx === 0 && hasBrokenEnemyInRange;
       const cdRemain = player.skillCooldowns[idx];
@@ -322,14 +367,14 @@ export class TouchControls {
         ui.cdSweep.classList.add('hidden');
       } else {
         ui.btn.classList.remove('is-finish-ready');
-        ui.mp.textContent = `${sk.mpCost}`;
+        ui.mp.textContent = `${sk.mpCost}MP`;
         ui.btn.classList.toggle('is-no-mp', player.mp < sk.mpCost);
         ui.btn.classList.toggle('is-cooling', cdRemain > 0);
 
         if (cdRemain > 0) {
           const deg = Math.min(360, (cdRemain / cdMax) * 360);
           ui.cdSweep.classList.remove('hidden');
-          ui.cdSweep.style.background = `conic-gradient(rgba(8, 6, 20, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          ui.cdSweep.style.background = `conic-gradient(rgba(12, 7, 4, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
           ui.cdText.textContent = `${cdRemain.toFixed(1)}`;
         } else {
           ui.cdSweep.classList.add('hidden');
@@ -337,20 +382,29 @@ export class TouchControls {
       }
     }
 
+    // 3. Dash cooldown sweep + remaining seconds text
     if (player.dashCooldown > 0) {
-      const deg = Math.min(360, (player.dashCooldown / player.dashMaxCooldown) * 360);
+      const deg = Math.min(360, (player.dashCooldown / Math.max(0.1, player.dashMaxCooldown)) * 360);
+      this.dashBtn.classList.add('is-cooling');
       this.dashCdSweep.classList.remove('hidden');
-      this.dashCdSweep.style.background = `conic-gradient(rgba(8, 6, 20, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
+      this.dashCdSweep.style.background = `conic-gradient(rgba(12, 7, 4, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
+      this.dashCdText.textContent = `${player.dashCooldown.toFixed(1)}`;
     } else {
+      this.dashBtn.classList.remove('is-cooling');
       this.dashCdSweep.classList.add('hidden');
+      this.dashCdText.textContent = '';
     }
 
+    // 4. Bottom-Center Quick-Use HP & MP Potions
     const hpPots = progression.getTotalHealthPotionCount();
     const mpPots = progression.getTotalManaPotionCount();
-    this.hpPotCount.textContent = `×${hpPots}`;
+    this.hpPotCount.textContent = `x${hpPots}`;
     this.hpPotBtn.classList.toggle('is-empty', hpPots === 0);
-    this.mpPotCount.textContent = `×${mpPots}`;
+    this.hpPotBtn.disabled = hpPots === 0;
+
+    this.mpPotCount.textContent = `x${mpPots}`;
     this.mpPotBtn.classList.toggle('is-empty', mpPots === 0);
+    this.mpPotBtn.disabled = mpPots === 0;
   }
 
   dispose(): void {

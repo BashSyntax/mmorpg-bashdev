@@ -9,6 +9,7 @@ import { Player } from './entities/Player';
 import type { Enemy } from './entities/Enemy';
 import { CombatSystem } from './combat/CombatSystem';
 import { HUD } from './ui/HUD';
+import { EquipmentModal, type ModalTabId } from './ui/EquipmentModal';
 import { InventoryModal } from './ui/InventoryModal';
 import { SkillsModal } from './ui/SkillsModal';
 import { CharacterSelectScreen } from './ui/CharacterSelectScreen';
@@ -57,6 +58,7 @@ class HD2DActionRPG {
 
   private readonly combat: CombatSystem;
   private readonly hud: HUD;
+  private readonly equipmentModal: EquipmentModal;
   private readonly inventoryModal: InventoryModal;
   private readonly skillsModal: SkillsModal;
   private readonly charSelect: CharacterSelectScreen;
@@ -102,7 +104,7 @@ class HD2DActionRPG {
       },
       onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
       onUseManaPotion: () => this.handleUseQuickPotion('mp'),
-      onToggleCharacter: () => this.toggleInventoryModal(),
+      onToggleCharacter: () => this.toggleEquipmentModal(),
       onToggleInventory: () => this.toggleInventoryModal(),
       onToggleSkills: () => this.toggleSkillsModal(),
       onSetControlMode: (mode) => {
@@ -144,6 +146,41 @@ class HD2DActionRPG {
     document.addEventListener('fullscreenchange', syncFsButton);
     document.addEventListener('webkitfullscreenchange', syncFsButton);
 
+    this.equipmentModal = new EquipmentModal(hudRoot, this.progression, this.assets, {
+      onEquipFromBag: (uid) => this.handleInventoryUseSlot(uid),
+      onUnequipSlot: (slot) => this.handleInventoryUnequip(slot),
+      onToggleEquippedLock: (slot) => {
+        const res = this.progression.toggleEquippedLock(slot);
+        if (res.ok) this.audio.playSwitch();
+        else this.audio.playDenied();
+        return res;
+      },
+      onAutoEquipBest: () => {
+        this.syncVitalsToProgression();
+        const res = this.progression.autoEquipBest();
+        if (res.ok) {
+          this.audio.playEquip();
+          this.syncStatsFromProgression(false);
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onUnequipAll: () => {
+        this.syncVitalsToProgression();
+        const res = this.progression.unequipAll();
+        if (res.ok) {
+          this.audio.playEquip();
+          this.syncStatsFromProgression(false);
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onSwitchTab: (tab) => this.openModalTab(tab),
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+
     this.inventoryModal = new InventoryModal(hudRoot, this.progression, {
       onUseSlot: (uid) => this.handleInventoryUseSlot(uid),
       onUnequipSlot: (slot) => this.handleInventoryUnequip(slot),
@@ -161,11 +198,18 @@ class HD2DActionRPG {
         else this.audio.playDenied();
         return res;
       },
+      onClearJunk: () => {
+        const res = this.progression.clearJunk();
+        if (res.ok) this.audio.playSwing(1);
+        else this.audio.playDenied();
+        return res;
+      },
       onSort: (mode) => {
         this.progression.sortInventory(mode);
         this.audio.playSwitch();
       },
       onResetSave: () => this.handleResetToCharSelect(),
+      onSwitchTab: (tab) => this.openModalTab(tab),
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
@@ -186,11 +230,13 @@ class HD2DActionRPG {
           this.audio.playEquip();
           this.syncStatsFromProgression(false);
           if (this.inventoryModal.openState) this.inventoryModal.render();
+          if (this.equipmentModal.openState) this.equipmentModal.render();
         } else {
           this.audio.playDenied();
         }
         return res;
       },
+      onSwitchTab: (tab) => this.openModalTab(tab),
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
@@ -218,13 +264,14 @@ class HD2DActionRPG {
           worldPos: evt.worldPos,
           text: evt.text,
           style:
-            evt.rarity === 'gold'
+            evt.rarity === 'gold' || evt.rarity === 'legend'
               ? 'loot-gold'
-              : evt.rarity === 'rare'
+              : evt.rarity === 'rare' || evt.rarity === 'epic'
                 ? 'loot-rare'
                 : 'loot-common',
         });
         if (this.inventoryModal.openState) this.inventoryModal.render();
+        if (this.equipmentModal.openState) this.equipmentModal.render();
       },
     );
 
@@ -290,6 +337,7 @@ class HD2DActionRPG {
   private openCharacterSelect(): void {
     this.inCharacterSelect = true;
     this.hud.setGameplayVisible(false);
+    this.equipmentModal.close();
     this.inventoryModal.close();
     this.skillsModal.close();
     this.syncTouchControlsVisibility();
@@ -362,7 +410,12 @@ class HD2DActionRPG {
   }
 
   private isAnyModalOpen(): boolean {
-    return this.inCharacterSelect || this.inventoryModal.openState || this.skillsModal.openState;
+    return (
+      this.inCharacterSelect ||
+      this.equipmentModal.openState ||
+      this.inventoryModal.openState ||
+      this.skillsModal.openState
+    );
   }
 
   private applyControlMode(): void {
@@ -378,6 +431,7 @@ class HD2DActionRPG {
     const shouldShow =
       this.settings.isMobileMode &&
       !this.inCharacterSelect &&
+      !this.equipmentModal.openState &&
       !this.inventoryModal.openState &&
       !this.skillsModal.openState &&
       !this.playerDefeated &&
@@ -431,6 +485,7 @@ class HD2DActionRPG {
     this.loot.spawnLootForEnemy(enemy);
     this.spawner.notifyEnemyKilled(enemy, this.enemies);
 
+    if (this.equipmentModal.openState) this.equipmentModal.render();
     if (this.inventoryModal.openState) this.inventoryModal.render();
     if (this.skillsModal.openState) this.skillsModal.render();
   }
@@ -523,8 +578,32 @@ class HD2DActionRPG {
     this.openCharacterSelect();
   }
 
+  private openModalTab(tab: ModalTabId): void {
+    if (this.inCharacterSelect) return;
+    this.audio.playSwitch();
+    this.syncVitalsToProgression();
+    if (tab !== 'equipment' && this.equipmentModal.openState) this.equipmentModal.close();
+    if (tab !== 'inventory' && this.inventoryModal.openState) this.inventoryModal.close();
+    if (tab !== 'skills' && this.skillsModal.openState) this.skillsModal.close();
+
+    if (tab === 'equipment' && !this.equipmentModal.openState) this.equipmentModal.open();
+    if (tab === 'inventory' && !this.inventoryModal.openState) this.inventoryModal.open();
+    if (tab === 'skills' && !this.skillsModal.openState) this.skillsModal.open();
+    this.syncTouchControlsVisibility();
+  }
+
+  private toggleEquipmentModal(): void {
+    if (this.inCharacterSelect) return;
+    if (this.inventoryModal.openState) this.inventoryModal.close();
+    if (this.skillsModal.openState) this.skillsModal.close();
+    this.syncVitalsToProgression();
+    this.equipmentModal.toggle();
+    this.syncTouchControlsVisibility();
+  }
+
   private toggleInventoryModal(): void {
     if (this.inCharacterSelect) return;
+    if (this.equipmentModal.openState) this.equipmentModal.close();
     if (this.skillsModal.openState) this.skillsModal.close();
     this.syncVitalsToProgression();
     this.inventoryModal.toggle();
@@ -533,6 +612,7 @@ class HD2DActionRPG {
 
   private toggleSkillsModal(): void {
     if (this.inCharacterSelect) return;
+    if (this.equipmentModal.openState) this.equipmentModal.close();
     if (this.inventoryModal.openState) this.inventoryModal.close();
     this.syncVitalsToProgression();
     this.skillsModal.toggle();
@@ -574,13 +654,16 @@ class HD2DActionRPG {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
     this.lastTimestamp = now;
 
-    // Modal hotkeys (`I` Inventory, `C` Character, `V` Skills, `Escape` Close)
+    // Modal hotkeys (`C` Character & Equipment, `I` Inventory, `V` Skills, `Escape` Close)
     if (!this.inCharacterSelect) {
-      if (this.input.consumeInventoryToggle() || this.input.consumeCharacterToggle()) {
+      if (this.input.consumeCharacterToggle()) {
+        this.toggleEquipmentModal();
+      } else if (this.input.consumeInventoryToggle()) {
         this.toggleInventoryModal();
       } else if (this.input.consumeSkillsToggle()) {
         this.toggleSkillsModal();
       } else if (this.input.consumeEscape()) {
+        if (this.equipmentModal.openState) this.equipmentModal.close();
         if (this.inventoryModal.openState) this.inventoryModal.close();
         if (this.skillsModal.openState) this.skillsModal.close();
         this.syncTouchControlsVisibility();

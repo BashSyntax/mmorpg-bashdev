@@ -1,8 +1,15 @@
 import {
+  ALL_EQUIP_SLOTS,
+  canClassEquipItem,
+  EQUIP_SLOT_LABELS,
   getItemDef,
+  getItemJobRequirement,
+  RARITY_LABELS,
   type EquipSlot,
   type ItemCategory,
   type ItemDefinition,
+  type ItemRarity,
+  type JobRequirement,
   type StatBonus,
 } from '../systems/Items';
 import {
@@ -12,17 +19,22 @@ import {
   type InventorySortMode,
   type ProgressionSystem,
 } from '../systems/ProgressionSystem';
+import type { ModalTabId } from './EquipmentModal';
 import { renderIconHtml } from './IconMapper';
 
 export type InventoryFilterCategory = 'all' | ItemCategory;
+export type RarityFilter = 'all' | ItemRarity;
+export type JobFilter = 'all' | JobRequirement;
 
 export interface InventoryModalCallbacks {
   onUseSlot: (uid: string) => ActionResult;
   onUnequipSlot: (slot: EquipSlot) => ActionResult;
   onToggleLock: (uid: string, equipSlot: EquipSlot | null) => ActionResult;
   onDropSlot: (uid: string, amount: 'one' | 'all') => ActionResult;
+  onClearJunk: () => ActionResult;
   onSort: (mode: InventorySortMode) => void;
   onResetSave: () => void;
+  onSwitchTab?: (tab: ModalTabId) => void;
   onClose: () => void;
 }
 
@@ -34,6 +46,7 @@ interface DisplayItemEntry {
   locked: boolean;
   isEquipped: boolean;
   equipSlot: EquipSlot | null;
+  isUpgrade: boolean;
 }
 
 const CATEGORY_TABS: ReadonlyArray<{
@@ -56,20 +69,28 @@ const STAT_META: ReadonlyArray<{ key: keyof StatBonus; label: string }> = [
   { key: 'maxMp', label: 'MP' },
 ];
 
+const JOB_LABELS: Record<JobRequirement, string> = {
+  warrior: 'Warrior',
+  mage: 'Mage',
+  archer: 'Archer',
+  any: 'Universal',
+};
+
 /**
  * Classic Fantasy JRPG/MMORPG Master–Detail Inventory Screen (`I` or `C` key).
- * 3-Column layout:
- *  1. Left Vertical Category Sidebar (All, Consumables, Equipment, Materials, Key Items)
- *  2. Center Clean Icon-Only 5-Column Bag Grid + Capacity + Sort + Cracked Expansion Slots + Gold/Stats footer
- *  3. Right Dynamic Item Inspector (Zoomed preview, Lock toggle, Stat Comparison deltas, Use/Equip & 2-step Drop)
+ * Features a 5-Tier Rarity Visual System (Common -> Legend shimmer), Rarity & Job Filters
+ * with "My Job" shortcut, Multi-Mode Sorting, Upgrade Arrows (▲), and 2-step Clear Junk.
  */
 export class InventoryModal {
   private readonly root: HTMLDivElement;
   private isOpen = false;
   private activeCategory: InventoryFilterCategory = 'all';
-  private sortMode: InventorySortMode = 'rarity';
+  private rarityFilter: RarityFilter = 'all';
+  private jobFilter: JobFilter = 'all';
+  private sortMode: InventorySortMode = 'rarity-desc';
   private selectedUid: string | null = null;
   private dropConfirmArmed = false;
+  private clearJunkArmed = false;
   private confirmResetPending = false;
   private toastText = '';
   private toastIsError = false;
@@ -77,10 +98,15 @@ export class InventoryModal {
   private readonly sidebarEl: HTMLElement;
   private readonly catTitleEl: HTMLElement;
   private readonly capacityEl: HTMLElement;
-  private readonly sortBtn: HTMLButtonElement;
+  private readonly rarityDotEl: HTMLSpanElement;
+  private readonly raritySelect: HTMLSelectElement;
+  private readonly jobSelect: HTMLSelectElement;
+  private readonly myJobBtn: HTMLButtonElement;
+  private readonly sortSelect: HTMLSelectElement;
   private readonly gridEl: HTMLElement;
   private readonly goldValEl: HTMLElement;
   private readonly statsStripEl: HTMLElement;
+  private readonly clearJunkBtn: HTMLButtonElement;
   private readonly inspectorEl: HTMLElement;
   private readonly toastEl: HTMLElement;
   private readonly resetBtn: HTMLButtonElement;
@@ -95,14 +121,28 @@ export class InventoryModal {
     this.root.id = 'inventory-modal';
     this.root.innerHTML = `
       <div class="md-inv-window" role="dialog" aria-modal="true" aria-label="Inventory">
-        <!-- Top-right ornate circular Back / Close button -->
         <button class="md-close-circle" id="md-inv-close" type="button" title="Close Inventory (I / Esc)" aria-label="Close">↩</button>
 
         <!-- COLUMN 1: LEFT VERTICAL CATEGORY SIDEBAR -->
         <aside class="md-cat-sidebar" id="md-cat-sidebar" aria-label="Item Categories"></aside>
 
-        <!-- COLUMN 2: CENTER ICON-ONLY 5-COLUMN BAG GRID -->
+        <!-- COLUMN 2: CENTER ICON-ONLY 5-COLUMN BAG GRID + FILTER TOOLBAR -->
         <section class="md-grid-col">
+          <nav class="md-menu-tabs md-menu-tabs-compact" aria-label="Character Menus">
+            <button class="md-menu-tab" data-tab="equipment" type="button">
+              ${renderIconHtml('lion_shield', 'md-tab-icon')}
+              <span>Character &amp; Equip</span><span class="kb-only"> [C]</span>
+            </button>
+            <button class="md-menu-tab is-active" data-tab="inventory" type="button">
+              ${renderIconHtml('bag', 'md-tab-icon')}
+              <span>Inventory</span><span class="kb-only"> [I]</span>
+            </button>
+            <button class="md-menu-tab" data-tab="skills" type="button">
+              ${renderIconHtml('arcane_focus', 'md-tab-icon')}
+              <span>Skills</span><span class="kb-only"> [V]</span>
+            </button>
+          </nav>
+
           <header class="md-grid-header">
             <div class="md-title-block">
               <h2 class="md-cat-title" id="md-cat-title">All Items</h2>
@@ -110,9 +150,45 @@ export class InventoryModal {
             </div>
             <div class="md-header-controls">
               <span class="md-capacity-pill" id="md-capacity-pill">Capacity 0/40</span>
-              <button class="md-sort-btn" id="md-sort-btn" type="button" title="Sort Bag (Rarity / Type)">⇅ Rarity</button>
             </div>
           </header>
+
+          <!-- COMPACT FILTER & SORT TOOLBAR -->
+          <div class="md-filter-toolbar" aria-label="Filter and Sort">
+            <label class="md-filter-pill" title="Filter by Rarity">
+              <span class="md-rarity-dot dot-all" id="md-rarity-dot"></span>
+              <select class="md-select" id="md-rarity-select" aria-label="Filter by Rarity">
+                <option value="all">All Rarities</option>
+                <option value="common">Common</option>
+                <option value="uncommon">Uncommon</option>
+                <option value="rare">Rare</option>
+                <option value="epic">Epic</option>
+                <option value="legend">Legend</option>
+              </select>
+            </label>
+
+            <label class="md-filter-pill" title="Filter by Job">
+              <select class="md-select" id="md-job-select" aria-label="Filter by Job">
+                <option value="all">All Jobs</option>
+                <option value="warrior">Warrior</option>
+                <option value="mage">Mage</option>
+                <option value="archer">Archer</option>
+                <option value="any">Universal</option>
+              </select>
+            </label>
+
+            <button class="md-myjob-btn" id="md-myjob-btn" type="button" title="Filter to your active class">My Job</button>
+
+            <label class="md-filter-pill md-sort-pill" title="Sort Inventory">
+              <span class="md-sort-icon">⇅</span>
+              <select class="md-select" id="md-sort-select" aria-label="Sort Inventory">
+                <option value="rarity-desc">Rarity ↓</option>
+                <option value="rarity-asc">Rarity ↑</option>
+                <option value="job">Job</option>
+                <option value="newest">Newest / Type</option>
+              </select>
+            </label>
+          </div>
 
           <div class="md-grid-scroll">
             <div class="md-slot-grid" id="md-slot-grid"></div>
@@ -125,7 +201,10 @@ export class InventoryModal {
               <span class="md-footer-gold-unit">G</span>
             </div>
             <div class="md-footer-stats" id="md-footer-stats"></div>
-            <button class="md-reset-save-btn" id="md-reset-save-btn" type="button" title="Reset save and return to Character Select">Reset Save</button>
+            <div class="md-footer-btns">
+              <button class="md-clear-junk-btn" id="md-clear-junk-btn" type="button" title="Drop all unlocked, unequipped Common gear (Locked items are protected)">Clear Junk</button>
+              <button class="md-reset-save-btn" id="md-reset-save-btn" type="button" title="Reset save and return to Character Select">Reset Save</button>
+            </div>
           </footer>
         </section>
 
@@ -142,10 +221,15 @@ export class InventoryModal {
     this.sidebarEl = this.root.querySelector('#md-cat-sidebar')!;
     this.catTitleEl = this.root.querySelector('#md-cat-title')!;
     this.capacityEl = this.root.querySelector('#md-capacity-pill')!;
-    this.sortBtn = this.root.querySelector('#md-sort-btn')!;
+    this.rarityDotEl = this.root.querySelector('#md-rarity-dot')!;
+    this.raritySelect = this.root.querySelector('#md-rarity-select')!;
+    this.jobSelect = this.root.querySelector('#md-job-select')!;
+    this.myJobBtn = this.root.querySelector('#md-myjob-btn')!;
+    this.sortSelect = this.root.querySelector('#md-sort-select')!;
     this.gridEl = this.root.querySelector('#md-slot-grid')!;
     this.goldValEl = this.root.querySelector('#md-gold-val')!;
     this.statsStripEl = this.root.querySelector('#md-footer-stats')!;
+    this.clearJunkBtn = this.root.querySelector('#md-clear-junk-btn')!;
     this.inspectorEl = this.root.querySelector('#md-inspector-body')!;
     this.toastEl = this.root.querySelector('#md-inspector-toast')!;
     this.resetBtn = this.root.querySelector('#md-reset-save-btn')!;
@@ -162,17 +246,74 @@ export class InventoryModal {
       }
     });
 
-    this.sortBtn.addEventListener('click', () => {
-      this.sortMode = this.sortMode === 'rarity' ? 'type' : 'rarity';
+    this.root.querySelectorAll<HTMLButtonElement>('.md-menu-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab as ModalTabId;
+        if (tab && tab !== 'inventory') {
+          this.callbacks.onSwitchTab?.(tab);
+        }
+      });
+    });
+
+    this.raritySelect.addEventListener('change', () => {
+      this.rarityFilter = this.raritySelect.value as RarityFilter;
+      this.resetTransientConfirms();
+      this.render();
+    });
+
+    this.jobSelect.addEventListener('change', () => {
+      this.jobFilter = this.jobSelect.value as JobFilter;
+      this.resetTransientConfirms();
+      this.render();
+    });
+
+    this.myJobBtn.addEventListener('click', () => {
+      const role = this.progression.character?.role;
+      if (!role) return;
+      this.jobFilter = this.jobFilter === role ? 'all' : role;
+      this.jobSelect.value = this.jobFilter;
+      this.resetTransientConfirms();
+      this.render();
+    });
+
+    this.sortSelect.addEventListener('change', () => {
+      this.sortMode = this.sortSelect.value as InventorySortMode;
       this.callbacks.onSort(this.sortMode);
-      this.dropConfirmArmed = false;
-      this.setToast(`Sorted by ${this.sortMode === 'rarity' ? 'Rarity' : 'Type'}`, false);
+      this.resetTransientConfirms();
+      const label =
+        this.sortMode === 'rarity-desc'
+          ? 'Rarity (High → Low)'
+          : this.sortMode === 'rarity-asc'
+            ? 'Rarity (Low → High)'
+            : this.sortMode === 'job'
+              ? 'Job'
+              : 'Newest / Type';
+      this.setToast(`Sorted by ${label}`, false);
+      this.render();
+    });
+
+    this.clearJunkBtn.addEventListener('click', () => {
+      const junkCount = this.progression.getJunkCount();
+      if (junkCount === 0) {
+        this.setToast('No unlocked Common gear to clear.', true);
+        return;
+      }
+      if (!this.clearJunkArmed) {
+        this.clearJunkArmed = true;
+        this.confirmResetPending = false;
+        this.render();
+        return;
+      }
+      this.clearJunkArmed = false;
+      const res = this.callbacks.onClearJunk();
+      this.setToast(res.message, !res.ok);
       this.render();
     });
 
     this.resetBtn.addEventListener('click', () => {
       if (!this.confirmResetPending) {
         this.confirmResetPending = true;
+        this.clearJunkArmed = false;
         this.resetBtn.textContent = 'Confirm?';
         this.resetBtn.classList.add('is-armed');
         return;
@@ -185,16 +326,21 @@ export class InventoryModal {
     });
   }
 
+  private resetTransientConfirms(): void {
+    this.dropConfirmArmed = false;
+    this.clearJunkArmed = false;
+    this.confirmResetPending = false;
+    this.resetBtn.textContent = 'Reset Save';
+    this.resetBtn.classList.remove('is-armed');
+  }
+
   get openState(): boolean {
     return this.isOpen;
   }
 
   open(): void {
     this.isOpen = true;
-    this.dropConfirmArmed = false;
-    this.confirmResetPending = false;
-    this.resetBtn.textContent = 'Reset Save';
-    this.resetBtn.classList.remove('is-armed');
+    this.resetTransientConfirms();
     this.toastText = '';
     this.root.classList.remove('hidden');
     this.render();
@@ -202,10 +348,7 @@ export class InventoryModal {
 
   close(): void {
     this.isOpen = false;
-    this.dropConfirmArmed = false;
-    this.confirmResetPending = false;
-    this.resetBtn.textContent = 'Reset Save';
-    this.resetBtn.classList.remove('is-armed');
+    this.resetTransientConfirms();
     this.root.classList.add('hidden');
   }
 
@@ -226,18 +369,41 @@ export class InventoryModal {
     this.toastEl.classList.toggle('is-ok', !isError && text.length > 0);
   }
 
+  private matchesFilters(def: ItemDefinition): boolean {
+    if (this.activeCategory !== 'all' && def.category !== this.activeCategory) {
+      return false;
+    }
+    if (this.rarityFilter !== 'all' && def.rarity !== this.rarityFilter) {
+      return false;
+    }
+    if (this.jobFilter !== 'all') {
+      const req = getItemJobRequirement(def);
+      if (this.jobFilter === 'any') {
+        if (req !== 'any') return false;
+      } else {
+        // When filtering to a specific class (e.g. Warrior / "My Job"), include gear for that class + universal equipment,
+        // and non-equipment items only if category isn't strictly equipment
+        if (def.category === 'equipment') {
+          if (req !== this.jobFilter && req !== 'any') return false;
+        } else if (this.activeCategory === 'all') {
+          // Keep consumables/materials/keys hidden when explicitly filtering by a specific Job so Job filter feels focused!
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   private buildDisplayEntries(): DisplayItemEntry[] {
     const ch = this.progression.character;
     const entries: DisplayItemEntry[] = [];
 
-    // Equipped items appear at the top of the grid with the gold `E` badge
     if (ch) {
-      for (const eqSlot of ['weapon', 'armor'] as const) {
+      for (const eqSlot of ALL_EQUIP_SLOTS) {
         const itemId = ch.equipment[eqSlot];
         if (!itemId) continue;
         const def = getItemDef(itemId);
-        if (!def) continue;
-        if (this.activeCategory !== 'all' && def.category !== this.activeCategory) continue;
+        if (!def || !this.matchesFilters(def)) continue;
         entries.push({
           uid: `__equip_${eqSlot}__`,
           itemId,
@@ -246,14 +412,14 @@ export class InventoryModal {
           locked: Boolean(ch.equipmentLocked[eqSlot]),
           isEquipped: true,
           equipSlot: eqSlot,
+          isUpgrade: false,
         });
       }
     }
 
     for (const slot of this.progression.inventory) {
       const def = getItemDef(slot.itemId);
-      if (!def) continue;
-      if (this.activeCategory !== 'all' && def.category !== this.activeCategory) continue;
+      if (!def || !this.matchesFilters(def)) continue;
       entries.push({
         uid: slot.uid,
         itemId: slot.itemId,
@@ -262,6 +428,7 @@ export class InventoryModal {
         locked: Boolean(slot.locked),
         isEquipped: false,
         equipSlot: null,
+        isUpgrade: this.progression.isUpgradeForCurrentHero(slot.itemId),
       });
     }
 
@@ -288,18 +455,24 @@ export class InventoryModal {
       btn.addEventListener('click', () => {
         if (this.activeCategory !== tab.id) {
           this.activeCategory = tab.id;
-          this.dropConfirmArmed = false;
+          this.resetTransientConfirms();
           this.render();
         }
       });
       this.sidebarEl.appendChild(btn);
     }
 
-    // 2. Center Header & Capacity
+    // 2. Center Header, Capacity & Toolbar State
     const activeTabMeta = CATEGORY_TABS.find((t) => t.id === this.activeCategory) ?? CATEGORY_TABS[0];
     this.catTitleEl.textContent = activeTabMeta.title;
     this.capacityEl.textContent = `Capacity ${this.progression.usedBagSlots}/${this.progression.bagCapacity}`;
-    this.sortBtn.textContent = this.sortMode === 'rarity' ? '⇅ Rarity' : '⇅ Type';
+
+    this.raritySelect.value = this.rarityFilter;
+    this.rarityDotEl.className = `md-rarity-dot dot-${this.rarityFilter}`;
+    this.jobSelect.value = this.jobFilter;
+    this.sortSelect.value = this.sortMode;
+    this.myJobBtn.classList.toggle('is-active', this.jobFilter === ch.role);
+    this.myJobBtn.textContent = `My Job (${JOB_CURVES[ch.role].classLabel})`;
 
     // 3. Center 5-Column Icon-Only Bag Grid
     const entries = this.buildDisplayEntries();
@@ -318,10 +491,14 @@ export class InventoryModal {
       } ${entry.isEquipped ? 'is-equipped' : ''}`;
       slotBtn.dataset.uid = entry.uid;
       slotBtn.dataset.itemId = entry.itemId;
-      slotBtn.title = entry.def.name;
+      slotBtn.dataset.rarity = entry.def.rarity;
+      slotBtn.title = `${entry.def.name} (${RARITY_LABELS[entry.def.rarity]})`;
 
       const lockBadge = entry.locked ? `<span class="md-badge-lock" aria-label="Locked">🔒</span>` : '';
       const equipBadge = entry.isEquipped ? `<span class="md-badge-eq" aria-label="Equipped">E</span>` : '';
+      const upgradeBadge = entry.isUpgrade
+        ? `<span class="md-badge-upgrade" title="Stat Upgrade (Higher ATK + DEF)" aria-label="Upgrade">▲</span>`
+        : '';
       const qtyBadge =
         entry.def.stackable || entry.quantity > 1
           ? `<span class="md-badge-qty">x${entry.quantity}</span>`
@@ -331,23 +508,25 @@ export class InventoryModal {
         ${renderIconHtml(entry.def.iconId, 'md-slot-sprite')}
         ${lockBadge}
         ${equipBadge}
+        ${upgradeBadge}
         ${qtyBadge}
       `;
 
       slotBtn.addEventListener('click', () => {
         this.selectedUid = entry.uid;
         this.dropConfirmArmed = false;
+        this.clearJunkArmed = false;
         this.setToast('', false);
         this.render();
       });
       this.gridEl.appendChild(slotBtn);
     }
 
-    // Empty active slots (fill full 40-slot bag in 'All' view, or neat 5-col rows in filtered views)
-    const minActiveSlots =
-      this.activeCategory === 'all'
-        ? this.progression.bagCapacity
-        : Math.max(20, Math.ceil(entries.length / 5) * 5);
+    const isUnfilteredAll =
+      this.activeCategory === 'all' && this.rarityFilter === 'all' && this.jobFilter === 'all';
+    const minActiveSlots = isUnfilteredAll
+      ? this.progression.bagCapacity
+      : Math.max(15, Math.ceil(entries.length / 5) * 5);
     const emptyCount = Math.max(0, minActiveSlots - entries.length);
     for (let i = 0; i < emptyCount; i++) {
       const empty = document.createElement('div');
@@ -356,8 +535,7 @@ export class InventoryModal {
       this.gridEl.appendChild(empty);
     }
 
-    // 5 visually cracked/locked expansion slots at the bottom in 'All' view
-    if (this.activeCategory === 'all') {
+    if (isUnfilteredAll) {
       for (let i = 0; i < LOCKED_EXPANSION_SLOTS; i++) {
         const exp = document.createElement('div');
         exp.className = 'md-slot is-expansion';
@@ -367,7 +545,7 @@ export class InventoryModal {
       }
     }
 
-    // 4. Bottom Footer Strip (Gold + Compact Active Player Stats)
+    // 4. Bottom Footer Strip (Gold + Stats + Clear Junk + Reset Save)
     this.goldValEl.textContent = `${this.progression.gold}`;
     this.statsStripEl.innerHTML = `
       <span class="md-stat-chip chip-hp"><b>HP</b> ${Math.ceil(ch.hp)}/${ch.maxHp}</span>
@@ -375,6 +553,15 @@ export class InventoryModal {
       <span class="md-stat-chip chip-atk"><b>ATK</b> ${ch.atk}</span>
       <span class="md-stat-chip chip-def"><b>DEF</b> ${ch.def}</span>
     `;
+
+    const junkCount = this.progression.getJunkCount();
+    this.clearJunkBtn.disabled = junkCount === 0;
+    this.clearJunkBtn.classList.toggle('is-armed', this.clearJunkArmed);
+    this.clearJunkBtn.textContent = this.clearJunkArmed
+      ? `Confirm (${junkCount})?`
+      : junkCount > 0
+        ? `Clear Junk (${junkCount})`
+        : 'Clear Junk';
 
     // 5. Right Dynamic Item Inspector Panel
     const selected = entries.find((e) => e.uid === this.selectedUid) ?? null;
@@ -397,29 +584,34 @@ export class InventoryModal {
         <div class="md-inspector-empty">
           <div class="md-empty-crest">❖</div>
           <p class="md-empty-prompt">Select an item to inspect</p>
-          <span class="md-empty-hint">Click or tap any slot in your bag to view stats, lock gear, or use potions.</span>
+          <span class="md-empty-hint">Click or tap any slot in your bag to view stats, compare gear, lock items, or use potions.</span>
         </div>
       `;
       return;
     }
 
     const { def } = entry;
-    const rarityLabel =
-      def.rarity === 'rare' ? 'Rare' : def.rarity === 'uncommon' ? 'Uncommon' : 'Common';
+    const rarityLabel = RARITY_LABELS[def.rarity];
     const typeLabel =
       def.category === 'equipment'
-        ? def.slot === 'weapon'
-          ? 'Weapon'
-          : 'Armor'
+        ? def.slot
+          ? EQUIP_SLOT_LABELS[def.slot]
+          : 'Equipment'
         : def.category === 'consumable'
           ? 'Consumable'
           : def.category === 'material'
             ? 'Material'
             : 'Key Item';
-    const roleLabel = def.roleRestriction ? ` · ${JOB_CURVES[def.roleRestriction].classLabel}` : '';
-    const wrongRole = Boolean(def.roleRestriction && def.roleRestriction !== ch.role);
 
-    // Build Stat & Live Comparison HTML
+    const jobReq = getItemJobRequirement(def);
+    const canEquip = def.category === 'equipment' ? canClassEquipItem(def, ch.role) : true;
+    const wrongRole = def.category === 'equipment' && !canEquip;
+
+    const jobBadgeHtml =
+      def.category === 'equipment'
+        ? `<span class="md-job-badge ${wrongRole ? 'is-incompatible' : 'is-compatible'}">Class: ${JOB_LABELS[jobReq]}</span>`
+        : '';
+
     let statsBlockHtml = '';
     if (def.category === 'consumable') {
       const lines: string[] = [];
@@ -467,9 +659,9 @@ export class InventoryModal {
         `);
       }
 
-      if (wrongRole && def.roleRestriction) {
+      if (wrongRole) {
         rows.push(
-          `<div class="md-role-warn">Requires ${JOB_CURVES[def.roleRestriction].classLabel}</div>`,
+          `<div class="md-role-warn">Cannot equip — requires ${JOB_LABELS[jobReq]} class</div>`,
         );
       }
 
@@ -484,15 +676,15 @@ export class InventoryModal {
       `;
     }
 
-    // Lock toggle button (available for Equipment & Rare/Uncommon items, or any slot)
     const showLockBtn = def.category === 'equipment' || def.rarity !== 'common';
     const lockBtnHtml = showLockBtn
       ? `<button class="md-lock-toggle ${entry.locked ? 'is-locked' : ''}" id="md-lock-btn" type="button" title="${
-          entry.locked ? 'Unlock item' : 'Lock item to protect from dropping'
+          entry.locked
+            ? 'Protected from Drop, Sell & Trade (Click to unlock)'
+            : 'Lock item — Protected from Drop, Sell & Trade'
         }">${entry.locked ? '🔒 Locked' : '🔓 Unlock'}</button>`
       : '';
 
-    // Primary & Drop Action Buttons (Ornate Scroll Style)
     let primaryBtnHtml = '';
     if (def.category === 'consumable') {
       primaryBtnHtml = `<button class="md-scroll-btn btn-primary" id="md-btn-primary" type="button">Use</button>`;
@@ -501,16 +693,20 @@ export class InventoryModal {
         primaryBtnHtml = `<button class="md-scroll-btn btn-primary" id="md-btn-primary" type="button">Unequip</button>`;
       } else {
         primaryBtnHtml = `<button class="md-scroll-btn btn-primary" id="md-btn-primary" type="button" ${
-          wrongRole ? 'disabled' : ''
+          wrongRole ? `disabled title="Requires ${JOB_LABELS[jobReq]}"` : ''
         }>Equip</button>`;
       }
     }
 
-    const dropBlockedReason = entry.isEquipped
-      ? 'Unequip first'
-      : entry.locked
-        ? 'Unlock first to drop'
-        : null;
+    const canDrop = this.progression.canDropItem({
+      locked: entry.locked,
+      isEquipped: entry.isEquipped,
+    });
+    const dropBlockedReason = !canDrop
+      ? entry.locked
+        ? 'Locked — cannot be dropped, sold, or traded'
+        : 'Unequip first'
+      : null;
 
     let dropSectionHtml = '';
     if (dropBlockedReason) {
@@ -536,9 +732,7 @@ export class InventoryModal {
       `;
     }
 
-    const dropHintHtml = dropBlockedReason
-      ? `<div class="md-drop-hint">${dropBlockedReason}</div>`
-      : '';
+    const dropHintHtml = dropBlockedReason ? `<div class="md-drop-hint">${dropBlockedReason}</div>` : '';
 
     this.inspectorEl.innerHTML = `
       <div class="md-preview-stage rarity-${def.rarity}">
@@ -550,7 +744,10 @@ export class InventoryModal {
 
       <div class="md-item-heading">
         <h3 class="md-item-name rarity-text-${def.rarity}">${def.name}</h3>
-        <div class="md-item-meta">${rarityLabel} ${typeLabel}${roleLabel}</div>
+        <div class="md-item-badges-row">
+          <span class="md-rarity-pill pill-${def.rarity}">${rarityLabel} ${typeLabel}</span>
+          ${jobBadgeHtml}
+        </div>
       </div>
 
       <p class="md-item-desc">${def.description}</p>
@@ -566,7 +763,6 @@ export class InventoryModal {
       </div>
     `;
 
-    // Wire Inspector Buttons
     this.inspectorEl.querySelector('#md-lock-btn')?.addEventListener('click', () => {
       const res = this.callbacks.onToggleLock(entry.uid, entry.equipSlot);
       this.dropConfirmArmed = false;
@@ -576,9 +772,10 @@ export class InventoryModal {
 
     this.inspectorEl.querySelector('#md-btn-primary')?.addEventListener('click', () => {
       this.dropConfirmArmed = false;
-      const res = entry.isEquipped && entry.equipSlot
-        ? this.callbacks.onUnequipSlot(entry.equipSlot)
-        : this.callbacks.onUseSlot(entry.uid);
+      const res =
+        entry.isEquipped && entry.equipSlot
+          ? this.callbacks.onUnequipSlot(entry.equipSlot)
+          : this.callbacks.onUseSlot(entry.uid);
       if (res.nextSelectUid !== undefined) {
         this.selectedUid = res.nextSelectUid;
       }

@@ -1,10 +1,12 @@
 import type { ActionResult, ProgressionSystem } from '../systems/ProgressionSystem';
 import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
+import type { ModalTabId } from './EquipmentModal';
 import { renderIconHtml } from './IconMapper';
 
 export interface SkillsModalCallbacks {
   onAssignActive: (slotIndex: 0 | 1 | 2, skillId: string | null) => ActionResult;
   onAssignPassive: (slotIndex: 0 | 1, skillId: string | null) => ActionResult;
+  onSwitchTab?: (tab: ModalTabId) => void;
   onClose: () => void;
 }
 
@@ -38,6 +40,20 @@ export class SkillsModal {
     this.root.id = 'skills-modal';
     this.root.innerHTML = `
       <div class="inv-window skills-window" role="dialog" aria-modal="true" aria-label="Class Skills Loadout">
+        <nav class="md-menu-tabs" aria-label="Character Menus">
+          <button class="md-menu-tab" data-tab="equipment" type="button">
+            ${renderIconHtml('lion_shield', 'md-tab-icon')}
+            <span>Character &amp; Equip</span><span class="kb-only"> [C]</span>
+          </button>
+          <button class="md-menu-tab" data-tab="inventory" type="button">
+            ${renderIconHtml('bag', 'md-tab-icon')}
+            <span>Inventory</span><span class="kb-only"> [I]</span>
+          </button>
+          <button class="md-menu-tab is-active" data-tab="skills" type="button">
+            ${renderIconHtml('arcane_focus', 'md-tab-icon')}
+            <span>Skills</span><span class="kb-only"> [V]</span>
+          </button>
+        </nav>
         <div class="inv-header">
           <div class="inv-title-group">
             <span class="inv-crest">◆</span>
@@ -87,6 +103,15 @@ export class SkillsModal {
         this.close();
         this.callbacks.onClose();
       }
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('.md-menu-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab as ModalTabId;
+        if (tab && tab !== 'skills') {
+          this.callbacks.onSwitchTab?.(tab);
+        }
+      });
     });
   }
 

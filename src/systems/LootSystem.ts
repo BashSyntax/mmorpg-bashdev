@@ -39,7 +39,12 @@ const GOBLIN_GEAR_POOL = [
   'iron_sword',
   'apprentice_staff',
   'wooden_bow',
+  'parrying_dagger',
   'leather_armor',
+  'steel_plate',
+  'leather_boots',
+  'bronze_ring',
+  'fang_amulet',
 ] as const;
 
 const GOBLIN_MATERIAL_POOL = ['beast_fang', 'iron_ingot', 'mana_herb'] as const;
@@ -48,7 +53,20 @@ const BOSS_GEAR_POOL = [
   'knight_greatsword',
   'arcane_crystal_staff',
   'hunter_longbow',
+  'lion_shield',
   'orc_horn_plate',
+  'winged_greaves',
+  'skyrunner_greaves',
+  'ruby_ring',
+  'emerald_amulet',
+] as const;
+
+const BOSS_LEGEND_POOL = [
+  'aetheria_sovereign_blade',
+  'dragonfire_staff',
+  'windrunner_bow',
+  'aegis_of_aetheria',
+  'heart_of_aetheria',
 ] as const;
 
 const BOSS_TROPHY_POOL = ['orc_horn', 'gold_key'] as const;
@@ -138,14 +156,16 @@ export class LootSystem {
         quantity: 1,
       });
 
-      // Drop 1-2 distinct Rare Gear pieces from the boss pool
-      const firstRare = pickRandom(BOSS_GEAR_POOL);
-      payloads.push({ kind: 'item', itemId: firstRare, quantity: 1 });
-      if (Math.random() < 0.55) {
-        const remaining = BOSS_GEAR_POOL.filter((id) => id !== firstRare);
+      // Drop 1-2 Rare/Epic Gear pieces + chance at a Legend Mythic Weapon!
+      const firstGear = pickRandom(BOSS_GEAR_POOL);
+      payloads.push({ kind: 'item', itemId: firstGear, quantity: 1 });
+      if (Math.random() < 0.35) {
+        payloads.push({ kind: 'item', itemId: pickRandom(BOSS_LEGEND_POOL), quantity: 1 });
+      } else if (Math.random() < 0.55) {
+        const remaining = BOSS_GEAR_POOL.filter((id) => id !== firstGear);
         payloads.push({ kind: 'item', itemId: pickRandom(remaining), quantity: 1 });
       }
-      // Always drop a rare trophy material or vault key from the Orc Boss
+      // Always drop an Epic trophy material or Rare vault key from the Orc Boss
       payloads.push({ kind: 'item', itemId: pickRandom(BOSS_TROPHY_POOL), quantity: 1 });
     } else {
       // Goblin Raider: Gold + chance for Health/Mana Potion + chance for Gear or Material
@@ -202,11 +222,16 @@ export class LootSystem {
         auraColor = def.rarity === 'rare' ? 0x45c8ff : 0x62d4ff;
       } else if (def?.dropVisual === 'bag-rare') {
         tex = this.vfx.lootSprites.bagRare;
-        auraColor = 0xc678ff;
+        auraColor =
+          def.rarity === 'legend'
+            ? 0xffd700
+            : def.rarity === 'epic'
+              ? 0xb855ff
+              : 0x3b9eff;
         isRareGear = true;
       } else {
         tex = this.vfx.lootSprites.bagCommon;
-        auraColor = def?.rarity === 'uncommon' ? 0x6bff9c : 0xf5dba0;
+        auraColor = def?.rarity === 'uncommon' ? 0x38c96a : 0xf5dba0;
       }
     }
 
@@ -243,9 +268,9 @@ export class LootSystem {
     if (isRareGear) {
       const beamMat = new THREE.MeshBasicMaterial({
         map: this.vfx.finishPillarTex,
-        color: 0xd99cff,
+        color: auraColor,
         transparent: true,
-        opacity: 0.46,
+        opacity: rarity === 'legend' ? 0.68 : 0.46,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -394,7 +419,7 @@ export class LootSystem {
           worldPos: floatPos,
           text: label,
           rarity: def.rarity,
-          isRare: def.rarity === 'rare',
+          isRare: def.rarity === 'rare' || def.rarity === 'epic' || def.rarity === 'legend',
         });
       }
     }

@@ -1,8 +1,27 @@
 import type { PlayerClass } from './SkillsSystem';
 
 export type ItemCategory = 'consumable' | 'equipment' | 'material' | 'key';
-export type ItemRarity = 'common' | 'uncommon' | 'rare';
-export type EquipSlot = 'weapon' | 'armor';
+export type ItemRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legend';
+export type JobRequirement = PlayerClass | 'any';
+export type EquipSlot = 'weapon' | 'offhand' | 'armor' | 'boots' | 'ring' | 'necklace';
+
+export const ALL_EQUIP_SLOTS: readonly EquipSlot[] = [
+  'weapon',
+  'offhand',
+  'armor',
+  'boots',
+  'ring',
+  'necklace',
+];
+
+export const EQUIP_SLOT_LABELS: Record<EquipSlot, string> = {
+  weapon: 'Weapon',
+  offhand: 'Off-Hand',
+  armor: 'Armor',
+  boots: 'Boots',
+  ring: 'Ring',
+  necklace: 'Necklace',
+};
 
 export interface StatBonus {
   atk?: number;
@@ -17,6 +36,9 @@ export interface ItemDefinition {
   category: ItemCategory;
   rarity: ItemRarity;
   slot?: EquipSlot;
+  /** Explicit job requirement for equipment ('warrior' | 'mage' | 'archer' | 'any') */
+  jobRequirement?: JobRequirement;
+  /** Legacy convenience alias for class-locked items */
   roleRestriction?: PlayerClass;
   stackable: boolean;
   description: string;
@@ -30,6 +52,14 @@ export interface ItemDefinition {
   healMp?: number;
   healMpPct?: number;
 }
+
+export const RARITY_LABELS: Record<ItemRarity, string> = {
+  common: 'Common',
+  uncommon: 'Uncommon',
+  rare: 'Rare',
+  epic: 'Epic',
+  legend: 'Legend',
+};
 
 export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   // === CONSUMABLES ===
@@ -82,13 +112,14 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     healMpPct: 0.85,
   },
 
-  // === COMMON / UNCOMMON EQUIPMENT (GOBLIN DROPS) ===
+  // === COMMON EQUIPMENT ===
   rusty_sword: {
     id: 'rusty_sword',
     name: 'Rusty Sword',
     category: 'equipment',
     rarity: 'common',
     slot: 'weapon',
+    jobRequirement: 'warrior',
     roleRestriction: 'warrior',
     stackable: false,
     description: 'A chipped iron broadsword scavenged from goblin raiders. Heavy and rough, yet still keen enough to cleave.',
@@ -96,25 +127,13 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     dropVisual: 'bag-common',
     stats: { atk: 8 },
   },
-  iron_sword: {
-    id: 'iron_sword',
-    name: 'Iron Sword',
-    category: 'equipment',
-    rarity: 'uncommon',
-    slot: 'weapon',
-    roleRestriction: 'warrior',
-    stackable: false,
-    description: 'Well-balanced tempered steel blade forged by frontier smiths for frontline defenders.',
-    iconId: 'iron_sword',
-    dropVisual: 'bag-common',
-    stats: { atk: 14, maxHp: 20 },
-  },
   apprentice_staff: {
     id: 'apprentice_staff',
     name: 'Apprentice Staff',
     category: 'equipment',
     rarity: 'common',
     slot: 'weapon',
+    jobRequirement: 'mage',
     roleRestriction: 'mage',
     stackable: false,
     description: 'Seasoned ashwood conduit crowned with a raw amber mana shard that steadies elemental spells.',
@@ -128,6 +147,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'equipment',
     rarity: 'common',
     slot: 'weapon',
+    jobRequirement: 'archer',
     roleRestriction: 'archer',
     stackable: false,
     description: 'Supple yew shortbow strung tight for swift, silent volleys through woodland ruins.',
@@ -141,26 +161,109 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'equipment',
     rarity: 'common',
     slot: 'armor',
+    jobRequirement: 'any',
     stackable: false,
     description: 'Reinforced boiled-leather cuirass stitched with brass buckles. Light enough for any class.',
     iconId: 'leather_armor',
     dropVisual: 'bag-common',
     stats: { def: 7, maxHp: 35 },
   },
+  leather_boots: {
+    id: 'leather_boots',
+    name: 'Leather Boots',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'boots',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Sturdy laced frontier boots reinforced at the heel for long marches across rocky ruins.',
+    iconId: 'leather_boots',
+    dropVisual: 'bag-common',
+    stats: { def: 5, maxHp: 25 },
+  },
+  bronze_ring: {
+    id: 'bronze_ring',
+    name: 'Amber Signet Ring',
+    category: 'equipment',
+    rarity: 'common',
+    slot: 'ring',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Polished bronze band inlaid with a warm amber stone that steadies focus in battle.',
+    iconId: 'bronze_ring',
+    dropVisual: 'bag-common',
+    stats: { atk: 4, maxMp: 14 },
+  },
 
-  // === RARE EQUIPMENT (ORC BOSS DROPS) ===
+  // === UNCOMMON EQUIPMENT ===
+  iron_sword: {
+    id: 'iron_sword',
+    name: 'Iron Sword',
+    category: 'equipment',
+    rarity: 'uncommon',
+    slot: 'weapon',
+    jobRequirement: 'warrior',
+    roleRestriction: 'warrior',
+    stackable: false,
+    description: 'Well-balanced tempered steel blade forged by frontier smiths for frontline defenders.',
+    iconId: 'iron_sword',
+    dropVisual: 'bag-common',
+    stats: { atk: 14, maxHp: 20 },
+  },
+  parrying_dagger: {
+    id: 'parrying_dagger',
+    name: 'Parrying Dagger',
+    category: 'equipment',
+    rarity: 'uncommon',
+    slot: 'offhand',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Razor-edged main-gauche worn in the off-hand to deflect blows and punish openings.',
+    iconId: 'dagger',
+    dropVisual: 'bag-common',
+    stats: { atk: 8, def: 6 },
+  },
+  steel_plate: {
+    id: 'steel_plate',
+    name: 'Steel Vanguard Plate',
+    category: 'equipment',
+    rarity: 'uncommon',
+    slot: 'armor',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Polished articulated steel cuirass lined with crimson cloth for agile protection.',
+    iconId: 'steel_plate',
+    dropVisual: 'bag-common',
+    stats: { def: 12, maxHp: 60 },
+  },
+  fang_amulet: {
+    id: 'fang_amulet',
+    name: 'Beast Fang Amulet',
+    category: 'equipment',
+    rarity: 'uncommon',
+    slot: 'necklace',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Crimson bloodstone lashed with hunter fangs. Stirs primal ferocity in its bearer.',
+    iconId: 'fang_amulet',
+    dropVisual: 'bag-common',
+    stats: { atk: 7, def: 4, maxHp: 30 },
+  },
+
+  // === RARE EQUIPMENT ===
   knight_greatsword: {
     id: 'knight_greatsword',
     name: 'Knight Greatsword',
     category: 'equipment',
     rarity: 'rare',
     slot: 'weapon',
+    jobRequirement: 'warrior',
     roleRestriction: 'warrior',
     stackable: false,
     description: 'Sanctuary-forged greatsword inlaid with golden runes. Hums with radiant power on every swing.',
     iconId: 'knight_greatsword',
     dropVisual: 'bag-rare',
-    stats: { atk: 26, maxHp: 45 },
+    stats: { atk: 24, maxHp: 45 },
   },
   arcane_crystal_staff: {
     id: 'arcane_crystal_staff',
@@ -168,12 +271,13 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'equipment',
     rarity: 'rare',
     slot: 'weapon',
+    jobRequirement: 'mage',
     roleRestriction: 'mage',
     stackable: false,
     description: 'Winged silver staff housing a pure sapphire focus that magnifies destructive astral arts.',
     iconId: 'arcane_crystal_staff',
     dropVisual: 'bag-rare',
-    stats: { atk: 28, maxMp: 50 },
+    stats: { atk: 26, maxMp: 50 },
   },
   hunter_longbow: {
     id: 'hunter_longbow',
@@ -181,24 +285,163 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     category: 'equipment',
     rarity: 'rare',
     slot: 'weapon',
+    jobRequirement: 'archer',
     roleRestriction: 'archer',
     stackable: false,
     description: 'Steel-braced horn warbow crafted to punch clean through ironplate at extreme range.',
     iconId: 'hunter_longbow',
     dropVisual: 'bag-rare',
-    stats: { atk: 25, maxHp: 25 },
+    stats: { atk: 24, maxHp: 25 },
   },
+  lion_shield: {
+    id: 'lion_shield',
+    name: 'Lion Crest Shield',
+    category: 'equipment',
+    rarity: 'rare',
+    slot: 'offhand',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Gilded royal kite shield embossed with the golden lion of Aetheria. Turns aside crushing strikes.',
+    iconId: 'lion_shield',
+    dropVisual: 'bag-rare',
+    stats: { def: 15, maxHp: 65 },
+  },
+  winged_greaves: {
+    id: 'winged_greaves',
+    name: 'Knight Greaves',
+    category: 'equipment',
+    rarity: 'rare',
+    slot: 'boots',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Feather-trimmed silver sabatons blessed for swift footwork and steadfast footing.',
+    iconId: 'winged_greaves',
+    dropVisual: 'bag-rare',
+    stats: { def: 12, atk: 4, maxHp: 55 },
+  },
+  emerald_amulet: {
+    id: 'emerald_amulet',
+    name: 'Emerald Necklace',
+    category: 'equipment',
+    rarity: 'rare',
+    slot: 'necklace',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Cut sanctuary emerald suspended on a silver chain, harmonizing vitality and mana flow.',
+    iconId: 'emerald_amulet',
+    dropVisual: 'bag-rare',
+    stats: { atk: 10, def: 8, maxHp: 50, maxMp: 35 },
+  },
+
+  // === EPIC EQUIPMENT (ORC BOSS TROPHY GEAR) ===
   orc_horn_plate: {
     id: 'orc_horn_plate',
     name: 'Orc Horn Plate',
     category: 'equipment',
-    rarity: 'rare',
+    rarity: 'epic',
     slot: 'armor',
+    jobRequirement: 'any',
     stackable: false,
-    description: 'Trophy warplate hammered from dark iron and crowned with horns of the Ironhorn Orc Warlord.',
+    description: 'Trophy warplate hammered from obsidian iron and crowned with horns of the Ironhorn Orc Warlord.',
     iconId: 'orc_horn_plate',
     dropVisual: 'bag-rare',
-    stats: { def: 18, maxHp: 95 },
+    stats: { def: 20, maxHp: 110 },
+  },
+  ruby_ring: {
+    id: 'ruby_ring',
+    name: 'Ruby Ring',
+    category: 'equipment',
+    rarity: 'epic',
+    slot: 'ring',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Ornate royal gold band crowned with a blazing crimson ruby that ignites battle prowess.',
+    iconId: 'ruby_ring',
+    dropVisual: 'bag-rare',
+    stats: { atk: 14, def: 6, maxHp: 65 },
+  },
+  skyrunner_greaves: {
+    id: 'skyrunner_greaves',
+    name: 'Skyrunner Greaves',
+    category: 'equipment',
+    rarity: 'epic',
+    slot: 'boots',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Tempest-tempered silver greaves etched with gale runes for effortless leaps in combat.',
+    iconId: 'winged_greaves',
+    dropVisual: 'bag-rare',
+    stats: { def: 17, atk: 8, maxHp: 85 },
+  },
+
+  // === LEGEND EQUIPMENT (MYTHIC RELIC GEAR) ===
+  aetheria_sovereign_blade: {
+    id: 'aetheria_sovereign_blade',
+    name: 'Aetheria Sovereign Blade',
+    category: 'equipment',
+    rarity: 'legend',
+    slot: 'weapon',
+    jobRequirement: 'warrior',
+    roleRestriction: 'warrior',
+    stackable: false,
+    description: 'Mythic royal greatsword quenched in starlight. Legends say its radiant edge can cleave a mountain.',
+    iconId: 'knight_greatsword',
+    dropVisual: 'bag-rare',
+    stats: { atk: 42, def: 8, maxHp: 120 },
+  },
+  dragonfire_staff: {
+    id: 'dragonfire_staff',
+    name: 'Dragonfire Staff',
+    category: 'equipment',
+    rarity: 'legend',
+    slot: 'weapon',
+    jobRequirement: 'mage',
+    roleRestriction: 'mage',
+    stackable: false,
+    description: 'Ancient celestial scepter crystallized from dragonflame, channeling boundless astral devastation.',
+    iconId: 'arcane_crystal_staff',
+    dropVisual: 'bag-rare',
+    stats: { atk: 45, def: 6, maxMp: 110 },
+  },
+  windrunner_bow: {
+    id: 'windrunner_bow',
+    name: 'Windrunner Bow',
+    category: 'equipment',
+    rarity: 'legend',
+    slot: 'weapon',
+    jobRequirement: 'archer',
+    roleRestriction: 'archer',
+    stackable: false,
+    description: 'Gale-blessed relic longbow whose arrows strike like lightning before the bowstring stills.',
+    iconId: 'hunter_longbow',
+    dropVisual: 'bag-rare',
+    stats: { atk: 41, def: 6, maxHp: 75 },
+  },
+  aegis_of_aetheria: {
+    id: 'aegis_of_aetheria',
+    name: 'Aegis of Aetheria',
+    category: 'equipment',
+    rarity: 'legend',
+    slot: 'offhand',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Immortal golden bulwark forged for the first Sovereign. Wards off catastrophe with radiant light.',
+    iconId: 'lion_shield',
+    dropVisual: 'bag-rare',
+    stats: { def: 26, atk: 8, maxHp: 130 },
+  },
+  heart_of_aetheria: {
+    id: 'heart_of_aetheria',
+    name: 'Heart of Aetheria',
+    category: 'equipment',
+    rarity: 'legend',
+    slot: 'necklace',
+    jobRequirement: 'any',
+    stackable: false,
+    description: 'Radiant emerald relic pulsing with ancient sanctuary aether. Elevates every aspect of its wielder.',
+    iconId: 'emerald_amulet',
+    dropVisual: 'bag-rare',
+    stats: { atk: 18, def: 14, maxHp: 110, maxMp: 75 },
   },
 
   // === MATERIALS ===
@@ -236,7 +479,7 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
     id: 'orc_horn',
     name: 'Ironhorn Trophy',
     category: 'material',
-    rarity: 'rare',
+    rarity: 'epic',
     stackable: true,
     description: 'A gleaming gilded warhorn claimed from the Horned Orc Boss. Radiates fierce battlefield renown.',
     iconId: 'orc_horn',
@@ -268,6 +511,17 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
 
 export function getItemDef(itemId: string): ItemDefinition | null {
   return ITEM_CATALOG[itemId] ?? null;
+}
+
+export function getItemJobRequirement(item: ItemDefinition): JobRequirement {
+  if (item.jobRequirement) return item.jobRequirement;
+  if (item.roleRestriction) return item.roleRestriction;
+  return 'any';
+}
+
+export function canClassEquipItem(item: ItemDefinition, role: PlayerClass): boolean {
+  const req = getItemJobRequirement(item);
+  return req === 'any' || req === role;
 }
 
 export function formatItemStatSummary(item: ItemDefinition): string {

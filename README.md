@@ -228,8 +228,9 @@ npm run gen:char -- --name=ksatria --desc="ksatria zirah perak, jubah merah, hel
 | `U` | **Ultimate Skill** (unlocked at Lv.5, customizable in Skills Modal) |
 | `Q` | **Use Health Potion** |
 | `E` | **Use Mana Potion** |
-| `V` | **Open Skill Book / Loadout** (assign 3 Active Skills + 2 Passives) |
-| `I` / `C` | **Toggle Character, Equipment & Inventory Modal** (stats, Weapon/Armor slots, Bag, New Character / Reset Save) |
+| `C` | **Character & Equipment Paper-Doll** (6 gear slots, live stats, Gear Score, Quick Swap & Auto-Equip Best) |
+| `I` | **Inventory Bag** (5-tier rarity filters, job filters, sorting, item lock & Clear Junk) |
+| `V` | **Skill Book / Loadout** (assign 3 Active Skills + 2 Passives) |
 | `F` | **Contextual Interact** (magnet-collects nearby loot) |
 | `T` | Advance Time-of-Day phase (`Day → Sunset → Night → Morning`) |
 | `R` | Revive in town & respawn hunting area (preserves saved Level, Gold, Skills & Gear) |

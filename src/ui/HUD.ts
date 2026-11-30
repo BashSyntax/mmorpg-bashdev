@@ -5,6 +5,7 @@ import type { Enemy } from '../entities/Enemy';
 import type { FloatingNumberEvent } from '../combat/CombatSystem';
 import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
+import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
 import { getSkillDef } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
@@ -219,8 +220,8 @@ export class HUD {
             <button class="cm-btn" data-mode="mobile" title="Mobile Touch Controls">Mobile</button>
           </div>
           <button class="hud-btn hud-menu-btn" id="hud-char-btn" title="Character &amp; Equipment (C)">
-            ${renderIconHtml('steel_plate', 'hud-mini-icon')}
-            <span class="hud-btn-text">Char</span><span class="kb-only"> [C]</span>
+            ${renderIconHtml('lion_shield', 'hud-mini-icon')}
+            <span class="hud-btn-text">Equip</span><span class="kb-only"> [C]</span>
           </button>
           <button class="hud-btn hud-menu-btn" id="hud-bag-top-btn" title="Inventory Bag (I)">
             ${renderIconHtml('bag', 'hud-mini-icon')}
@@ -312,7 +313,7 @@ export class HUD {
         <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
         <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span></div>
         <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span></div>
-        <div class="ctrl-row"><kbd>C</kbd>/<kbd>I</kbd> <span>Gear</span> <kbd>V</kbd> <span>Skills</span></div>
+        <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span></div>
       </div>
 
       <!-- FULL-WIDTH BOTTOM EXP PROGRESS BAR -->
@@ -601,7 +602,9 @@ export class HUD {
       }
 
       // 2. Bottom PC Action Bar (Graphic Icons + Radial Conic Cooldown Sweeps)
-      applyIconToElement(this.slotBasicIcon, `basic_${player.role}`);
+      const equippedWeaponId = progression.character?.equipment.weapon ?? null;
+      const equippedWeapon = equippedWeaponId ? getItemDef(equippedWeaponId) : null;
+      applyIconToElement(this.slotBasicIcon, equippedWeapon?.iconId ?? `basic_${player.role}`);
       this.slotBasicName.textContent =
         player.role === 'warrior' ? 'SLASH' : player.role === 'mage' ? 'BOLT' : 'SHOT';
 
