@@ -5,10 +5,26 @@ import { renderIconHtml } from './IconMapper';
 
 const CLASSES: readonly PlayerClass[] = ['warrior', 'mage', 'archer'];
 
+const CLASS_META: Record<PlayerClass, { roleTag: string; summary: string }> = {
+  warrior: {
+    roleTag: 'Tank • Melee',
+    summary: 'High HP & DEF vanguard with heavy combos and shield slams.',
+  },
+  mage: {
+    roleTag: 'Magic • Ranged',
+    summary: 'Vast MP arcanist wielding Fireball, Frost Nova, and Meteor.',
+  },
+  archer: {
+    roleTag: 'Agile • DPS',
+    summary: 'Swift marksman with rapid volleys and lethal Eagle Eye crits.',
+  },
+};
+
 /**
  * Classic JRPG Character Selection & Creation Screen.
- * Renders animated 8-POV idle sprites of Warrior, Mage, and Archer, class stats,
- * signature skill icons, character name input, and an "ENTER WORLD" launch button.
+ * Uses a strict 3-column CSS Grid (`repeat(3, minmax(0, 1fr))`) so Warrior, Mage,
+ * and Archer always display side-by-side at identical dimensions across both
+ * Desktop (1280×720) and Mobile Landscape (100dvw × 100dvh) viewports.
  */
 export class CharacterSelectScreen {
   private readonly root: HTMLDivElement;
@@ -31,16 +47,16 @@ export class CharacterSelectScreen {
     this.root.className = 'cs-overlay hidden';
     this.root.id = 'character-select-screen';
     this.root.innerHTML = `
-      <div class="cs-window">
-        <div class="cs-header">
+      <div class="cs-window" role="dialog" aria-modal="true" aria-label="Choose Your Class">
+        <header class="cs-header">
           <div class="cs-ornament">✦ AETHERIA CHRONICLES ✦</div>
           <h1 class="cs-title">CHOOSE YOUR CLASS</h1>
           <p class="cs-sub">Forge your lone adventurer and master unique class skills.</p>
-        </div>
+        </header>
 
         <div class="cs-cards-grid" id="cs-cards-grid"></div>
 
-        <div class="cs-footer-bar">
+        <footer class="cs-footer-bar">
           <label class="cs-name-group" for="cs-name-input">
             <span class="cs-name-label">CHARACTER NAME</span>
             <input
@@ -57,7 +73,7 @@ export class CharacterSelectScreen {
             <span>⚔</span>
             <span>ENTER WORLD</span>
           </button>
-        </div>
+        </footer>
       </div>
     `;
 
@@ -69,6 +85,7 @@ export class CharacterSelectScreen {
 
     for (const role of CLASSES) {
       const curve = JOB_CURVES[role];
+      const meta = CLASS_META[role];
       const skills = getSkillsForClass(role);
       const card = document.createElement('button');
       card.type = 'button';
@@ -82,13 +99,19 @@ export class CharacterSelectScreen {
 
       card.innerHTML = `
         <div class="cs-card-head">
-          <span class="cs-class-badge role-${role}">${curve.classLabel.toUpperCase()}</span>
-          <span class="cs-selected-pip">SELECTED</span>
+          <div class="cs-class-title-wrap">
+            <span class="cs-class-badge role-${role}">${curve.classLabel.toUpperCase()}</span>
+            <span class="cs-role-tag">${meta.roleTag}</span>
+          </div>
+          <span class="cs-selected-pip">★</span>
         </div>
         <div class="cs-sprite-stage">
-          <canvas class="cs-sprite-canvas" width="96" height="96"></canvas>
+          <div class="cs-sprite-box">
+            <canvas class="cs-sprite-canvas" width="96" height="96"></canvas>
+            <div class="cs-pedestal" aria-hidden="true"></div>
+          </div>
         </div>
-        <p class="cs-class-desc">${curve.tagline}</p>
+        <p class="cs-class-desc">${meta.summary}</p>
         <div class="cs-stat-bars">
           <div class="cs-stat-line"><span>HP</span><div class="cs-bar"><div class="cs-fill fill-hp" style="width:${hpPct}%"></div></div><b>${curve.baseMaxHp}</b></div>
           <div class="cs-stat-line"><span>MP</span><div class="cs-bar"><div class="cs-fill fill-mp" style="width:${mpPct}%"></div></div><b>${curve.baseMaxMp}</b></div>
@@ -125,7 +148,7 @@ export class CharacterSelectScreen {
     for (const [r, card] of this.cards.entries()) {
       card.classList.toggle('selected', r === role);
     }
-    if (!this.userEditedName) {
+    if (!this.userEditedName || this.nameInput.value.trim().length === 0) {
       this.nameInput.value = JOB_CURVES[role].defaultName;
     }
   }
@@ -169,13 +192,18 @@ export class CharacterSelectScreen {
       this.drawAnimatedSprites();
       this.rafId = requestAnimationFrame(tick);
     };
+    this.drawAnimatedSprites();
     this.rafId = requestAnimationFrame(tick);
   }
 
+  /**
+   * Draw uniform front-facing (Row 0 South) animated idle frames for all 3 classes.
+   * Preserves exact frame aspect ratio matched to vertical height so non-square sheets
+   * (such as Archer's 286×186 cells vs Warrior/Mage's 221×221 cells) render at identical
+   * character proportions without horizontal squishing or shrinking.
+   */
   private drawAnimatedSprites(): void {
-    const col = Math.floor(this.animTime * 5.2) % 4;
-    // Gently turn selected class through 8-POV directions while others face front (row 0)
-    const turnRow = Math.floor(this.animTime * 0.9) % 8;
+    const col = Math.floor(this.animTime * 4.8) % 4;
 
     for (const role of CLASSES) {
       const canvas = this.previewCanvases.get(role);
@@ -194,12 +222,17 @@ export class CharacterSelectScreen {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!img) continue;
 
-      const row = role === this.selectedClass ? turnRow : 0;
       const sx = col * atlas.frameWidth;
-      const sy = row * atlas.frameHeight;
+      const sy = 0; // Row 0 South (front-facing)
+
+      const destH = canvas.height - 8;
+      const aspect = atlas.frameWidth / Math.max(1, atlas.frameHeight);
+      const destW = Math.round(destH * aspect);
+      const dx = Math.round((canvas.width - destW) / 2);
+      const dy = 4;
 
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, sx, sy, atlas.frameWidth, atlas.frameHeight, 4, 4, canvas.width - 8, canvas.height - 8);
+      ctx.drawImage(img, sx, sy, atlas.frameWidth, atlas.frameHeight, dx, dy, destW, destH);
     }
   }
 }

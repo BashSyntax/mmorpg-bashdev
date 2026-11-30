@@ -324,6 +324,12 @@ export class EquipmentModal {
     const sx = col * atlas.frameWidth;
     const sy = 0; // Strictly Row 0 (South / Front-facing)
 
+    const destH = this.spriteCanvas.height - 8;
+    const aspect = atlas.frameWidth / Math.max(1, atlas.frameHeight);
+    const destW = Math.round(destH * aspect);
+    const dx = Math.round((this.spriteCanvas.width - destW) / 2);
+    const dy = 4;
+
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(
       img,
@@ -331,10 +337,10 @@ export class EquipmentModal {
       sy,
       atlas.frameWidth,
       atlas.frameHeight,
-      4,
-      4,
-      this.spriteCanvas.width - 8,
-      this.spriteCanvas.height - 8,
+      dx,
+      dy,
+      destW,
+      destH,
     );
   }
 
