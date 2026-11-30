@@ -7,7 +7,7 @@ import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
-import { getSkillDef } from '../systems/SkillsSystem';
+import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 
 const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
@@ -16,6 +16,8 @@ const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
   night: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10Z" fill="currentColor"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="14.5" cy="4.2" r="0.85" fill="currentColor"/></svg>`,
   morning: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17a6 6 0 0 1 12 0" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="19.5" x2="21" y2="19.5"/><line x1="12" y1="3.5" x2="12" y2="7"/><polyline points="9.5 6 12 3.5 14.5 6" fill="none"/><line x1="4.8" y1="10.2" x2="6.8" y2="11.4"/><line x1="19.2" y1="10.2" x2="17.2" y2="11.4"/></g></svg>`,
 };
+
+const CONTROL_MODE_CYCLE: readonly ControlModeSetting[] = ['auto', 'pc', 'mobile'];
 
 interface FloatingItem {
   el: HTMLDivElement;
@@ -51,12 +53,13 @@ export interface HUDCallbacks {
 }
 
 /**
- * Single-Character Classic MMORPG HUD:
- * - Top-Left: JRPG Player Plate (Avatar, Class, LVL, Name, Red HP, Blue MP, Passive icons + Time badge)
- * - Top-Center: Boss HP/Break bar or Respawn Countdown
- * - Top-Right: Menu buttons ([C] Char, [I] Bag, [S] Skills, [⛶] Fullscreen, Mode Switcher, SFX, Reset)
- * - Bottom-Center (PC): [J] Attack, [K] Skill 1, [L] Skill 2, [U] Ultimate, [Space] Dash, [Q] HP Pot, [E] MP Pot
- * - Bottom Edge: Full-width golden EXP progress bar
+ * Zero-Overlap 3-Zone Single-Character MMORPG HUD:
+ * - Top-Left Zone: Compact JRPG Player Status Frame (Portrait, LVL, Name, Class, HP, MP, Passives)
+ * - Top-Center Zone: Strictly constrained Boss HP + Break bar or Respawn Pill (zero collision)
+ * - Top-Right Zone: Single `☰ Menu` Toggle Button + Collapsible Espresso & Gold Dropdown Drawer
+ *   (Equipment [C], Inventory [I] + Gold, Skills [V], Time [T], Control Mode, Fullscreen, Audio, Respawn)
+ * - Bottom-Center (PC): Unified 7-slot MMORPG Action Hotbar above full-width EXP bar
+ * - Bottom (Mobile): Slim 6px EXP bar cleanly below TouchControls Joystick, Potion Dock & Skill Arc
  */
 export class HUD {
   public readonly root: HTMLElement;
@@ -76,7 +79,7 @@ export class HUD {
   private readonly passivesRow: HTMLDivElement;
   private lastPassiveSig = '';
 
-  // Boss HUD & Respawn Countdown
+  // Top-Center Boss HUD & Respawn Pill
   private readonly bossPanel: HTMLDivElement;
   private readonly bossNameEl: HTMLDivElement;
   private readonly bossHpFill: HTMLDivElement;
@@ -85,6 +88,21 @@ export class HUD {
   private readonly bossBreakLabel: HTMLDivElement;
   private readonly bossRespawnChip: HTMLDivElement;
   private readonly bossRespawnText: HTMLSpanElement;
+
+  // Top-Right Single `☰ Menu` Button & Collapsible Drawer
+  private readonly menuWrap: HTMLDivElement;
+  private readonly menuToggleBtn: HTMLButtonElement;
+  private readonly menuDotEl: HTMLSpanElement;
+  private readonly menuDrawerEl: HTMLDivElement;
+  private readonly menuGoldValEl: HTMLSpanElement;
+  private readonly menuTimeIconEl: HTMLSpanElement;
+  private readonly menuTimeValEl: HTMLSpanElement;
+  private readonly menuControlValEl: HTMLSpanElement;
+  private readonly menuFsValEl: HTMLSpanElement;
+  private readonly menuMuteBtn: HTMLButtonElement;
+  private menuOpen = false;
+  private currentControlSetting: ControlModeSetting = 'auto';
+  private lastTimePhase: TimePhaseId | null = null;
 
   private readonly toastEl: HTMLDivElement;
   private toastTimer = 0;
@@ -101,28 +119,17 @@ export class HUD {
   private readonly slotHpPotCount: HTMLSpanElement;
   private readonly slotMpPotBtn: HTMLButtonElement;
   private readonly slotMpPotCount: HTMLSpanElement;
-  private readonly goldTopVal: HTMLSpanElement;
 
   private readonly expBarFill: HTMLDivElement;
   private readonly expBarLabel: HTMLDivElement;
 
-  // Time-of-Day
-  private readonly timeBadgeBtn: HTMLButtonElement;
-  private readonly timeIconEl: HTMLSpanElement;
-  private readonly timeLabelEl: HTMLSpanElement;
-  private readonly timeProgressEl: HTMLDivElement;
-  private lastTimePhase: TimePhaseId | null = null;
-
-  // Top-Right & Modals
+  // Combo, Flash & Outcome Modal
   private readonly comboEl: HTMLDivElement;
   private readonly comboNumEl: HTMLSpanElement;
   private readonly screenFlashEl: HTMLDivElement;
   private readonly modalEl: HTMLDivElement;
   private readonly modalTitle: HTMLHeadingElement;
   private readonly modalSub: HTMLParagraphElement;
-  private readonly muteBtn: HTMLButtonElement;
-  private readonly fullscreenBtn: HTMLButtonElement;
-  private readonly controlModeBtns: NodeListOf<HTMLButtonElement>;
 
   private readonly floatingItems: FloatingItem[] = [];
   private readonly minionBars = new Map<
@@ -141,105 +148,136 @@ export class HUD {
       <div class="world-layer" id="hud-enemy-bars"></div>
       <div class="world-layer" id="hud-floating"></div>
 
-      <!-- TOP LEFT: CLASSIC MMORPG PLAYER AVATAR PLATE + TIME BADGE -->
-      <div class="top-left-hud">
-        <div class="player-frame" id="hud-player-frame" title="Open Character Sheet (C)">
-          <div class="player-avatar-box">
-            <div class="pixel-icon player-avatar-icon" id="hud-player-avatar"></div>
-            <span class="player-lvl-pill" id="hud-player-lvl">LV.1</span>
-          </div>
-          <div class="player-vitals-col">
-            <div class="player-id-row">
-              <span class="player-name" id="hud-player-name">Vaelen</span>
-              <span class="player-class-tag" id="hud-player-class">WARRIOR</span>
+      <!-- STRICT 3-ZONE TOP HUD BAR (ZERO OVERLAP ACROSS PC & MOBILE LANDSCAPE) -->
+      <header class="hud-top-bar" id="hud-top-bar">
+        <!-- ZONE 1: TOP-LEFT COMPACT PLAYER STATUS FRAME -->
+        <div class="hud-zone-left">
+          <div class="player-frame" id="hud-player-frame" title="Open Character &amp; Equipment (C)">
+            <div class="player-avatar-box">
+              <div class="pixel-icon player-avatar-icon" id="hud-player-avatar"></div>
+              <span class="player-lvl-pill" id="hud-player-lvl">LV.1</span>
             </div>
-            <div class="player-bar-track hp-track">
-              <div class="player-bar-fill player-hp-fill" id="hud-player-hp-fill"></div>
-              <div class="player-bar-text" id="hud-player-hp-text">340 / 340</div>
+            <div class="player-vitals-col">
+              <div class="player-id-row">
+                <span class="player-name" id="hud-player-name">Vaelen</span>
+                <span class="player-class-tag" id="hud-player-class">WARRIOR</span>
+              </div>
+              <div class="player-bar-track hp-track">
+                <div class="player-bar-fill player-hp-fill" id="hud-player-hp-fill"></div>
+                <div class="player-bar-text" id="hud-player-hp-text">340 / 340</div>
+              </div>
+              <div class="player-bar-track mp-track">
+                <div class="player-bar-fill player-mp-fill" id="hud-player-mp-fill"></div>
+                <div class="player-bar-text" id="hud-player-mp-text">85 / 85 MP</div>
+              </div>
+              <div class="player-passives-row" id="hud-player-passives"></div>
             </div>
-            <div class="player-bar-track mp-track">
-              <div class="player-bar-fill player-mp-fill" id="hud-player-mp-fill"></div>
-              <div class="player-bar-text" id="hud-player-mp-text">85 / 85 MP</div>
+          </div>
+        </div>
+
+        <!-- ZONE 2: TOP-CENTER CONSTRAINED BOSS HP BAR OR RESPAWN PILL -->
+        <div class="hud-zone-center">
+          <div class="boss-panel hidden" id="hud-boss-panel">
+            <div class="boss-header">
+              <span class="boss-crest">◆</span>
+              <div class="boss-name" id="hud-boss-name">IRONHORN ORC BOSS</div>
+              <span class="boss-lvl-pill">LV.5</span>
+              <span class="boss-crest">◆</span>
             </div>
-            <div class="player-passives-row" id="hud-player-passives"></div>
+            <div class="boss-hp-track">
+              <div class="boss-hp-fill" id="hud-boss-hp-fill"></div>
+              <div class="boss-hp-text" id="hud-boss-hp-text">1250 / 1250</div>
+            </div>
+            <div class="boss-break-row">
+              <div class="boss-break-label" id="hud-boss-break-label">BREAK</div>
+              <div class="boss-break-track">
+                <div class="boss-break-fill" id="hud-boss-break-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="boss-respawn-chip hidden" id="hud-boss-respawn">
+            <span class="respawn-dot">◆</span>
+            <span id="hud-boss-respawn-text">Orc Boss Respawn: 30s</span>
           </div>
         </div>
 
-        <div class="top-left-subrow">
-          <button class="time-badge phase-day" id="hud-time-badge" title="Advance Time Phase (T)">
-            <span class="time-icon" id="hud-time-icon">${TIME_PHASE_ICONS.day}</span>
-            <span class="time-meta">
-              <span class="time-label" id="hud-time-label">DAY</span>
-              <span class="time-progress-track">
-                <span class="time-progress-fill" id="hud-time-progress"></span>
-              </span>
-            </span>
-            <kbd class="time-key">T</kbd>
-          </button>
+        <!-- ZONE 3: TOP-RIGHT SINGLE ☰ MENU BUTTON + COLLAPSIBLE DRAWER & COMBO -->
+        <div class="hud-zone-right">
+          <div class="hud-menu-wrap" id="hud-menu-wrap">
+            <button
+              class="hud-menu-toggle"
+              id="hud-menu-toggle"
+              type="button"
+              aria-haspopup="true"
+              aria-expanded="false"
+              title="Open Game Menu"
+            >
+              <span class="hud-menu-bars" aria-hidden="true">☰</span>
+              <span class="hud-menu-label">Menu</span>
+              <span class="hud-menu-dot hidden" id="hud-menu-dot" aria-label="New items or upgrades"></span>
+            </button>
 
-          <div class="hud-gold-chip" title="Gold">
-            ${renderIconHtml('gold', 'hud-gold-icon')}
-            <span id="hud-gold-val">0</span>
+            <div class="hud-menu-drawer hidden" id="hud-menu-drawer" role="menu" aria-label="Game Menu">
+              <button class="hud-drawer-item" id="hud-menu-equip" type="button" role="menuitem">
+                ${renderIconHtml('lion_shield', 'hud-drawer-icon')}
+                <span class="hud-drawer-text">Equipment &amp; Stats</span>
+                <kbd class="hud-drawer-kbd kb-only">C</kbd>
+              </button>
+
+              <button class="hud-drawer-item" id="hud-menu-bag" type="button" role="menuitem">
+                ${renderIconHtml('bag', 'hud-drawer-icon')}
+                <span class="hud-drawer-text">Inventory / Bag</span>
+                <span class="hud-drawer-gold">
+                  ${renderIconHtml('gold', 'hud-drawer-gold-icon')}
+                  <span id="hud-menu-gold-val">0</span>
+                </span>
+                <kbd class="hud-drawer-kbd kb-only">I</kbd>
+              </button>
+
+              <button class="hud-drawer-item" id="hud-menu-skills" type="button" role="menuitem">
+                ${renderIconHtml('arcane_focus', 'hud-drawer-icon')}
+                <span class="hud-drawer-text">Skills &amp; Loadout</span>
+                <kbd class="hud-drawer-kbd kb-only">V</kbd>
+              </button>
+
+              <div class="hud-drawer-sep"></div>
+
+              <button class="hud-drawer-item" id="hud-menu-time" type="button" role="menuitem">
+                <span class="hud-drawer-svg phase-day" id="hud-menu-time-icon">${TIME_PHASE_ICONS.day}</span>
+                <span class="hud-drawer-text">Time of Day</span>
+                <span class="hud-drawer-val" id="hud-menu-time-val">Day</span>
+                <kbd class="hud-drawer-kbd kb-only">T</kbd>
+              </button>
+
+              <button class="hud-drawer-item" id="hud-menu-control" type="button" role="menuitem">
+                <span class="hud-drawer-glyph" aria-hidden="true">🎮</span>
+                <span class="hud-drawer-text">Control Mode</span>
+                <span class="hud-drawer-val" id="hud-menu-control-val">Auto</span>
+              </button>
+
+              <button class="hud-drawer-item" id="hud-menu-fullscreen" type="button" role="menuitem">
+                <span class="hud-drawer-glyph" aria-hidden="true">⛶</span>
+                <span class="hud-drawer-text">Fullscreen</span>
+                <span class="hud-drawer-val" id="hud-menu-fs-val">Off</span>
+              </button>
+
+              <div class="hud-drawer-footer">
+                <button class="hud-drawer-mini-btn" id="hud-menu-mute" type="button" title="Toggle Sound">🔊 Audio</button>
+                <button class="hud-drawer-mini-btn" id="hud-menu-restart" type="button" title="Respawn Arena (R)">↻ Respawn</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="combo-badge hidden" id="hud-combo">
+            <span class="combo-num" id="hud-combo-num">0</span>
+            <span class="combo-word">HITS</span>
           </div>
         </div>
-      </div>
-
-      <!-- TOP CENTER: BOSS HP + BREAK GAUGE OR RESPAWN COUNTDOWN -->
-      <div class="boss-panel hidden" id="hud-boss-panel">
-        <div class="boss-header">
-          <span class="boss-crest">◆</span>
-          <div class="boss-name" id="hud-boss-name">IRONHORN ORC BOSS</div>
-          <span class="boss-crest">◆</span>
-        </div>
-        <div class="boss-hp-track">
-          <div class="boss-hp-fill" id="hud-boss-hp-fill"></div>
-          <div class="boss-hp-text" id="hud-boss-hp-text">1250 / 1250</div>
-        </div>
-        <div class="boss-break-row">
-          <div class="boss-break-label" id="hud-boss-break-label">GUARD</div>
-          <div class="boss-break-track">
-            <div class="boss-break-fill" id="hud-boss-break-fill"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="boss-respawn-chip hidden" id="hud-boss-respawn">
-        <span class="respawn-dot">◆</span>
-        <span id="hud-boss-respawn-text">ORC BOSS RESPAWNING IN 30s</span>
-      </div>
+      </header>
 
       <!-- TOP-CENTER BANNER NOTIFICATION -->
       <div class="hud-toast hidden" id="hud-toast"></div>
-
-      <!-- TOP RIGHT: MENU BUTTONS ([C] CHAR, [I] BAG, [S] SKILLS, [⛶] FS, MODE SWITCHER) & COMBO -->
-      <div class="top-right-hud">
-        <div class="quick-actions">
-          <div class="control-mode-pill" id="hud-control-switcher" role="group" aria-label="Control Mode">
-            <button class="cm-btn active" data-mode="auto" title="Auto-detect PC or Mobile">Auto</button>
-            <button class="cm-btn" data-mode="pc" title="PC Keyboard &amp; Mouse">PC</button>
-            <button class="cm-btn" data-mode="mobile" title="Mobile Touch Controls">Mobile</button>
-          </div>
-          <button class="hud-btn hud-menu-btn" id="hud-char-btn" title="Character &amp; Equipment (C)">
-            ${renderIconHtml('lion_shield', 'hud-mini-icon')}
-            <span class="hud-btn-text">Equip</span><span class="kb-only"> [C]</span>
-          </button>
-          <button class="hud-btn hud-menu-btn" id="hud-bag-top-btn" title="Inventory Bag (I)">
-            ${renderIconHtml('bag', 'hud-mini-icon')}
-            <span class="hud-btn-text">Bag</span><span class="kb-only"> [I]</span>
-          </button>
-          <button class="hud-btn hud-menu-btn" id="hud-skills-btn" title="Class Skills &amp; Loadout (V)">
-            ${renderIconHtml('arcane_focus', 'hud-mini-icon')}
-            <span class="hud-btn-text">Skills</span><span class="kb-only"> [V]</span>
-          </button>
-          <button class="hud-btn hud-btn-fullscreen" id="hud-fullscreen-btn" title="Toggle Fullscreen (⛶)" aria-label="Toggle Fullscreen">⛶</button>
-          <button class="hud-btn" id="hud-mute-btn" title="Toggle Audio">🔊</button>
-          <button class="hud-btn" id="hud-restart-btn" title="Respawn Arena (R)">↻</button>
-        </div>
-        <div class="combo-badge hidden" id="hud-combo">
-          <span class="combo-num" id="hud-combo-num">0</span>
-          <span class="combo-word">HITS</span>
-        </div>
-      </div>
 
       <!-- BOTTOM CENTER (PC): 7-SLOT MMORPG ACTION HOTBAR WITH ILLUSTRATED ICONS & RADIAL COOLDOWNS -->
       <div class="mmorpg-hotbar" id="hud-hotbar">
@@ -355,6 +393,18 @@ export class HUD {
     this.bossBreakLabel = this.root.querySelector('#hud-boss-break-label')!;
     this.bossRespawnChip = this.root.querySelector('#hud-boss-respawn')!;
     this.bossRespawnText = this.root.querySelector('#hud-boss-respawn-text')!;
+
+    this.menuWrap = this.root.querySelector('#hud-menu-wrap')!;
+    this.menuToggleBtn = this.root.querySelector('#hud-menu-toggle')!;
+    this.menuDotEl = this.root.querySelector('#hud-menu-dot')!;
+    this.menuDrawerEl = this.root.querySelector('#hud-menu-drawer')!;
+    this.menuGoldValEl = this.root.querySelector('#hud-menu-gold-val')!;
+    this.menuTimeIconEl = this.root.querySelector('#hud-menu-time-icon')!;
+    this.menuTimeValEl = this.root.querySelector('#hud-menu-time-val')!;
+    this.menuControlValEl = this.root.querySelector('#hud-menu-control-val')!;
+    this.menuFsValEl = this.root.querySelector('#hud-menu-fs-val')!;
+    this.menuMuteBtn = this.root.querySelector('#hud-menu-mute')!;
+
     this.toastEl = this.root.querySelector('#hud-toast')!;
 
     this.slotBasicBtn = this.root.querySelector('#slot-basic')!;
@@ -376,15 +426,9 @@ export class HUD {
     this.slotHpPotCount = this.root.querySelector('#slot-hp-count')!;
     this.slotMpPotBtn = this.root.querySelector('#slot-mp-pot')!;
     this.slotMpPotCount = this.root.querySelector('#slot-mp-count')!;
-    this.goldTopVal = this.root.querySelector('#hud-gold-val')!;
 
     this.expBarFill = this.root.querySelector('#hud-exp-fill')!;
     this.expBarLabel = this.root.querySelector('#hud-exp-label')!;
-
-    this.timeBadgeBtn = this.root.querySelector('#hud-time-badge')!;
-    this.timeIconEl = this.root.querySelector('#hud-time-icon')!;
-    this.timeLabelEl = this.root.querySelector('#hud-time-label')!;
-    this.timeProgressEl = this.root.querySelector('#hud-time-progress')!;
 
     this.comboEl = this.root.querySelector('#hud-combo')!;
     this.comboNumEl = this.root.querySelector('#hud-combo-num')!;
@@ -392,30 +436,78 @@ export class HUD {
     this.modalEl = this.root.querySelector('#hud-modal')!;
     this.modalTitle = this.root.querySelector('#hud-modal-title')!;
     this.modalSub = this.root.querySelector('#hud-modal-sub')!;
-    this.muteBtn = this.root.querySelector('#hud-mute-btn')!;
-    this.fullscreenBtn = this.root.querySelector('#hud-fullscreen-btn')!;
-    this.controlModeBtns = this.root.querySelectorAll<HTMLButtonElement>('#hud-control-switcher .cm-btn');
 
-    this.controlModeBtns.forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const mode = btn.dataset.mode as ControlModeSetting | undefined;
-        if (mode) callbacks.onSetControlMode(mode);
-      });
+    // Player frame tap opens Character & Equipment
+    this.playerFrame.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleCharacter();
     });
 
-    this.playerFrame.addEventListener('click', callbacks.onToggleCharacter);
-    this.timeBadgeBtn.addEventListener('click', callbacks.onAdvanceTime);
-    this.fullscreenBtn.addEventListener('click', (e) => {
+    // Top-Right `☰ Menu` Toggle & Outside Click Close
+    this.menuToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setMenuOpen(!this.menuOpen);
+    });
+
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.menuOpen) return;
+      if (!this.menuWrap.contains(e.target as Node)) {
+        this.closeMenu();
+      }
+    });
+
+    // Menu Drawer Items
+    this.root.querySelector('#hud-menu-equip')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleCharacter();
+    });
+
+    this.root.querySelector('#hud-menu-bag')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleInventory();
+    });
+
+    this.root.querySelector('#hud-menu-skills')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleSkills();
+    });
+
+    this.root.querySelector('#hud-menu-time')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onAdvanceTime();
+    });
+
+    this.root.querySelector('#hud-menu-control')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = CONTROL_MODE_CYCLE.indexOf(this.currentControlSetting);
+      const next = CONTROL_MODE_CYCLE[(idx + 1) % CONTROL_MODE_CYCLE.length];
+      callbacks.onSetControlMode(next);
+    });
+
+    this.root.querySelector('#hud-menu-fullscreen')!.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onToggleFullscreen();
     });
-    this.root.querySelector('#hud-char-btn')!.addEventListener('click', callbacks.onToggleCharacter);
-    this.root.querySelector('#hud-bag-top-btn')!.addEventListener('click', callbacks.onToggleInventory);
-    this.root.querySelector('#hud-skills-btn')!.addEventListener('click', callbacks.onToggleSkills);
-    this.root.querySelector('#hud-restart-btn')!.addEventListener('click', callbacks.onRestart);
+
+    this.menuMuteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const muted = callbacks.onToggleMute();
+      this.menuMuteBtn.textContent = muted ? '🔇 Muted' : '🔊 Audio';
+    });
+
+    this.root.querySelector('#hud-menu-restart')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onRestart();
+    });
+
     this.root.querySelector('#hud-modal-restart')!.addEventListener('click', callbacks.onRestart);
 
+    // PC Action Hotbar
     this.slotBasicBtn.addEventListener('click', callbacks.onHotbarBasicAttack);
     this.skillSlots[0].btn.addEventListener('click', () => callbacks.onHotbarSkill(0));
     this.skillSlots[1].btn.addEventListener('click', () => callbacks.onHotbarSkill(1));
@@ -423,36 +515,49 @@ export class HUD {
     this.slotDashBtn.addEventListener('click', callbacks.onHotbarDash);
     this.slotHpPotBtn.addEventListener('click', callbacks.onUseHealthPotion);
     this.slotMpPotBtn.addEventListener('click', callbacks.onUseManaPotion);
+  }
 
-    this.muteBtn.addEventListener('click', () => {
-      const muted = callbacks.onToggleMute();
-      this.muteBtn.textContent = muted ? '🔇' : '🔊';
-    });
+  get isMenuOpen(): boolean {
+    return this.menuOpen;
+  }
+
+  setMenuOpen(open: boolean): void {
+    this.menuOpen = open;
+    this.menuDrawerEl.classList.toggle('hidden', !open);
+    this.menuToggleBtn.classList.toggle('is-open', open);
+    this.menuToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  closeMenu(): void {
+    if (this.menuOpen) {
+      this.setMenuOpen(false);
+    }
   }
 
   setGameplayVisible(visible: boolean): void {
     this.root.classList.toggle('hud-pre-game', !visible);
+    if (!visible) this.closeMenu();
   }
 
   updateControlMode(setting: ControlModeSetting, resolved: ResolvedControlMode): void {
+    this.currentControlSetting = setting;
     const isMobile = resolved === 'mobile';
     this.root.classList.toggle('mode-mobile', isMobile);
     this.root.classList.toggle('mode-pc', !isMobile);
     document.body.classList.toggle('mode-mobile', isMobile);
     document.body.classList.toggle('mode-pc', !isMobile);
 
-    this.controlModeBtns.forEach((btn) => {
-      const mode = btn.dataset.mode;
-      btn.classList.toggle('active', mode === setting);
-      if (mode === 'auto') {
-        btn.title = `Auto-detect (Currently: ${isMobile ? 'Mobile' : 'PC'})`;
-      }
-    });
+    this.menuControlValEl.textContent =
+      setting === 'auto'
+        ? `Auto (${isMobile ? 'Mobile' : 'PC'})`
+        : setting === 'mobile'
+          ? 'Mobile'
+          : 'PC';
   }
 
   updateFullscreenState(isFullscreen: boolean): void {
-    this.fullscreenBtn.classList.toggle('is-fullscreen', isFullscreen);
-    this.fullscreenBtn.title = isFullscreen ? 'Exit Fullscreen (⛶)' : 'Enter Fullscreen (⛶)';
+    this.menuFsValEl.textContent = isFullscreen ? 'On' : 'Off';
+    this.menuFsValEl.classList.toggle('is-on', isFullscreen);
   }
 
   showBannerToast(message: string, variant: 'boss' | 'gold' | 'info' = 'info', duration = 3.4): void {
@@ -466,12 +571,18 @@ export class HUD {
   updateTimeOfDay(state: DayNightState): void {
     if (this.lastTimePhase !== state.phaseId) {
       this.lastTimePhase = state.phaseId;
-      this.timeBadgeBtn.className = `time-badge phase-${state.phaseId}`;
-      this.timeIconEl.innerHTML = TIME_PHASE_ICONS[state.phaseId];
-      this.timeLabelEl.textContent = state.phaseLabel;
+      this.menuTimeIconEl.className = `hud-drawer-svg phase-${state.phaseId}`;
+      this.menuTimeIconEl.innerHTML = TIME_PHASE_ICONS[state.phaseId];
+      const pretty =
+        state.phaseId === 'day'
+          ? 'Day'
+          : state.phaseId === 'sunset'
+            ? 'Afternoon'
+            : state.phaseId === 'night'
+              ? 'Night'
+              : 'Morning';
+      this.menuTimeValEl.textContent = pretty;
     }
-    const pct = Math.max(0, Math.min(100, state.phaseProgress * 100));
-    this.timeProgressEl.style.width = `${pct.toFixed(1)}%`;
   }
 
   spawnFloatingNumber(evt: FloatingNumberEvent): void {
@@ -528,6 +639,7 @@ export class HUD {
   }
 
   showOutcome(victory: boolean): void {
+    this.closeMenu();
     this.modalEl.classList.remove('hidden');
     this.modalEl.classList.toggle('outcome-victory', victory);
     this.modalEl.classList.toggle('outcome-defeat', !victory);
@@ -565,27 +677,26 @@ export class HUD {
     }
 
     if (player) {
-      // 1. Top-Left JRPG Player Avatar Plate
+      // 1. Top-Left Classic MMORPG Player Frame
       applyIconToElement(this.avatarEl, `class_${player.role}`);
       this.playerNameEl.textContent = player.customName;
       this.playerClassEl.textContent = player.spec.classLabel.toUpperCase();
       this.playerClassEl.className = `player-class-tag role-${player.role}`;
       this.playerLvlEl.textContent = `LV.${player.level}`;
 
-      const hpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
-      const mpPct = Math.max(0, Math.min(100, (player.mp / player.maxMp) * 100));
+      const hpPct = Math.max(0, Math.min(100, (player.hp / Math.max(1, player.maxHp)) * 100));
+      const mpPct = Math.max(0, Math.min(100, (player.mp / Math.max(1, player.maxMp)) * 100));
       this.playerHpFill.style.width = `${hpPct}%`;
-      this.playerHpText.textContent = player.alive
-        ? `${Math.ceil(player.hp)} / ${player.maxHp}`
-        : 'DEFEATED';
+      this.playerHpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
       this.playerMpFill.style.width = `${mpPct}%`;
       this.playerMpText.textContent = `${Math.floor(player.mp)} / ${player.maxMp} MP`;
       this.playerFrame.classList.toggle(
         'is-regen',
-        player.alive && player.isOutOfCombat && (player.hp < player.maxHp - 1 || player.mp < player.maxMp - 1),
+        player.alive &&
+          player.combatCooldownTimer <= 0 &&
+          (player.hp < player.maxHp || player.mp < player.maxMp),
       );
 
-      // Passive buff icons beneath MP
       const passiveSig = player.passiveSlots.join('|');
       if (passiveSig !== this.lastPassiveSig) {
         this.lastPassiveSig = passiveSig;
@@ -600,6 +711,24 @@ export class HUD {
           this.passivesRow.appendChild(badge);
         }
       }
+
+      // Notification dot on `☰ Menu` if player has an equippable upgrade in bag or an unlocked unslotted skill
+      const hasGearUpgrade = progression.inventory.some((s) =>
+        progression.isUpgradeForCurrentHero(s.itemId),
+      );
+      const ch = progression.character;
+      let hasUnslottedSkill = false;
+      if (ch) {
+        const unlocked = getSkillsForClass(ch.role).filter((s) => ch.level >= s.unlockLevel);
+        const hasOpenActive =
+          ch.activeSlots.includes(null) &&
+          unlocked.some((s) => s.kind === 'active' && !ch.activeSlots.includes(s.id));
+        const hasOpenPassive =
+          ch.passiveSlots.includes(null) &&
+          unlocked.some((s) => s.kind === 'passive' && !ch.passiveSlots.includes(s.id));
+        hasUnslottedSkill = hasOpenActive || hasOpenPassive;
+      }
+      this.menuDotEl.classList.toggle('hidden', !(hasGearUpgrade || hasUnslottedSkill));
 
       // 2. Bottom PC Action Bar (Graphic Icons + Radial Conic Cooldown Sweeps)
       const equippedWeaponId = progression.character?.equipment.weapon ?? null;
@@ -663,14 +792,14 @@ export class HUD {
         this.slotDashCdSweep.classList.add('hidden');
       }
 
-      // Potions & Gold
+      // Potions & Menu Gold Counter
       const hpPots = progression.getTotalHealthPotionCount();
       const mpPots = progression.getTotalManaPotionCount();
       this.slotHpPotCount.textContent = `×${hpPots}`;
       this.slotHpPotBtn.classList.toggle('slot-empty', hpPots === 0);
       this.slotMpPotCount.textContent = `×${mpPots}`;
       this.slotMpPotBtn.classList.toggle('slot-empty', mpPots === 0);
-      this.goldTopVal.textContent = `${progression.gold}`;
+      this.menuGoldValEl.textContent = `${progression.gold}`;
 
       // Full-width bottom EXP Bar
       const expPct =
@@ -679,7 +808,7 @@ export class HUD {
       this.expBarLabel.textContent = `${player.customName.toUpperCase()} (${player.spec.classLabel.toUpperCase()} LV.${player.level})  ·  EXP ${player.exp} / ${player.expToNextLevel} (${Math.floor(expPct)}%)  ·  ATK ${player.atk} · DEF ${player.def}`;
     }
 
-    // 3. Boss HP & Break Gauge / Respawn Chip
+    // 3. Top-Center Constrained Boss HP & Break Gauge / Respawn Pill
     const boss = enemies.find((e) => e.isBoss);
     if (boss && boss.alive) {
       this.bossPanel.classList.remove('hidden');
@@ -701,7 +830,7 @@ export class HUD {
       this.bossPanel.classList.add('hidden');
       if (player && bossRespawnRemaining !== null && bossRespawnRemaining > 0) {
         this.bossRespawnChip.classList.remove('hidden');
-        this.bossRespawnText.textContent = `ORC BOSS RESPAWNING IN ${Math.ceil(bossRespawnRemaining)}s`;
+        this.bossRespawnText.textContent = `Orc Boss Respawn: ${Math.ceil(bossRespawnRemaining)}s`;
       } else {
         this.bossRespawnChip.classList.add('hidden');
       }

@@ -580,6 +580,7 @@ class HD2DActionRPG {
 
   private openModalTab(tab: ModalTabId): void {
     if (this.inCharacterSelect) return;
+    this.hud.closeMenu();
     this.audio.playSwitch();
     this.syncVitalsToProgression();
     if (tab !== 'equipment' && this.equipmentModal.openState) this.equipmentModal.close();
@@ -594,6 +595,7 @@ class HD2DActionRPG {
 
   private toggleEquipmentModal(): void {
     if (this.inCharacterSelect) return;
+    this.hud.closeMenu();
     if (this.inventoryModal.openState) this.inventoryModal.close();
     if (this.skillsModal.openState) this.skillsModal.close();
     this.syncVitalsToProgression();
@@ -603,6 +605,7 @@ class HD2DActionRPG {
 
   private toggleInventoryModal(): void {
     if (this.inCharacterSelect) return;
+    this.hud.closeMenu();
     if (this.equipmentModal.openState) this.equipmentModal.close();
     if (this.skillsModal.openState) this.skillsModal.close();
     this.syncVitalsToProgression();
@@ -612,6 +615,7 @@ class HD2DActionRPG {
 
   private toggleSkillsModal(): void {
     if (this.inCharacterSelect) return;
+    this.hud.closeMenu();
     if (this.equipmentModal.openState) this.equipmentModal.close();
     if (this.inventoryModal.openState) this.inventoryModal.close();
     this.syncVitalsToProgression();
@@ -663,6 +667,7 @@ class HD2DActionRPG {
       } else if (this.input.consumeSkillsToggle()) {
         this.toggleSkillsModal();
       } else if (this.input.consumeEscape()) {
+        this.hud.closeMenu();
         if (this.equipmentModal.openState) this.equipmentModal.close();
         if (this.inventoryModal.openState) this.inventoryModal.close();
         if (this.skillsModal.openState) this.skillsModal.close();
