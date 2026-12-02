@@ -223,6 +223,10 @@ export class InputManager {
     return this.wasPressed('KeyV');
   }
 
+  consumeQuestsToggle(): boolean {
+    return this.wasPressed('KeyN');
+  }
+
   consumeEscape(): boolean {
     return this.wasPressed('Escape');
   }

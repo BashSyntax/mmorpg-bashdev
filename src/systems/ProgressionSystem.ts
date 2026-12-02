@@ -1,8 +1,15 @@
 import {
   ALL_EQUIP_SLOTS,
   canClassEquipItem,
+  clampEnhanceLevel,
+  formatEnhancedName,
+  getEffectiveItemStats,
+  getEnhanceRequirement,
+  getItemBuyPrice,
   getItemDef,
   getItemJobRequirement,
+  getItemSellPrice,
+  MAX_ENHANCE_LEVEL,
   type EquipSlot,
   type ItemCategory,
   type ItemDefinition,
@@ -138,6 +145,7 @@ export const JOB_CURVES: Record<PlayerClass, JobGrowthCurve> = {
 
 export type EquippedGear = Record<EquipSlot, string | null>;
 export type EquippedGearLocks = Record<EquipSlot, boolean>;
+export type EquippedGearEnhance = Record<EquipSlot, number>;
 
 export function createEmptyEquipment(): EquippedGear {
   return {
@@ -158,6 +166,17 @@ export function createEmptyEquipmentLocks(): EquippedGearLocks {
     boots: false,
     ring: false,
     necklace: false,
+  };
+}
+
+export function createEmptyEquipmentEnhance(): EquippedGearEnhance {
+  return {
+    weapon: 0,
+    offhand: 0,
+    armor: 0,
+    boots: 0,
+    ring: 0,
+    necklace: 0,
   };
 }
 
@@ -196,6 +215,7 @@ export interface PlayerProgressionState {
   hasGuardianGrace: boolean;
   equipment: EquippedGear;
   equipmentLocked: EquippedGearLocks;
+  equipmentEnhance: EquippedGearEnhance;
   activeSlots: [string | null, string | null, string | null];
   passiveSlots: [string | null, string | null];
 }
@@ -228,8 +248,24 @@ export interface InventorySlot {
   itemId: string;
   quantity: number;
   locked?: boolean;
+  /** Blacksmith gear enhancement level (0..10) for equipment instances */
+  enhanceLevel?: number;
   /** Monotonically increasing sequence number for deterministic Newest sorting */
   acquiredOrder?: number;
+}
+
+export interface EnhanceAttemptResult {
+  ok: boolean;
+  succeeded: boolean;
+  itemName: string;
+  prevLevel: number;
+  newLevel: number;
+  message: string;
+}
+
+export interface SellActionResult extends ActionResult {
+  goldEarned?: number;
+  soldCount?: number;
 }
 
 export interface LevelUpEvent {
@@ -264,10 +300,12 @@ interface SerializedSingleCharSave {
     mp: number;
     equipment: Partial<EquippedGear>;
     equipmentLocked?: Partial<EquippedGearLocks>;
+    equipmentEnhance?: Partial<EquippedGearEnhance>;
     activeSlots: [string | null, string | null, string | null];
     passiveSlots: [string | null, string | null];
   };
-  inventory: Array<{ itemId: string; quantity: number; locked?: boolean }>;
+  inventory: Array<{ itemId: string; quantity: number; locked?: boolean; enhanceLevel?: number }>;
+  quests?: unknown;
 }
 
 const RARITY_RANK: Record<ItemRarity, number> = {
@@ -336,11 +374,23 @@ export class ProgressionSystem {
 
   private uidCounter = 1;
   private readonly listeners = new Set<() => void>();
+  private questSerializer: (() => unknown) | null = null;
+  private loadedQuestsData: unknown = null;
 
   constructor(loadFromStorage = true) {
     if (loadFromStorage) {
       this.load();
     }
+  }
+
+  /** Attach QuestSystem serializer so quest progress persists inside `aetheria_mmorpg_save_v1` */
+  attachQuestSerializer(serializer: () => unknown): void {
+    this.questSerializer = serializer;
+  }
+
+  /** Raw quest payload read during `load()` for QuestSystem hydration */
+  getLoadedQuestsData(): unknown {
+    return this.loadedQuestsData;
   }
 
   get hasCharacter(): boolean {
@@ -380,7 +430,13 @@ export class ProgressionSystem {
     const base = computeBaseStatsForLevel(role, 1);
 
     const starterEquipment = createEmptyEquipment();
-    if (role === 'silat') {
+    if (role === 'warrior') {
+      starterEquipment.weapon = 'rusty_sword';
+    } else if (role === 'mage') {
+      starterEquipment.weapon = 'apprentice_staff';
+    } else if (role === 'archer') {
+      starterEquipment.weapon = 'wooden_bow';
+    } else if (role === 'silat') {
       starterEquipment.weapon = 'iron_karambit';
     } else if (role === 'support') {
       starterEquipment.weapon = 'acolyte_prayer_book';
@@ -388,7 +444,8 @@ export class ProgressionSystem {
       starterEquipment.weapon = 'iron_knuckle_claws';
     }
 
-    this.gold = 0;
+    this.gold = 100;
+    this.loadedQuestsData = null;
     this.character = {
       name,
       role,
@@ -421,6 +478,7 @@ export class ProgressionSystem {
       hasGuardianGrace: false,
       equipment: starterEquipment,
       equipmentLocked: createEmptyEquipmentLocks(),
+      equipmentEnhance: createEmptyEquipmentEnhance(),
       activeSlots: getDefaultActiveLoadout(role, 1),
       passiveSlots: getDefaultPassiveLoadout(role, 1),
     };
@@ -455,10 +513,11 @@ export class ProgressionSystem {
       if (!itemId) continue;
       const def = getItemDef(itemId);
       if (!def?.stats) continue;
-      flatAtk += def.stats.atk ?? 0;
-      flatDef += def.stats.def ?? 0;
-      flatHp += def.stats.maxHp ?? 0;
-      flatMp += def.stats.maxMp ?? 0;
+      const eff = getEffectiveItemStats(def, ch.equipmentEnhance[eqSlot] ?? 0);
+      flatAtk += eff.atk ?? 0;
+      flatDef += eff.def ?? 0;
+      flatHp += eff.maxHp ?? 0;
+      flatMp += eff.maxMp ?? 0;
     }
 
     let hpPct = 0;
@@ -669,7 +728,12 @@ export class ProgressionSystem {
     return { ok: true, message: `Slotted Passive: ${sk.name}` };
   }
 
-  private addItemInternal(itemId: string, quantity = 1, locked = false): InventorySlot | null {
+  private addItemInternal(
+    itemId: string,
+    quantity = 1,
+    locked = false,
+    enhanceLevel = 0,
+  ): InventorySlot | null {
     const def = getItemDef(itemId);
     if (!def || quantity <= 0) return null;
 
@@ -694,6 +758,7 @@ export class ProgressionSystem {
       return slot;
     }
 
+    const clampedEnh = def.category === 'equipment' ? clampEnhanceLevel(enhanceLevel) : 0;
     let lastAdded: InventorySlot | null = null;
     for (let i = 0; i < quantity; i++) {
       if (this.usedBagSlots >= this.bagCapacity) break;
@@ -703,6 +768,7 @@ export class ProgressionSystem {
         itemId,
         quantity: 1,
         locked: locked || undefined,
+        enhanceLevel: clampedEnh > 0 ? clampedEnh : undefined,
         acquiredOrder: order,
       };
       this.inventory.push(slot);
@@ -711,13 +777,25 @@ export class ProgressionSystem {
     return lastAdded;
   }
 
-  addItem(itemId: string, quantity = 1): boolean {
-    const added = this.addItemInternal(itemId, quantity);
+  addItem(itemId: string, quantity = 1, enhanceLevel = 0): boolean {
+    const added = this.addItemInternal(itemId, quantity, false, enhanceLevel);
     if (added) {
       this.save();
       this.emitChange();
     }
     return added !== null;
+  }
+
+  /** Returns true if adding `quantity` of `itemId` fits within bagCapacity */
+  canFitItem(itemId: string, quantity = 1): boolean {
+    const def = getItemDef(itemId);
+    if (!def || quantity <= 0) return false;
+    if (def.stackable) {
+      const existing = this.inventory.find((s) => s.itemId === itemId);
+      if (existing) return true;
+      return this.usedBagSlots + 1 <= this.bagCapacity;
+    }
+    return this.usedBagSlots + quantity <= this.bagCapacity;
   }
 
   /** Sort bag by Rarity High->Low, Rarity Low->High, Job, or Newest/Type */
@@ -760,12 +838,14 @@ export class ProgressionSystem {
     const ch = this.character;
     if (!ch) return 0;
     let rarityPower = 0;
+    let enhancePower = 0;
     for (const slot of ALL_EQUIP_SLOTS) {
       const id = ch.equipment[slot];
       if (!id) continue;
       const def = getItemDef(id);
       if (!def) continue;
       rarityPower += RARITY_RANK[def.rarity] * 18;
+      enhancePower += clampEnhanceLevel(ch.equipmentEnhance[slot]) * 22;
     }
     const statPower =
       ch.atk * 5 +
@@ -774,19 +854,19 @@ export class ProgressionSystem {
       ch.maxMp * 0.55 +
       ch.critRateBonus * 250 +
       (ch.moveSpeedMult - 1) * 120;
-    return Math.round(statPower + rarityPower);
+    return Math.round(statPower + rarityPower + enhancePower);
   }
 
   /** Item power heuristic used for Quick-Swap sorting and Auto-Equip Best */
-  private scoreEquipmentItem(def: ItemDefinition): number {
-    const s = def.stats;
-    if (!s) return 0;
+  private scoreEquipmentItem(def: ItemDefinition, enhanceLevel = 0): number {
+    const s = getEffectiveItemStats(def, enhanceLevel);
     return (
       (s.atk ?? 0) * 10 +
       (s.def ?? 0) * 10 +
       (s.maxHp ?? 0) * 0.25 +
       (s.maxMp ?? 0) * 0.35 +
-      RARITY_RANK[def.rarity] * 2
+      RARITY_RANK[def.rarity] * 2 +
+      clampEnhanceLevel(enhanceLevel) * 4
     );
   }
 
@@ -802,7 +882,9 @@ export class ProgressionSystem {
       results.push({ slot: invSlot, def });
     }
     results.sort((a, b) => {
-      const scoreDiff = this.scoreEquipmentItem(b.def) - this.scoreEquipmentItem(a.def);
+      const scoreDiff =
+        this.scoreEquipmentItem(b.def, b.slot.enhanceLevel ?? 0) -
+        this.scoreEquipmentItem(a.def, a.slot.enhanceLevel ?? 0);
       if (scoreDiff !== 0) return scoreDiff;
       const rarDiff = RARITY_RANK[b.def.rarity] - RARITY_RANK[a.def.rarity];
       if (rarDiff !== 0) return rarDiff;
@@ -835,7 +917,9 @@ export class ProgressionSystem {
     for (const eqSlot of ALL_EQUIP_SLOTS) {
       const currentId = ch.equipment[eqSlot];
       const currentDef = currentId ? getItemDef(currentId) : null;
-      const currentScore = currentDef ? this.scoreEquipmentItem(currentDef) : -1;
+      const currentScore = currentDef
+        ? this.scoreEquipmentItem(currentDef, ch.equipmentEnhance[eqSlot] ?? 0)
+        : -1;
 
       let bestIdx = -1;
       let bestScore = currentScore;
@@ -845,7 +929,7 @@ export class ProgressionSystem {
         const def = getItemDef(inv.itemId);
         if (!def || def.category !== 'equipment' || def.slot !== eqSlot) continue;
         if (!canClassEquipItem(def, ch.role)) continue;
-        const score = this.scoreEquipmentItem(def);
+        const score = this.scoreEquipmentItem(def, inv.enhanceLevel ?? 0);
         if (score > bestScore) {
           bestScore = score;
           bestIdx = i;
@@ -856,14 +940,17 @@ export class ProgressionSystem {
         const chosen = this.inventory[bestIdx];
         const prevItemId = ch.equipment[eqSlot];
         const prevLocked = Boolean(ch.equipmentLocked[eqSlot]);
+        const prevEnhance = clampEnhanceLevel(ch.equipmentEnhance[eqSlot]);
         const newLocked = Boolean(chosen.locked);
+        const newEnhance = clampEnhanceLevel(chosen.enhanceLevel);
 
         this.inventory.splice(bestIdx, 1);
         if (prevItemId) {
-          this.addItemInternal(prevItemId, 1, prevLocked);
+          this.addItemInternal(prevItemId, 1, prevLocked, prevEnhance);
         }
         ch.equipment[eqSlot] = chosen.itemId;
         ch.equipmentLocked[eqSlot] = newLocked;
+        ch.equipmentEnhance[eqSlot] = newEnhance;
         swapped++;
       }
     }
@@ -891,9 +978,11 @@ export class ProgressionSystem {
       const itemId = ch.equipment[eqSlot];
       if (!itemId) continue;
       const wasLocked = Boolean(ch.equipmentLocked[eqSlot]);
+      const wasEnhance = clampEnhanceLevel(ch.equipmentEnhance[eqSlot]);
       ch.equipment[eqSlot] = null;
       ch.equipmentLocked[eqSlot] = false;
-      this.addItemInternal(itemId, 1, wasLocked);
+      ch.equipmentEnhance[eqSlot] = 0;
+      this.addItemInternal(itemId, 1, wasLocked, wasEnhance);
       removed++;
     }
 
@@ -914,17 +1003,21 @@ export class ProgressionSystem {
   }
 
   /** Check whether an unequipped gear item is a direct ATK+DEF upgrade for the current hero */
-  isUpgradeForCurrentHero(itemId: string): boolean {
+  isUpgradeForCurrentHero(itemId: string, enhanceLevel = 0): boolean {
     const ch = this.character;
     if (!ch) return false;
     const def = getItemDef(itemId);
     if (!def || def.category !== 'equipment' || !def.slot) return false;
     if (!canClassEquipItem(def, ch.role)) return false;
 
-    const candidateScore = (def.stats?.atk ?? 0) + (def.stats?.def ?? 0);
+    const candStats = getEffectiveItemStats(def, enhanceLevel);
+    const candidateScore = (candStats.atk ?? 0) + (candStats.def ?? 0);
     const equippedId = ch.equipment[def.slot];
     const equippedDef = equippedId ? getItemDef(equippedId) : null;
-    const currentScore = (equippedDef?.stats?.atk ?? 0) + (equippedDef?.stats?.def ?? 0);
+    const eqStats = equippedDef
+      ? getEffectiveItemStats(equippedDef, ch.equipmentEnhance[def.slot] ?? 0)
+      : {};
+    const currentScore = (eqStats.atk ?? 0) + (eqStats.def ?? 0);
     return candidateScore > currentScore;
   }
 
@@ -1129,22 +1222,25 @@ export class ProgressionSystem {
 
     const prevItemId = ch.equipment[def.slot];
     const prevLocked = ch.equipmentLocked[def.slot];
+    const prevEnhance = clampEnhanceLevel(ch.equipmentEnhance[def.slot]);
     const newLocked = Boolean(slot.locked);
+    const newEnhance = clampEnhanceLevel(slot.enhanceLevel);
 
     this.inventory.splice(slotIdx, 1);
     if (prevItemId) {
-      this.addItemInternal(prevItemId, 1, prevLocked);
+      this.addItemInternal(prevItemId, 1, prevLocked, prevEnhance);
     }
 
     ch.equipment[def.slot] = def.id;
     ch.equipmentLocked[def.slot] = newLocked;
+    ch.equipmentEnhance[def.slot] = newEnhance;
     this.recomputeDerivedStats(false);
     this.save();
     this.emitChange();
 
     return {
       ok: true,
-      message: `Equipped ${def.name}`,
+      message: `Equipped ${formatEnhancedName(def.name, newEnhance)}`,
       equippedItem: def,
       unequippedItem: prevItemId ? getItemDef(prevItemId) ?? undefined : undefined,
       nextSelectUid: `__equip_${def.slot}__`,
@@ -1158,19 +1254,282 @@ export class ProgressionSystem {
     if (!currentId) return { ok: false, message: 'Slot is already empty.' };
 
     const wasLocked = ch.equipmentLocked[equipSlot];
+    const wasEnhance = clampEnhanceLevel(ch.equipmentEnhance[equipSlot]);
     const def = getItemDef(currentId);
     ch.equipment[equipSlot] = null;
     ch.equipmentLocked[equipSlot] = false;
-    const restoredSlot = this.addItemInternal(currentId, 1, wasLocked);
+    ch.equipmentEnhance[equipSlot] = 0;
+    const restoredSlot = this.addItemInternal(currentId, 1, wasLocked, wasEnhance);
     this.recomputeDerivedStats(false);
     this.save();
     this.emitChange();
 
     return {
       ok: true,
-      message: `Unequipped ${def?.name ?? currentId}`,
+      message: `Unequipped ${def ? formatEnhancedName(def.name, wasEnhance) : currentId}`,
       unequippedItem: def ?? undefined,
       nextSelectUid: restoredSlot?.uid ?? null,
+    };
+  }
+
+  // ============================================================================
+  // MERCHANT SHOP (BUY / SELL / SELL ALL JUNK WITH STRICT 🔒 LOCK PROTECTION)
+  // ============================================================================
+
+  /** Buy an item from Merchant Elara, checking Gold and Bag Capacity */
+  buyFromShop(itemId: string, quantity = 1): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+    const def = getItemDef(itemId);
+    if (!def || quantity <= 0) return { ok: false, message: 'Invalid item.' };
+
+    const qty = Math.max(1, Math.floor(quantity));
+    const totalCost = getItemBuyPrice(def) * qty;
+    if (this.gold < totalCost) {
+      return { ok: false, message: `Insufficient Gold (Need ${totalCost} G)` };
+    }
+    if (!this.canFitItem(itemId, qty)) {
+      return { ok: false, message: 'Inventory bag is full!' };
+    }
+
+    this.gold -= totalCost;
+    this.addItemInternal(itemId, qty);
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      message:
+        qty > 1
+          ? `Purchased ${qty}× ${def.name} (-${totalCost} G)`
+          : `Purchased ${def.name} (-${totalCost} G)`,
+    };
+  }
+
+  /** Sell 1 or all of a bag item to Merchant Elara (strictly enforces canSellItem) */
+  sellInventorySlot(uid: string, amount: 'one' | 'all' = 'one'): SellActionResult {
+    const slotIdx = this.inventory.findIndex((s) => s.uid === uid);
+    if (slotIdx < 0) return { ok: false, message: 'Item not found.' };
+
+    const slot = this.inventory[slotIdx];
+    const def = getItemDef(slot.itemId);
+    if (!def) return { ok: false, message: 'Unknown item.' };
+
+    if (!this.canSellItem({ locked: slot.locked, isEquipped: false })) {
+      return { ok: false, message: 'Locked — protected from selling' };
+    }
+
+    const sellQty = amount === 'all' ? slot.quantity : 1;
+    const unitPrice = getItemSellPrice(def, slot.enhanceLevel ?? 0);
+    const goldEarned = unitPrice * sellQty;
+
+    slot.quantity -= sellQty;
+    const keptUid = slot.quantity > 0 ? slot.uid : null;
+    if (slot.quantity <= 0) {
+      this.inventory.splice(slotIdx, 1);
+    }
+
+    this.gold += goldEarned;
+    this.save();
+    this.emitChange();
+    const label = formatEnhancedName(def.name, slot.enhanceLevel ?? 0);
+    return {
+      ok: true,
+      goldEarned,
+      soldCount: sellQty,
+      nextSelectUid: keptUid,
+      message:
+        sellQty > 1
+          ? `Sold ${sellQty}× ${label} for +${goldEarned} G`
+          : `Sold ${label} for +${goldEarned} G`,
+    };
+  }
+
+  /** Count & total Gold value of unlocked, unequipped Common equipment eligible for Sell All Junk */
+  getJunkSellSummary(): { count: number; totalGold: number } {
+    let count = 0;
+    let totalGold = 0;
+    for (const slot of this.inventory) {
+      if (!this.canSellItem({ locked: slot.locked, isEquipped: false })) continue;
+      const def = getItemDef(slot.itemId);
+      if (def && def.category === 'equipment' && def.rarity === 'common') {
+        count++;
+        totalGold += getItemSellPrice(def, slot.enhanceLevel ?? 0);
+      }
+    }
+    return { count, totalGold };
+  }
+
+  /** Sell all unlocked, unequipped Common equipment in one click */
+  sellAllJunk(): SellActionResult {
+    let soldCount = 0;
+    let goldEarned = 0;
+    this.inventory = this.inventory.filter((slot) => {
+      if (!this.canSellItem({ locked: slot.locked, isEquipped: false })) return true;
+      const def = getItemDef(slot.itemId);
+      if (def && def.category === 'equipment' && def.rarity === 'common') {
+        soldCount++;
+        goldEarned += getItemSellPrice(def, slot.enhanceLevel ?? 0);
+        return false;
+      }
+      return true;
+    });
+
+    if (soldCount <= 0) {
+      return { ok: false, message: 'No unlocked Common gear to sell.' };
+    }
+
+    this.gold += goldEarned;
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      goldEarned,
+      soldCount,
+      message: `Sold ${soldCount} Common item${soldCount === 1 ? '' : 's'} for +${goldEarned} G!`,
+    };
+  }
+
+  // ============================================================================
+  // BLACKSMITH DORAN — GEAR ENHANCEMENT (+1 TO +10, NEVER DESTROYS ON FAIL)
+  // ============================================================================
+
+  /** Consume a stackable material quantity from inventory (assumes availability already verified) */
+  private consumeItemQuantity(itemId: string, quantity: number): void {
+    let remaining = quantity;
+    for (let i = this.inventory.length - 1; i >= 0 && remaining > 0; i--) {
+      const slot = this.inventory[i];
+      if (slot.itemId !== itemId) continue;
+      const take = Math.min(slot.quantity, remaining);
+      slot.quantity -= take;
+      remaining -= take;
+      if (slot.quantity <= 0) {
+        this.inventory.splice(i, 1);
+      }
+    }
+  }
+
+  /** Attempt to enhance an equipped or bag equipment piece by +1 (safe on failure) */
+  enhanceEquipment(
+    target: { kind: 'equipped'; slot: EquipSlot } | { kind: 'bag'; uid: string },
+  ): EnhanceAttemptResult {
+    const ch = this.character;
+    if (!ch) {
+      return {
+        ok: false,
+        succeeded: false,
+        itemName: '',
+        prevLevel: 0,
+        newLevel: 0,
+        message: 'No active character.',
+      };
+    }
+
+    let itemId: string | null = null;
+    let currentLevel = 0;
+    let bagSlot: InventorySlot | null = null;
+
+    if (target.kind === 'equipped') {
+      itemId = ch.equipment[target.slot];
+      currentLevel = clampEnhanceLevel(ch.equipmentEnhance[target.slot]);
+    } else {
+      bagSlot = this.inventory.find((s) => s.uid === target.uid) ?? null;
+      if (bagSlot) {
+        itemId = bagSlot.itemId;
+        currentLevel = clampEnhanceLevel(bagSlot.enhanceLevel);
+      }
+    }
+
+    const def = itemId ? getItemDef(itemId) : null;
+    if (!def || def.category !== 'equipment') {
+      return {
+        ok: false,
+        succeeded: false,
+        itemName: '',
+        prevLevel: 0,
+        newLevel: 0,
+        message: 'Select a piece of equipment to enhance.',
+      };
+    }
+
+    if (currentLevel >= MAX_ENHANCE_LEVEL) {
+      return {
+        ok: false,
+        succeeded: false,
+        itemName: def.name,
+        prevLevel: currentLevel,
+        newLevel: currentLevel,
+        message: `${def.name} is already at MAX (+${MAX_ENHANCE_LEVEL})!`,
+      };
+    }
+
+    const req = getEnhanceRequirement(currentLevel);
+    if (!req) {
+      return {
+        ok: false,
+        succeeded: false,
+        itemName: def.name,
+        prevLevel: currentLevel,
+        newLevel: currentLevel,
+        message: 'Enhancement level maxed.',
+      };
+    }
+
+    if (this.gold < req.goldCost) {
+      return {
+        ok: false,
+        succeeded: false,
+        itemName: def.name,
+        prevLevel: currentLevel,
+        newLevel: currentLevel,
+        message: `Insufficient Gold (Need ${req.goldCost} G)`,
+      };
+    }
+
+    for (const mat of req.materials) {
+      const owned = this.getItemCount(mat.itemId);
+      if (owned < mat.quantity) {
+        const matDef = getItemDef(mat.itemId);
+        return {
+          ok: false,
+          succeeded: false,
+          itemName: def.name,
+          prevLevel: currentLevel,
+          newLevel: currentLevel,
+          message: `Need ${mat.quantity}× ${matDef?.name ?? mat.itemId} (Have ${owned})`,
+        };
+      }
+    }
+
+    // Consume Gold & Materials
+    this.gold -= req.goldCost;
+    for (const mat of req.materials) {
+      this.consumeItemQuantity(mat.itemId, mat.quantity);
+    }
+
+    const succeeded = req.successRate >= 1 || Math.random() < req.successRate;
+    const newLevel = succeeded ? req.targetLevel : currentLevel;
+
+    if (succeeded) {
+      if (target.kind === 'equipped') {
+        ch.equipmentEnhance[target.slot] = newLevel;
+        this.recomputeDerivedStats(false);
+      } else if (bagSlot) {
+        bagSlot.enhanceLevel = newLevel;
+      }
+    }
+
+    this.save();
+    this.emitChange();
+
+    return {
+      ok: true,
+      succeeded,
+      itemName: def.name,
+      prevLevel: currentLevel,
+      newLevel,
+      message: succeeded
+        ? `ENHANCE SUCCESS! ${def.name} +${newLevel}`
+        : `Enhance Failed — ${formatEnhancedName(def.name, currentLevel)} is Safe`,
     };
   }
 
@@ -1178,6 +1537,7 @@ export class ProgressionSystem {
     if (typeof localStorage === 'undefined' || !this.character) return;
     try {
       const ch = this.character;
+      const serializedQuests = this.questSerializer ? this.questSerializer() : this.loadedQuestsData;
       const payload: SerializedSingleCharSave = {
         version: 2,
         gold: this.gold,
@@ -1190,6 +1550,7 @@ export class ProgressionSystem {
           mp: Math.round(ch.mp),
           equipment: { ...ch.equipment },
           equipmentLocked: { ...ch.equipmentLocked },
+          equipmentEnhance: { ...ch.equipmentEnhance },
           activeSlots: [...ch.activeSlots],
           passiveSlots: [...ch.passiveSlots],
         },
@@ -1197,7 +1558,11 @@ export class ProgressionSystem {
           itemId: s.itemId,
           quantity: s.quantity,
           ...(s.locked ? { locked: true } : {}),
+          ...(s.enhanceLevel && s.enhanceLevel > 0
+            ? { enhanceLevel: clampEnhanceLevel(s.enhanceLevel) }
+            : {}),
         })),
+        ...(serializedQuests ? { quests: serializedQuests } : {}),
       };
       localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -1251,6 +1616,7 @@ export class ProgressionSystem {
 
       const loadedEquipment = createEmptyEquipment();
       const loadedLocks = createEmptyEquipmentLocks();
+      const loadedEnhance = createEmptyEquipmentEnhance();
       for (const eqSlot of ALL_EQUIP_SLOTS) {
         const rawId = sc.equipment?.[eqSlot];
         if (typeof rawId === 'string') {
@@ -1258,9 +1624,12 @@ export class ProgressionSystem {
           if (def && def.category === 'equipment' && def.slot === eqSlot && canClassEquipItem(def, sc.role)) {
             loadedEquipment[eqSlot] = rawId;
             loadedLocks[eqSlot] = Boolean(sc.equipmentLocked?.[eqSlot]);
+            loadedEnhance[eqSlot] = clampEnhanceLevel(sc.equipmentEnhance?.[eqSlot]);
           }
         }
       }
+
+      this.loadedQuestsData = parsed.quests ?? null;
 
       this.character = {
         name:
@@ -1297,6 +1666,7 @@ export class ProgressionSystem {
         hasGuardianGrace: false,
         equipment: loadedEquipment,
         equipmentLocked: loadedLocks,
+        equipmentEnhance: loadedEnhance,
         activeSlots,
         passiveSlots,
       };
@@ -1319,6 +1689,7 @@ export class ProgressionSystem {
               entry.itemId,
               Math.max(1, Math.floor(entry.quantity)),
               Boolean(entry.locked),
+              clampEnhanceLevel(entry.enhanceLevel),
             );
           }
         }
@@ -1340,6 +1711,7 @@ export class ProgressionSystem {
     this.gold = 0;
     this.character = null;
     this.inventory = [];
+    this.loadedQuestsData = null;
     this.emitChange();
   }
 }

@@ -877,21 +877,21 @@ export const ITEM_CATALOG: Record<string, ItemDefinition> = {
   },
   beast_fang: {
     id: 'beast_fang',
-    name: 'Goblin Trophy Fang',
+    name: 'Bone Fang',
     category: 'material',
     rarity: 'common',
     stackable: true,
-    description: 'Bound ivory tusk taken from a fallen raider. Merchants and craftspeople prize these.',
+    description: 'Jagged bone fang taken from fallen goblin raiders. Used by Blacksmith Doran for mid-tier gear forging.',
     iconId: 'beast_fang',
     dropVisual: 'bag-common',
   },
   mana_herb: {
     id: 'mana_herb',
-    name: 'Aether Mana Leaf',
+    name: 'Glowing Blue Herb',
     category: 'material',
     rarity: 'uncommon',
     stackable: true,
-    description: 'Luminous azure foliage that blooms around ancient ruins, prized for brewing mana elixirs.',
+    description: 'Luminous azure sanctuary herb pulsing with aether. Essential for high-tier (+7 to +10) gear enhancement.',
     iconId: 'mana_herb',
     dropVisual: 'bag-common',
   },
@@ -944,14 +944,14 @@ export function canClassEquipItem(item: ItemDefinition, role: PlayerClass): bool
   return req === 'any' || req === role;
 }
 
-export function formatItemStatSummary(item: ItemDefinition): string {
+export function formatItemStatSummary(item: ItemDefinition, enhanceLevel = 0): string {
   if (item.category === 'consumable') {
     const parts: string[] = [];
     if (item.healHp) parts.push(`Restores ${item.healHp} HP`);
     if (item.healMp) parts.push(`Restores ${item.healMp} MP`);
     return parts.join(' · ');
   }
-  const s = item.stats;
+  const s = getEffectiveItemStats(item, enhanceLevel);
   if (!s) return '';
   const parts: string[] = [];
   if (s.atk) parts.push(`+${s.atk} ATK`);
@@ -960,3 +960,198 @@ export function formatItemStatSummary(item: ItemDefinition): string {
   if (s.maxMp) parts.push(`+${s.maxMp} MP`);
   return parts.join(' · ');
 }
+
+// ============================================================================
+// GEAR ENHANCEMENT (+1 TO +10) & MERCHANT ECONOMY HELPERS
+// ============================================================================
+
+export const MAX_ENHANCE_LEVEL = 10;
+
+/** Success rates for enhancing from +0->+1 (index 0) up to +9->+10 (index 9) */
+export const ENHANCE_SUCCESS_RATES: readonly number[] = [
+  1.0, // +1
+  1.0, // +2
+  1.0, // +3
+  0.8, // +4
+  0.7, // +5
+  0.6, // +6
+  0.5, // +7
+  0.4, // +8
+  0.3, // +9
+  0.25, // +10
+];
+
+export interface EnhanceMaterialCost {
+  itemId: string;
+  quantity: number;
+}
+
+export interface EnhanceRequirement {
+  targetLevel: number;
+  goldCost: number;
+  materials: EnhanceMaterialCost[];
+  successRate: number;
+}
+
+export function clampEnhanceLevel(level: unknown): number {
+  if (typeof level !== 'number' || !Number.isFinite(level)) return 0;
+  return Math.max(0, Math.min(MAX_ENHANCE_LEVEL, Math.floor(level)));
+}
+
+/**
+ * Computes effective equipment stats at a given enhancement level (+0 to +10).
+ * Each +1 scales ATK and DEF by +12% + 2 flat, and scales HP/MP bonuses by +8%.
+ */
+export function getEffectiveItemStats(item: ItemDefinition, enhanceLevel = 0): StatBonus {
+  const base = item.stats;
+  if (!base) return {};
+  const lvl = clampEnhanceLevel(enhanceLevel);
+  if (lvl === 0) {
+    return {
+      ...(base.atk ? { atk: base.atk } : {}),
+      ...(base.def ? { def: base.def } : {}),
+      ...(base.maxHp ? { maxHp: base.maxHp } : {}),
+      ...(base.maxMp ? { maxMp: base.maxMp } : {}),
+    };
+  }
+  const out: StatBonus = {};
+  if (base.atk && base.atk > 0) {
+    out.atk = base.atk + Math.round(base.atk * 0.12 * lvl) + lvl * 2;
+  }
+  if (base.def && base.def > 0) {
+    out.def = base.def + Math.round(base.def * 0.12 * lvl) + lvl * 2;
+  }
+  if (base.maxHp && base.maxHp > 0) {
+    out.maxHp = base.maxHp + Math.round(base.maxHp * 0.08 * lvl);
+  }
+  if (base.maxMp && base.maxMp > 0) {
+    out.maxMp = base.maxMp + Math.round(base.maxMp * 0.08 * lvl);
+  }
+  return out;
+}
+
+export function getEnhanceRequirement(currentLevel: number): EnhanceRequirement | null {
+  const lvl = clampEnhanceLevel(currentLevel);
+  if (lvl >= MAX_ENHANCE_LEVEL) return null;
+  const targetLevel = lvl + 1;
+  const successRate = ENHANCE_SUCCESS_RATES[lvl] ?? 0.25;
+
+  const goldTable = [80, 140, 220, 320, 440, 580, 750, 950, 1200, 1500];
+  const goldCost = goldTable[lvl] ?? 1500;
+
+  const materials: EnhanceMaterialCost[] = [];
+  if (targetLevel <= 3) {
+    materials.push({ itemId: 'iron_ingot', quantity: targetLevel });
+  } else if (targetLevel <= 6) {
+    materials.push({ itemId: 'iron_ingot', quantity: targetLevel - 1 });
+    materials.push({ itemId: 'beast_fang', quantity: targetLevel - 3 });
+  } else {
+    materials.push({ itemId: 'iron_ingot', quantity: targetLevel - 2 });
+    materials.push({ itemId: 'mana_herb', quantity: targetLevel - 5 });
+  }
+
+  return {
+    targetLevel,
+    goldCost,
+    materials,
+    successRate,
+  };
+}
+
+export function formatEnhancedName(name: string, enhanceLevel = 0): string {
+  const lvl = clampEnhanceLevel(enhanceLevel);
+  return lvl > 0 ? `${name} +${lvl}` : name;
+}
+
+const FIXED_BUY_PRICES: Record<string, number> = {
+  health_potion: 35,
+  mana_potion: 35,
+  greater_health_potion: 95,
+  greater_mana_potion: 95,
+  iron_ingot: 60,
+  beast_fang: 55,
+  mana_herb: 85,
+  orc_horn: 260,
+  iron_key: 120,
+  gold_key: 320,
+};
+
+const RARITY_BASE_PRICE: Record<ItemRarity, number> = {
+  common: 85,
+  uncommon: 210,
+  rare: 460,
+  epic: 920,
+  legend: 1850,
+};
+
+export function getItemBuyPrice(item: ItemDefinition): number {
+  if (FIXED_BUY_PRICES[item.id] !== undefined) {
+    return FIXED_BUY_PRICES[item.id];
+  }
+  const base = RARITY_BASE_PRICE[item.rarity] ?? 100;
+  const s = item.stats;
+  if (!s) return base;
+  const statValue = (s.atk ?? 0) * 5 + (s.def ?? 0) * 5 + (s.maxHp ?? 0) * 0.4 + (s.maxMp ?? 0) * 0.5;
+  return Math.max(40, Math.round((base + statValue) / 5) * 5);
+}
+
+/**
+ * Merchant sell price: ~45% of base value, scaling up with rarity & +enhanceLevel (+15% per level).
+ */
+export function getItemSellPrice(item: ItemDefinition, enhanceLevel = 0): number {
+  const buy = getItemBuyPrice(item);
+  const lvl = clampEnhanceLevel(enhanceLevel);
+  const rarityMult =
+    item.rarity === 'legend'
+      ? 0.5
+      : item.rarity === 'epic'
+        ? 0.48
+        : item.rarity === 'rare'
+          ? 0.46
+          : 0.44;
+  const enhMult = 1 + lvl * 0.15;
+  return Math.max(5, Math.round(buy * rarityMult * enhMult));
+}
+
+/** Curated Merchant Elara inventory: consumables, crafting mats, and Common/Uncommon/Rare gear for all 6 jobs */
+export const MERCHANT_STOCK_IDS: readonly string[] = [
+  // Consumables
+  'health_potion',
+  'greater_health_potion',
+  'mana_potion',
+  'greater_mana_potion',
+  // Crafting Material
+  'iron_ingot',
+  // Common Starter Weapons (all 6 jobs)
+  'rusty_sword',
+  'apprentice_staff',
+  'wooden_bow',
+  'pendekar_wraps',
+  'acolyte_prayer_book',
+  'iron_knuckle_claws',
+  // Common Universal Gear
+  'leather_armor',
+  'leather_boots',
+  'bronze_ring',
+  // Uncommon Weapons & Armor
+  'iron_sword',
+  'iron_karambit',
+  'silver_scepter',
+  'venom_dirk',
+  'parrying_dagger',
+  'steel_plate',
+  'fang_amulet',
+  // Rare Weapons (all 6 jobs)
+  'knight_greatsword',
+  'arcane_crystal_staff',
+  'hunter_longbow',
+  'crimson_steel_karambit',
+  'sacred_silver_tome',
+  'serrated_assassin_claws',
+  // Rare Armors & Accessories
+  'pendekar_silat_tunic',
+  'cleric_holy_vestment',
+  'rogue_shadow_cloak',
+  'lion_shield',
+  'winged_greaves',
+];

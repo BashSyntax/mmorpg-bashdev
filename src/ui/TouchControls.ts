@@ -1,4 +1,5 @@
 import type { InputManager } from '../core/Input';
+import type { WorldNPC } from '../entities/NPC';
 import type { Player } from '../entities/Player';
 import { getItemDef } from '../systems/Items';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
@@ -8,6 +9,7 @@ import { applyIconToElement, renderIconHtml } from './IconMapper';
 export interface TouchControlsCallbacks {
   onUseHealthPotion: () => void;
   onUseManaPotion: () => void;
+  onTalkNPC: () => void;
 }
 
 interface TouchSkillUI {
@@ -42,6 +44,8 @@ export class TouchControls {
   private readonly hpPotCount: HTMLSpanElement;
   private readonly mpPotBtn: HTMLButtonElement;
   private readonly mpPotCount: HTMLSpanElement;
+  private readonly talkBtn: HTMLButtonElement;
+  private readonly talkLabelEl: HTMLSpanElement;
 
   private visible = false;
   private joyPointerId: number | null = null;
@@ -68,6 +72,12 @@ export class TouchControls {
           <div class="touch-joystick-knob" id="touch-joystick-knob"></div>
         </div>
       </div>
+
+      <!-- BOTTOM-CENTER: CONTEXTUAL NPC TALK BUTTON ABOVE POTION DOCK (ZERO OVERLAP) -->
+      <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Talk to NPC">
+        <span class="touch-talk-icon" aria-hidden="true">💬</span>
+        <span class="touch-talk-label" id="touch-talk-label">Talk</span>
+      </button>
 
       <!-- BOTTOM-CENTER: DEDICATED QUICK-USE POTION DOCK (SEPARATE FROM RIGHT SKILL CLUSTER) -->
       <div class="touch-potion-dock" id="touch-potion-dock" aria-label="Quick Potions">
@@ -151,6 +161,8 @@ export class TouchControls {
     this.hpPotCount = this.root.querySelector('#touch-hp-count')!;
     this.mpPotBtn = this.root.querySelector('#touch-btn-mp-pot')!;
     this.mpPotCount = this.root.querySelector('#touch-mp-count')!;
+    this.talkBtn = this.root.querySelector('#touch-btn-talk')!;
+    this.talkLabelEl = this.root.querySelector('#touch-talk-label')!;
 
     this.bindJoystick();
     this.bindButtons();
@@ -293,6 +305,18 @@ export class TouchControls {
     this.mpPotBtn.addEventListener('pointerup', relMp);
     this.mpPotBtn.addEventListener('pointercancel', relMp);
     this.mpPotBtn.addEventListener('pointerleave', relMp);
+
+    // Contextual NPC Talk Button (safely above bottom-center Potion Dock)
+    this.talkBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.talkBtn.classList.add('is-pressed');
+      this.callbacks.onTalkNPC();
+    });
+    const relTalk = () => this.talkBtn.classList.remove('is-pressed');
+    this.talkBtn.addEventListener('pointerup', relTalk);
+    this.talkBtn.addEventListener('pointercancel', relTalk);
+    this.talkBtn.addEventListener('pointerleave', relTalk);
   }
 
   setVisible(visible: boolean): void {
@@ -307,8 +331,21 @@ export class TouchControls {
     }
   }
 
-  update(player: Player | null, hasBrokenEnemyInRange: boolean, progression: ProgressionSystem): void {
+  update(
+    player: Player | null,
+    hasBrokenEnemyInRange: boolean,
+    progression: ProgressionSystem,
+    nearbyNpc: WorldNPC | null = null,
+  ): void {
     if (!this.visible || !player) return;
+
+    // 0. Contextual NPC Talk Button above Potion Dock
+    if (nearbyNpc) {
+      this.talkBtn.classList.remove('hidden');
+      this.talkLabelEl.textContent = `Talk · ${nearbyNpc.shortName}`;
+    } else {
+      this.talkBtn.classList.add('hidden');
+    }
 
     // 1. Basic Attack icon: show currently equipped weapon from equip.png, or class signature weapon
     const equippedWeaponId = progression.character?.equipment.weapon ?? null;

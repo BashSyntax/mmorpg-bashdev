@@ -7,11 +7,15 @@ import { AudioSynth } from './core/AudioSynth';
 import { ArenaWorld } from './world/ArenaWorld';
 import { Player } from './entities/Player';
 import type { Enemy } from './entities/Enemy';
+import { createSanctuaryNPCs, type WorldNPC } from './entities/NPC';
 import { CombatSystem } from './combat/CombatSystem';
 import { HUD } from './ui/HUD';
 import { EquipmentModal, type ModalTabId } from './ui/EquipmentModal';
 import { InventoryModal } from './ui/InventoryModal';
 import { SkillsModal } from './ui/SkillsModal';
+import { ShopModal } from './ui/ShopModal';
+import { BlacksmithModal } from './ui/BlacksmithModal';
+import { QuestModal } from './ui/QuestModal';
 import { CharacterSelectScreen } from './ui/CharacterSelectScreen';
 import { preloadIconSheets } from './ui/IconMapper';
 import { TouchControls } from './ui/TouchControls';
@@ -24,6 +28,7 @@ import {
 } from './ui/MobileFullscreenGate';
 import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
 import { ProgressionSystem } from './systems/ProgressionSystem';
+import { QuestSystem, type QuestUpdateNotice } from './systems/QuestSystem';
 import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
 import { SettingsManager } from './systems/Settings';
@@ -51,17 +56,22 @@ class HD2DActionRPG {
 
   private readonly settings: SettingsManager;
   private readonly progression: ProgressionSystem;
+  private readonly quests: QuestSystem;
   private readonly loot: LootSystem;
   private readonly spawner: SpawnerSystem;
 
   private player: Player | null = null;
   private enemies: Enemy[] = [];
+  private readonly npcs: WorldNPC[] = [];
 
   private readonly combat: CombatSystem;
   private readonly hud: HUD;
   private readonly equipmentModal: EquipmentModal;
   private readonly inventoryModal: InventoryModal;
   private readonly skillsModal: SkillsModal;
+  private readonly shopModal: ShopModal;
+  private readonly blacksmithModal: BlacksmithModal;
+  private readonly questModal: QuestModal;
   private readonly charSelect: CharacterSelectScreen;
   private readonly touchControls: TouchControls;
   private readonly mobileGate: MobileFullscreenGate;
@@ -82,10 +92,12 @@ class HD2DActionRPG {
     this.dayNight = core.dayNight;
     this.settings = core.settings;
     this.progression = core.progression;
+    this.quests = new QuestSystem(this.progression);
 
-    // 3D HD-2D Arena World
+    // 3D HD-2D Arena World + Safe Southern Sanctuary NPC Hub
     this.world = new ArenaWorld(this.assets);
     this.engine.scene.add(this.world.group);
+    this.npcs = createSanctuaryNPCs(this.engine.scene, this.world, this.assets);
     this.engine.applyDayNight(this.dayNight.state);
     this.world.applyDayNight(this.dayNight.state);
 
@@ -108,6 +120,8 @@ class HD2DActionRPG {
       onToggleCharacter: () => this.toggleEquipmentModal(),
       onToggleInventory: () => this.toggleInventoryModal(),
       onToggleSkills: () => this.toggleSkillsModal(),
+      onToggleQuests: () => this.toggleQuestModal(),
+      onTalkToNPC: (npc) => this.openNPCModal(npc),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
         const label =
@@ -133,6 +147,7 @@ class HD2DActionRPG {
     this.touchControls = new TouchControls(hudRoot, this.input, {
       onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
       onUseManaPotion: () => this.handleUseQuickPotion('mp'),
+      onTalkNPC: () => this.handleTalkToNearbyNPC(),
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -241,6 +256,120 @@ class HD2DActionRPG {
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
+    this.shopModal = new ShopModal(hudRoot, this.progression, {
+      onBuy: (itemId, quantity) => {
+        const res = this.progression.buyFromShop(itemId, quantity);
+        if (res.ok) this.audio.playCoins();
+        else this.audio.playDenied();
+        return res;
+      },
+      onSellSlot: (uid, amount) => {
+        const res = this.progression.sellInventorySlot(uid, amount);
+        if (res.ok) {
+          this.audio.playCoins();
+          if (res.goldEarned && this.player) {
+            this.hud.spawnFloatingNumber({
+              worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.4, 0)),
+              text: `+${res.goldEarned} Gold`,
+              style: 'loot-gold',
+            });
+          }
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onSellAllJunk: () => {
+        const res = this.progression.sellAllJunk();
+        if (res.ok) {
+          this.audio.playCoins();
+          if (res.goldEarned) {
+            this.hud.showBannerToast(`Sold Junk: +${res.goldEarned} Gold`, 'gold', 2.4);
+            if (this.player) {
+              this.hud.spawnFloatingNumber({
+                worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.4, 0)),
+                text: `+${res.goldEarned} Gold`,
+                style: 'loot-gold',
+              });
+            }
+          }
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+
+    this.blacksmithModal = new BlacksmithModal(hudRoot, this.progression, {
+      onEnhance: (target) => {
+        this.syncVitalsToProgression();
+        const res = this.progression.enhanceEquipment(target);
+        if (res.ok && res.succeeded) {
+          this.audio.playForgeSuccess();
+          this.syncStatsFromProgression(false);
+          const notices = this.quests.onGearEnhanced(res.newLevel);
+          this.notifyQuestUpdates(notices);
+          if (this.equipmentModal.openState) this.equipmentModal.render();
+          if (this.inventoryModal.openState) this.inventoryModal.render();
+        } else if (res.ok && !res.succeeded) {
+          this.audio.playForgeFail();
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+
+    this.questModal = new QuestModal(hudRoot, this.quests, this.progression, {
+      onAcceptQuest: (questId) => {
+        const res = this.quests.acceptQuest(questId);
+        if (res.ok) {
+          this.audio.playQuestFanfare();
+          this.hud.showBannerToast(res.message, 'gold', 2.6);
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onClaimQuest: (questId) => {
+        this.syncVitalsToProgression();
+        const res = this.quests.claimQuest(questId);
+        if (res.ok) {
+          this.audio.playQuestFanfare();
+          this.syncStatsFromProgression(Boolean(res.levelUp));
+          if (res.levelUp && this.player) {
+            this.audio.playLevelUp();
+            this.engine.addScreenShake(0.24, 9);
+            this.combat.spawnLevelUpVFX(this.player.position);
+            this.hud.spawnFloatingNumber({
+              worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),
+              text: 'LEVEL UP!',
+              style: 'level-up',
+            });
+            const unlockedNames = res.levelUp.newlyUnlockedSkills.map((s) => s.name).join(', ');
+            const banner = unlockedNames
+              ? `LEVEL ${res.levelUp.newLevel}! UNLOCKED: ${unlockedNames}`
+              : `LEVEL ${res.levelUp.newLevel} REACHED! HP & MP RESTORED`;
+            this.hud.showBannerToast(banner, 'gold', 3.8);
+          } else {
+            this.hud.showBannerToast(res.message, 'gold', 3.4);
+          }
+          if (this.inventoryModal.openState) this.inventoryModal.render();
+          if (this.equipmentModal.openState) this.equipmentModal.render();
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onTrackQuest: (questId) => {
+        this.quests.setTrackedQuest(questId);
+        this.audio.playSwitch();
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+
     this.charSelect = new CharacterSelectScreen(hudRoot, this.assets);
 
     this.applyControlMode();
@@ -271,8 +400,15 @@ class HD2DActionRPG {
                 ? 'loot-rare'
                 : 'loot-common',
         });
+        if (evt.itemId) {
+          const notices = this.quests.onMaterialCollected(evt.itemId, evt.quantity ?? 1);
+          this.notifyQuestUpdates(notices);
+        }
         if (this.inventoryModal.openState) this.inventoryModal.render();
         if (this.equipmentModal.openState) this.equipmentModal.render();
+        if (this.shopModal.openState) this.shopModal.render();
+        if (this.blacksmithModal.openState) this.blacksmithModal.render();
+        if (this.questModal.openState) this.questModal.render();
       },
     );
 
@@ -311,10 +447,19 @@ class HD2DActionRPG {
         assets: this.assets,
         settings: this.settings,
         progression: this.progression,
+        quests: this.quests,
         loot: this.loot,
         spawner: this.spawner,
         touchControls: this.touchControls,
         input: this.input,
+        npcs: this.npcs,
+        shopModal: this.shopModal,
+        blacksmithModal: this.blacksmithModal,
+        questModal: this.questModal,
+        openNPCModal: (role: 'merchant' | 'blacksmith' | 'quest') => {
+          const npc = this.npcs.find((n) => n.role === role);
+          if (npc) this.openNPCModal(npc);
+        },
         getPlayer: () => this.player,
         getEnemies: () => this.enemies,
       },
@@ -338,15 +483,14 @@ class HD2DActionRPG {
   private openCharacterSelect(): void {
     this.inCharacterSelect = true;
     this.hud.setGameplayVisible(false);
-    this.equipmentModal.close();
-    this.inventoryModal.close();
-    this.skillsModal.close();
+    this.closeAllModals();
     this.syncTouchControlsVisibility();
 
     this.charSelect.show((role: PlayerClass, name: string) => {
       this.audio.unlock();
       this.audio.playLevelUp();
       this.progression.createCharacter(role, name);
+      this.quests.reset();
       this.inCharacterSelect = false;
       this.loot.clearAll();
       this.combat.reset();
@@ -362,6 +506,8 @@ class HD2DActionRPG {
   public renderFirstFrame(): void {
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 4.5);
     this.engine.updateCamera(focusPos, 0.016);
+    for (const npc of this.npcs) npc.update(0.016, this.engine.camera);
+    const nearbyNpc = this.findNearbyNPC();
     this.hud.updateTimeOfDay(this.dayNight.state);
     this.hud.update(
       0.016,
@@ -370,6 +516,10 @@ class HD2DActionRPG {
       false,
       this.progression,
       this.spawner.getBossRespawnRemaining(),
+      this.quests,
+      this.npcs,
+      nearbyNpc,
+      this.isAnyModalOpen(),
     );
     this.engine.render(0);
   }
@@ -410,12 +560,25 @@ class HD2DActionRPG {
     }
   }
 
+  private closeAllModals(): void {
+    this.hud.closeMenu();
+    if (this.equipmentModal.openState) this.equipmentModal.close();
+    if (this.inventoryModal.openState) this.inventoryModal.close();
+    if (this.skillsModal.openState) this.skillsModal.close();
+    if (this.shopModal.openState) this.shopModal.close();
+    if (this.blacksmithModal.openState) this.blacksmithModal.close();
+    if (this.questModal.openState) this.questModal.close();
+  }
+
   private isAnyModalOpen(): boolean {
     return (
       this.inCharacterSelect ||
       this.equipmentModal.openState ||
       this.inventoryModal.openState ||
-      this.skillsModal.openState
+      this.skillsModal.openState ||
+      this.shopModal.openState ||
+      this.blacksmithModal.openState ||
+      this.questModal.openState
     );
   }
 
@@ -431,10 +594,7 @@ class HD2DActionRPG {
   private syncTouchControlsVisibility(): void {
     const shouldShow =
       this.settings.isMobileMode &&
-      !this.inCharacterSelect &&
-      !this.equipmentModal.openState &&
-      !this.inventoryModal.openState &&
-      !this.skillsModal.openState &&
+      !this.isAnyModalOpen() &&
       !this.playerDefeated &&
       this.player !== null;
     this.touchControls.setVisible(shouldShow);
@@ -486,9 +646,24 @@ class HD2DActionRPG {
     this.loot.spawnLootForEnemy(enemy);
     this.spawner.notifyEnemyKilled(enemy, this.enemies);
 
+    const questNotices = this.quests.onEnemyKilled(enemy.isBoss);
+    this.notifyQuestUpdates(questNotices);
+
     if (this.equipmentModal.openState) this.equipmentModal.render();
     if (this.inventoryModal.openState) this.inventoryModal.render();
     if (this.skillsModal.openState) this.skillsModal.render();
+    if (this.questModal.openState) this.questModal.render();
+  }
+
+  private notifyQuestUpdates(notices: QuestUpdateNotice[]): void {
+    if (notices.length === 0) return;
+    const readyNotice = notices.find((n) => n.becameReady);
+    if (readyNotice) {
+      this.audio.playQuestFanfare();
+      this.hud.showBannerToast(readyNotice.summary, 'gold', 3.4);
+    } else {
+      this.hud.showBannerToast(notices[0].summary, 'info', 2.4);
+    }
   }
 
   private handleUseQuickPotion(kind: 'hp' | 'mp'): void {
@@ -561,6 +736,7 @@ class HD2DActionRPG {
 
   private handleResetToCharSelect(): void {
     this.progression.resetSave();
+    this.quests.reset();
     this.loot.clearAll();
     this.combat.reset();
     this.hud.clearWorldBars();
@@ -584,6 +760,9 @@ class HD2DActionRPG {
     this.hud.closeMenu();
     this.audio.playSwitch();
     this.syncVitalsToProgression();
+    if (this.shopModal.openState) this.shopModal.close();
+    if (this.blacksmithModal.openState) this.blacksmithModal.close();
+    if (this.questModal.openState) this.questModal.close();
     if (tab !== 'equipment' && this.equipmentModal.openState) this.equipmentModal.close();
     if (tab !== 'inventory' && this.inventoryModal.openState) this.inventoryModal.close();
     if (tab !== 'skills' && this.skillsModal.openState) this.skillsModal.close();
@@ -596,36 +775,86 @@ class HD2DActionRPG {
 
   private toggleEquipmentModal(): void {
     if (this.inCharacterSelect) return;
-    this.hud.closeMenu();
-    if (this.inventoryModal.openState) this.inventoryModal.close();
-    if (this.skillsModal.openState) this.skillsModal.close();
+    const wasOpen = this.equipmentModal.openState;
+    this.closeAllModals();
     this.syncVitalsToProgression();
-    this.equipmentModal.toggle();
+    if (!wasOpen) this.equipmentModal.open();
     this.syncTouchControlsVisibility();
   }
 
   private toggleInventoryModal(): void {
     if (this.inCharacterSelect) return;
-    this.hud.closeMenu();
-    if (this.equipmentModal.openState) this.equipmentModal.close();
-    if (this.skillsModal.openState) this.skillsModal.close();
+    const wasOpen = this.inventoryModal.openState;
+    this.closeAllModals();
     this.syncVitalsToProgression();
-    this.inventoryModal.toggle();
+    if (!wasOpen) this.inventoryModal.open();
     this.syncTouchControlsVisibility();
   }
 
   private toggleSkillsModal(): void {
     if (this.inCharacterSelect) return;
-    this.hud.closeMenu();
-    if (this.equipmentModal.openState) this.equipmentModal.close();
-    if (this.inventoryModal.openState) this.inventoryModal.close();
+    const wasOpen = this.skillsModal.openState;
+    this.closeAllModals();
     this.syncVitalsToProgression();
-    this.skillsModal.toggle();
+    if (!wasOpen) this.skillsModal.open();
     this.syncTouchControlsVisibility();
+  }
+
+  private toggleQuestModal(): void {
+    if (this.inCharacterSelect) return;
+    const wasOpen = this.questModal.openState;
+    this.closeAllModals();
+    this.syncVitalsToProgression();
+    if (!wasOpen) {
+      this.audio.playSwitch();
+      this.questModal.open('log');
+    }
+    this.syncTouchControlsVisibility();
+  }
+
+  private findNearbyNPC(): WorldNPC | null {
+    if (!this.player || !this.player.alive) return null;
+    let closest: WorldNPC | null = null;
+    let bestDist = Infinity;
+    for (const npc of this.npcs) {
+      const dist = npc.distanceTo(this.player.position);
+      if (dist <= npc.interactRadius && dist < bestDist) {
+        bestDist = dist;
+        closest = npc;
+      }
+    }
+    return closest;
+  }
+
+  private openNPCModal(npc: WorldNPC): void {
+    if (this.inCharacterSelect || this.playerDefeated) return;
+    this.closeAllModals();
+    this.syncVitalsToProgression();
+    this.audio.playSwitch();
+    if (npc.role === 'merchant') {
+      this.shopModal.open('buy');
+    } else if (npc.role === 'blacksmith') {
+      this.blacksmithModal.open();
+    } else {
+      this.questModal.open('npc');
+    }
+    this.syncTouchControlsVisibility();
+  }
+
+  private handleTalkToNearbyNPC(): void {
+    const npc = this.findNearbyNPC();
+    if (npc) {
+      this.openNPCModal(npc);
+    }
   }
 
   private handleInteract(): void {
     if (!this.player) return;
+    const npc = this.findNearbyNPC();
+    if (npc) {
+      this.openNPCModal(npc);
+      return;
+    }
     const pulled = this.loot.magnetizeNearby(this.player.position, 7.2);
     if (pulled > 0) {
       this.audio.playSwitch();
@@ -659,7 +888,7 @@ class HD2DActionRPG {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
     this.lastTimestamp = now;
 
-    // Modal hotkeys (`C` Character & Equipment, `I` Inventory, `V` Skills, `Escape` Close)
+    // Modal hotkeys (`C` Character & Equipment, `I` Inventory, `V` Skills, `N` Quests, `Escape` Close)
     if (!this.inCharacterSelect) {
       if (this.input.consumeCharacterToggle()) {
         this.toggleEquipmentModal();
@@ -667,11 +896,10 @@ class HD2DActionRPG {
         this.toggleInventoryModal();
       } else if (this.input.consumeSkillsToggle()) {
         this.toggleSkillsModal();
+      } else if (this.input.consumeQuestsToggle()) {
+        this.toggleQuestModal();
       } else if (this.input.consumeEscape()) {
-        this.hud.closeMenu();
-        if (this.equipmentModal.openState) this.equipmentModal.close();
-        if (this.inventoryModal.openState) this.inventoryModal.close();
-        if (this.skillsModal.openState) this.skillsModal.close();
+        this.closeAllModals();
         this.syncTouchControlsVisibility();
       }
     }
@@ -755,8 +983,16 @@ class HD2DActionRPG {
       }
 
       this.world.update(simDt, this.engine.camera, dayNightState);
+      for (const npc of this.npcs) {
+        npc.update(simDt, this.engine.camera);
+      }
     } else {
       this.world.applyDayNight(dayNightState);
+    }
+
+    const nearbyNpc = this.findNearbyNPC();
+    for (const npc of this.npcs) {
+      npc.setHighlighted(!uiOpen && nearbyNpc?.id === npc.id);
     }
 
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 4.5);
@@ -769,8 +1005,12 @@ class HD2DActionRPG {
       brokenTargetNearby,
       this.progression,
       this.spawner.getBossRespawnRemaining(),
+      this.quests,
+      this.npcs,
+      nearbyNpc,
+      uiOpen,
     );
-    this.touchControls.update(this.player, brokenTargetNearby, this.progression);
+    this.touchControls.update(this.player, brokenTargetNearby, this.progression, nearbyNpc);
     this.engine.render(rawDt);
 
     this.input.endFrame();

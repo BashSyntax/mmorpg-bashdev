@@ -1,7 +1,10 @@
 import {
   ALL_EQUIP_SLOTS,
   canClassEquipItem,
+  clampEnhanceLevel,
   EQUIP_SLOT_LABELS,
+  formatEnhancedName,
+  getEffectiveItemStats,
   getItemDef,
   getItemJobRequirement,
   RARITY_LABELS,
@@ -44,6 +47,7 @@ interface DisplayItemEntry {
   def: ItemDefinition;
   quantity: number;
   locked: boolean;
+  enhanceLevel: number;
   isEquipped: boolean;
   equipSlot: EquipSlot | null;
   isUpgrade: boolean;
@@ -416,6 +420,7 @@ export class InventoryModal {
           def,
           quantity: 1,
           locked: Boolean(ch.equipmentLocked[eqSlot]),
+          enhanceLevel: clampEnhanceLevel(ch.equipmentEnhance[eqSlot]),
           isEquipped: true,
           equipSlot: eqSlot,
           isUpgrade: false,
@@ -426,15 +431,17 @@ export class InventoryModal {
     for (const slot of this.progression.inventory) {
       const def = getItemDef(slot.itemId);
       if (!def || !this.matchesFilters(def)) continue;
+      const enh = clampEnhanceLevel(slot.enhanceLevel);
       entries.push({
         uid: slot.uid,
         itemId: slot.itemId,
         def,
         quantity: slot.quantity,
         locked: Boolean(slot.locked),
+        enhanceLevel: enh,
         isEquipped: false,
         equipSlot: null,
-        isUpgrade: this.progression.isUpgradeForCurrentHero(slot.itemId),
+        isUpgrade: this.progression.isUpgradeForCurrentHero(slot.itemId, enh),
       });
     }
 
@@ -494,14 +501,16 @@ export class InventoryModal {
       slotBtn.type = 'button';
       slotBtn.className = `md-slot is-filled rarity-${entry.def.rarity} ${
         entry.uid === this.selectedUid ? 'is-selected' : ''
-      } ${entry.isEquipped ? 'is-equipped' : ''}`;
+      } ${entry.isEquipped ? 'is-equipped' : ''} ${entry.enhanceLevel >= 7 ? 'is-high-enhance' : ''}`;
       slotBtn.dataset.uid = entry.uid;
       slotBtn.dataset.itemId = entry.itemId;
       slotBtn.dataset.rarity = entry.def.rarity;
-      slotBtn.title = `${entry.def.name} (${RARITY_LABELS[entry.def.rarity]})`;
+      slotBtn.title = `${formatEnhancedName(entry.def.name, entry.enhanceLevel)} (${RARITY_LABELS[entry.def.rarity]})`;
 
       const lockBadge = entry.locked ? `<span class="md-badge-lock" aria-label="Locked">🔒</span>` : '';
       const equipBadge = entry.isEquipped ? `<span class="md-badge-eq" aria-label="Equipped">E</span>` : '';
+      const enhanceBadge =
+        entry.enhanceLevel > 0 ? `<span class="md-badge-enhance">+${entry.enhanceLevel}</span>` : '';
       const upgradeBadge = entry.isUpgrade
         ? `<span class="md-badge-upgrade" title="Stat Upgrade (Higher ATK + DEF)" aria-label="Upgrade">▲</span>`
         : '';
@@ -514,6 +523,7 @@ export class InventoryModal {
         ${renderIconHtml(entry.def.iconId, 'md-slot-sprite')}
         ${lockBadge}
         ${equipBadge}
+        ${enhanceBadge}
         ${upgradeBadge}
         ${qtyBadge}
       `;
@@ -631,8 +641,12 @@ export class InventoryModal {
       }
       statsBlockHtml = `<div class="md-stats-box">${lines.join('')}</div>`;
     } else if (def.category === 'equipment' && def.slot) {
+      const effStats = getEffectiveItemStats(def, entry.enhanceLevel);
       const equippedId = ch.equipment[def.slot];
       const equippedDef = equippedId ? getItemDef(equippedId) : null;
+      const eqStats = equippedDef
+        ? getEffectiveItemStats(equippedDef, ch.equipmentEnhance[def.slot] ?? 0)
+        : {};
       const rows: string[] = [];
 
       if (entry.isEquipped) {
@@ -640,8 +654,8 @@ export class InventoryModal {
       }
 
       for (const sm of STAT_META) {
-        const itemVal = def.stats?.[sm.key] ?? 0;
-        const eqVal = !entry.isEquipped && equippedDef ? equippedDef.stats?.[sm.key] ?? 0 : 0;
+        const itemVal = effStats[sm.key] ?? 0;
+        const eqVal = !entry.isEquipped ? eqStats[sm.key] ?? 0 : 0;
         if (itemVal === 0 && eqVal === 0) continue;
 
         let deltaHtml = '';
@@ -741,15 +755,16 @@ export class InventoryModal {
     const dropHintHtml = dropBlockedReason ? `<div class="md-drop-hint">${dropBlockedReason}</div>` : '';
 
     this.inspectorEl.innerHTML = `
-      <div class="md-preview-stage rarity-${def.rarity}">
+      <div class="md-preview-stage rarity-${def.rarity} ${entry.enhanceLevel >= 7 ? 'is-high-enhance' : ''}">
         <div class="md-preview-backlight"></div>
         ${renderIconHtml(def.iconId, 'md-preview-sprite')}
+        ${entry.enhanceLevel > 0 ? `<span class="md-badge-enhance preview-enhance">+${entry.enhanceLevel}</span>` : ''}
         ${entry.quantity > 1 ? `<span class="md-preview-qty">x${entry.quantity}</span>` : ''}
         ${lockBtnHtml}
       </div>
 
       <div class="md-item-heading">
-        <h3 class="md-item-name rarity-text-${def.rarity}">${def.name}</h3>
+        <h3 class="md-item-name rarity-text-${def.rarity}">${formatEnhancedName(def.name, entry.enhanceLevel)}</h3>
         <div class="md-item-badges-row">
           <span class="md-rarity-pill pill-${def.rarity}">${rarityLabel} ${typeLabel}</span>
           ${jobBadgeHtml}

@@ -3,9 +3,11 @@ import type { GameAssets } from '../assets/PixelArtGenerator';
 import type { Engine } from '../core/Engine';
 import type { Player } from '../entities/Player';
 import type { Enemy } from '../entities/Enemy';
+import type { WorldNPC } from '../entities/NPC';
 import type { FloatingNumberEvent } from '../combat/CombatSystem';
 import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
+import type { QuestSystem } from '../systems/QuestSystem';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
 import { getSkillDef, getSkillsForClass, type PlayerClass } from '../systems/SkillsSystem';
@@ -49,6 +51,8 @@ export interface HUDCallbacks {
   onToggleCharacter: () => void;
   onToggleInventory: () => void;
   onToggleSkills: () => void;
+  onToggleQuests: () => void;
+  onTalkToNPC: (npc: WorldNPC) => void;
   onSetControlMode: (mode: ControlModeSetting) => void;
   onToggleFullscreen: () => void;
 }
@@ -66,8 +70,9 @@ export class HUD {
   public readonly root: HTMLElement;
   private readonly floatingLayer: HTMLDivElement;
   private readonly enemyBarsLayer: HTMLDivElement;
+  private readonly npcLabelsLayer: HTMLDivElement;
 
-  // Top-Left Player Frame
+  // Top-Left Player Frame & Compact Collapsible Quest Mini-Tracker
   private readonly playerFrame: HTMLDivElement;
   private readonly avatarCanvas: HTMLCanvasElement;
   private lastAvatarRole: PlayerClass | null = null;
@@ -80,6 +85,17 @@ export class HUD {
   private readonly playerMpText: HTMLDivElement;
   private readonly passivesRow: HTMLDivElement;
   private lastPassiveSig = '';
+  private readonly questTrackerEl: HTMLDivElement;
+  private readonly questTrackerTitleEl: HTMLSpanElement;
+  private readonly questTrackerToggleBtn: HTMLButtonElement;
+  private readonly questTrackerBodyEl: HTMLDivElement;
+  private questTrackerCollapsed = false;
+  private lastQuestTrackerSig = '';
+
+  // PC Floating NPC Proximity Interaction Pill
+  private readonly npcPromptBtn: HTMLButtonElement;
+  private readonly npcPromptNameEl: HTMLSpanElement;
+  private activePromptNpc: WorldNPC | null = null;
 
   // Top-Center Boss HUD & Respawn Pill
   private readonly bossPanel: HTMLDivElement;
@@ -97,6 +113,7 @@ export class HUD {
   private readonly menuDotEl: HTMLSpanElement;
   private readonly menuDrawerEl: HTMLDivElement;
   private readonly menuGoldValEl: HTMLSpanElement;
+  private readonly menuQuestBadgeEl: HTMLSpanElement;
   private readonly menuTimeIconEl: HTMLSpanElement;
   private readonly menuTimeValEl: HTMLSpanElement;
   private readonly menuControlValEl: HTMLSpanElement;
@@ -138,6 +155,11 @@ export class HUD {
     string,
     { root: HTMLDivElement; hpFill: HTMLDivElement; brkFill: HTMLDivElement }
   >();
+  private readonly npcLabels = new Map<
+    string,
+    { root: HTMLDivElement; markerEl: HTMLSpanElement; badgeEl: HTMLSpanElement }
+  >();
+  private readonly callbacks: HUDCallbacks;
 
   constructor(
     container: HTMLElement,
@@ -146,14 +168,16 @@ export class HUD {
     callbacks: HUDCallbacks,
   ) {
     this.root = container;
+    this.callbacks = callbacks;
     this.root.innerHTML = `
       <div class="screen-flash" id="hud-flash"></div>
       <div class="world-layer" id="hud-enemy-bars"></div>
+      <div class="world-layer" id="hud-npc-labels"></div>
       <div class="world-layer" id="hud-floating"></div>
 
       <!-- STRICT 3-ZONE TOP HUD BAR (ZERO OVERLAP ACROSS PC & MOBILE LANDSCAPE) -->
       <header class="hud-top-bar" id="hud-top-bar">
-        <!-- ZONE 1: TOP-LEFT COMPACT PLAYER STATUS FRAME -->
+        <!-- ZONE 1: TOP-LEFT COMPACT PLAYER STATUS FRAME + COLLAPSIBLE QUEST MINI-TRACKER -->
         <div class="hud-zone-left">
           <div class="player-frame" id="hud-player-frame" title="Open Character &amp; Equipment (C)">
             <div class="player-avatar-box">
@@ -175,6 +199,22 @@ export class HUD {
               </div>
               <div class="player-passives-row" id="hud-player-passives"></div>
             </div>
+          </div>
+
+          <!-- COMPACT COLLAPSIBLE HUD QUEST MINI-TRACKER -->
+          <div class="hud-quest-tracker" id="hud-quest-tracker">
+            <div class="hud-qt-header">
+              <span class="hud-qt-scroll" aria-hidden="true">📜</span>
+              <span class="hud-qt-title" id="hud-qt-title">Quests</span>
+              <button
+                class="hud-qt-toggle"
+                id="hud-qt-toggle"
+                type="button"
+                aria-label="Collapse or expand quest tracker"
+                title="Collapse / Expand Quest Tracker"
+              >▾</button>
+            </div>
+            <div class="hud-qt-body" id="hud-qt-body"></div>
           </div>
         </div>
 
@@ -244,6 +284,13 @@ export class HUD {
                 <kbd class="hud-drawer-kbd kb-only">V</kbd>
               </button>
 
+              <button class="hud-drawer-item" id="hud-menu-quests" type="button" role="menuitem">
+                ${renderIconHtml('quest_scroll', 'hud-drawer-icon')}
+                <span class="hud-drawer-text">Quests</span>
+                <span class="hud-drawer-quest-badge hidden" id="hud-menu-quest-badge">0</span>
+                <kbd class="hud-drawer-kbd kb-only">N</kbd>
+              </button>
+
               <div class="hud-drawer-sep"></div>
 
               <button class="hud-drawer-item" id="hud-menu-time" type="button" role="menuitem">
@@ -281,6 +328,12 @@ export class HUD {
 
       <!-- TOP-CENTER BANNER NOTIFICATION -->
       <div class="hud-toast hidden" id="hud-toast"></div>
+
+      <!-- PC MODE: FLOATING NPC PROXIMITY INTERACTION PILL ABOVE HOTBAR -->
+      <button class="hud-npc-prompt kb-only hidden" id="hud-npc-prompt" type="button">
+        <kbd class="npc-prompt-key">F</kbd>
+        <span class="npc-prompt-text">Talk to <b id="hud-npc-prompt-name">Elder Kael</b></span>
+      </button>
 
       <!-- BOTTOM CENTER (PC): 7-SLOT MMORPG ACTION HOTBAR WITH ILLUSTRATED ICONS & RADIAL COOLDOWNS -->
       <div class="mmorpg-hotbar" id="hud-hotbar">
@@ -353,8 +406,8 @@ export class HUD {
         <div class="ctrl-title">CONTROLS</div>
         <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
         <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span></div>
-        <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span></div>
-        <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span></div>
+        <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span> <kbd>F</kbd> <span>Talk</span></div>
+        <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span> <kbd>N</kbd> <span>Quest</span></div>
       </div>
 
       <!-- FULL-WIDTH BOTTOM EXP PROGRESS BAR -->
@@ -376,6 +429,7 @@ export class HUD {
 
     this.floatingLayer = this.root.querySelector('#hud-floating')!;
     this.enemyBarsLayer = this.root.querySelector('#hud-enemy-bars')!;
+    this.npcLabelsLayer = this.root.querySelector('#hud-npc-labels')!;
 
     this.playerFrame = this.root.querySelector('#hud-player-frame')!;
     this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
@@ -387,6 +441,13 @@ export class HUD {
     this.playerMpFill = this.root.querySelector('#hud-player-mp-fill')!;
     this.playerMpText = this.root.querySelector('#hud-player-mp-text')!;
     this.passivesRow = this.root.querySelector('#hud-player-passives')!;
+
+    this.questTrackerEl = this.root.querySelector('#hud-quest-tracker')!;
+    this.questTrackerTitleEl = this.root.querySelector('#hud-qt-title')!;
+    this.questTrackerToggleBtn = this.root.querySelector('#hud-qt-toggle')!;
+    this.questTrackerBodyEl = this.root.querySelector('#hud-qt-body')!;
+    this.npcPromptBtn = this.root.querySelector('#hud-npc-prompt')!;
+    this.npcPromptNameEl = this.root.querySelector('#hud-npc-prompt-name')!;
 
     this.bossPanel = this.root.querySelector('#hud-boss-panel')!;
     this.bossNameEl = this.root.querySelector('#hud-boss-name')!;
@@ -402,6 +463,7 @@ export class HUD {
     this.menuDotEl = this.root.querySelector('#hud-menu-dot')!;
     this.menuDrawerEl = this.root.querySelector('#hud-menu-drawer')!;
     this.menuGoldValEl = this.root.querySelector('#hud-menu-gold-val')!;
+    this.menuQuestBadgeEl = this.root.querySelector('#hud-menu-quest-badge')!;
     this.menuTimeIconEl = this.root.querySelector('#hud-menu-time-icon')!;
     this.menuTimeValEl = this.root.querySelector('#hud-menu-time-val')!;
     this.menuControlValEl = this.root.querySelector('#hud-menu-control-val')!;
@@ -477,6 +539,33 @@ export class HUD {
       e.stopPropagation();
       this.closeMenu();
       callbacks.onToggleSkills();
+    });
+
+    this.root.querySelector('#hud-menu-quests')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleQuests();
+    });
+
+    // Quest Mini-Tracker collapse/expand toggle & click-to-open
+    this.questTrackerToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.questTrackerCollapsed = !this.questTrackerCollapsed;
+      this.questTrackerEl.classList.toggle('is-collapsed', this.questTrackerCollapsed);
+      this.questTrackerToggleBtn.textContent = this.questTrackerCollapsed ? '▸' : '▾';
+    });
+
+    this.questTrackerBodyEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleQuests();
+    });
+
+    this.npcPromptBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.activePromptNpc) {
+        callbacks.onTalkToNPC(this.activePromptNpc);
+      }
     });
 
     this.root.querySelector('#hud-menu-time')!.addEventListener('click', (e) => {
@@ -690,6 +779,10 @@ export class HUD {
     hasBrokenEnemyInRange: boolean,
     progression: ProgressionSystem,
     bossRespawnRemaining: number | null,
+    quests?: QuestSystem,
+    npcs: WorldNPC[] = [],
+    nearbyNpc: WorldNPC | null = null,
+    uiOpen = false,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -741,10 +834,17 @@ export class HUD {
         }
       }
 
-      // Notification dot on `☰ Menu` if player has an equippable upgrade in bag or an unlocked unslotted skill
+      // Notification dot on `☰ Menu` if player has an equippable upgrade in bag, unslotted skill, or claimable quest
       const hasGearUpgrade = progression.inventory.some((s) =>
-        progression.isUpgradeForCurrentHero(s.itemId),
+        progression.isUpgradeForCurrentHero(s.itemId, s.enhanceLevel ?? 0),
       );
+      const readyQuests = quests ? quests.getReadyQuestCount() : 0;
+      if (readyQuests > 0) {
+        this.menuQuestBadgeEl.textContent = `${readyQuests}`;
+        this.menuQuestBadgeEl.classList.remove('hidden');
+      } else {
+        this.menuQuestBadgeEl.classList.add('hidden');
+      }
       const ch = progression.character;
       let hasUnslottedSkill = false;
       if (ch) {
@@ -757,7 +857,12 @@ export class HUD {
           unlocked.some((s) => s.kind === 'passive' && !ch.passiveSlots.includes(s.id));
         hasUnslottedSkill = hasOpenActive || hasOpenPassive;
       }
-      this.menuDotEl.classList.toggle('hidden', !(hasGearUpgrade || hasUnslottedSkill));
+      this.menuDotEl.classList.toggle('hidden', !(hasGearUpgrade || hasUnslottedSkill || readyQuests > 0));
+
+      // Compact Collapsible HUD Quest Mini-Tracker
+      if (quests) {
+        this.updateQuestMiniTracker(quests);
+      }
 
       // 2. Bottom PC Action Bar (Graphic Icons + Radial Conic Cooldown Sweeps)
       const equippedWeaponId = progression.character?.equipment.weapon ?? null;
@@ -918,6 +1023,81 @@ export class HUD {
       }
     }
 
+    // 4b. World-projected NPC Overhead Nameplates & Dynamic Quest Markers
+    const activeNpcIds = new Set<string>();
+    const elderState = quests ? quests.getElderMarkerState() : 'available';
+    for (const npc of npcs) {
+      activeNpcIds.add(npc.id);
+      let ui = this.npcLabels.get(npc.id);
+      if (!ui) {
+        const root = document.createElement('div');
+        root.className = `npc-world-label role-${npc.role}`;
+        root.innerHTML = `
+          <span class="npc-quest-marker hidden"></span>
+          <span class="npc-badge">${npc.badgeText}</span>
+          <span class="npc-nameplate">${npc.name}</span>
+        `;
+        root.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!uiOpen) {
+            this.callbacks.onTalkToNPC(npc);
+          }
+        });
+        this.npcLabelsLayer.appendChild(root);
+        ui = {
+          root,
+          markerEl: root.querySelector('.npc-quest-marker')!,
+          badgeEl: root.querySelector('.npc-badge')!,
+        };
+        this.npcLabels.set(npc.id, ui);
+      }
+
+      if (npc.role === 'quest') {
+        ui.badgeEl.classList.add('hidden');
+        if (elderState === 'claim') {
+          ui.markerEl.textContent = '?';
+          ui.markerEl.className = 'npc-quest-marker marker-claim';
+        } else if (elderState === 'available') {
+          ui.markerEl.textContent = '!';
+          ui.markerEl.className = 'npc-quest-marker marker-avail';
+        } else if (elderState === 'progress') {
+          ui.markerEl.textContent = '?';
+          ui.markerEl.className = 'npc-quest-marker marker-progress';
+        } else {
+          ui.markerEl.className = 'npc-quest-marker hidden';
+        }
+      }
+
+      const isNearby = nearbyNpc?.id === npc.id && !uiOpen;
+      ui.root.classList.toggle('is-nearby', isNearby);
+
+      const proj = this.engine.projectToScreen(
+        _barPos.copy(npc.position).add(new THREE.Vector3(0, npc.height + 0.16, 0)),
+      );
+      if (proj.visible && player && !uiOpen) {
+        ui.root.style.display = 'flex';
+        ui.root.style.transform = `translate3d(${proj.x}px, ${proj.y}px, 0) translate(-50%, -100%)`;
+      } else {
+        ui.root.style.display = 'none';
+      }
+    }
+
+    for (const [id, ui] of this.npcLabels.entries()) {
+      if (!activeNpcIds.has(id)) {
+        ui.root.remove();
+        this.npcLabels.delete(id);
+      }
+    }
+
+    // 4c. PC Floating Proximity Prompt (`[F] Talk to <NPC Name>`)
+    this.activePromptNpc = !uiOpen && player && player.alive ? nearbyNpc : null;
+    if (this.activePromptNpc) {
+      this.npcPromptNameEl.textContent = this.activePromptNpc.name;
+      this.npcPromptBtn.classList.remove('hidden');
+    } else {
+      this.npcPromptBtn.classList.add('hidden');
+    }
+
     // 5. Floating combat / loot / level-up numbers
     for (let i = this.floatingItems.length - 1; i >= 0; i--) {
       const item = this.floatingItems[i];
@@ -940,6 +1120,55 @@ export class HUD {
       } else {
         item.el.style.opacity = '0';
       }
+    }
+  }
+
+  private updateQuestMiniTracker(quests: QuestSystem): void {
+    const tracked = quests.getTrackedQuest();
+    const elderState = quests.getElderMarkerState();
+
+    const sig = tracked
+      ? `${tracked.def.id}|${tracked.state.status}|${tracked.def.objectives
+          .map((o) => `${o.id}:${tracked.state.progress[o.id] ?? 0}`)
+          .join(',')}`
+      : `none|${elderState}`;
+
+    if (sig === this.lastQuestTrackerSig) return;
+    this.lastQuestTrackerSig = sig;
+
+    if (!tracked) {
+      this.questTrackerEl.classList.remove('is-ready');
+      this.questTrackerTitleEl.textContent = 'Quests';
+      this.questTrackerBodyEl.innerHTML =
+        elderState === 'available'
+          ? `<div class="hud-qt-hint">✦ Talk to <b>Elder Kael (!)</b> for quests</div>`
+          : `<div class="hud-qt-hint">No active quests</div>`;
+      return;
+    }
+
+    const { def, state } = tracked;
+    const isReady = state.status === 'ready';
+    this.questTrackerEl.classList.toggle('is-ready', isReady);
+    this.questTrackerTitleEl.textContent = def.title;
+
+    if (isReady) {
+      this.questTrackerBodyEl.innerHTML = `
+        <div class="hud-qt-ready-line">✓ Return to Elder Kael</div>
+      `;
+    } else {
+      const lines = def.objectives
+        .map((obj) => {
+          const cur = state.progress[obj.id] ?? 0;
+          const done = cur >= obj.target;
+          return `
+            <div class="hud-qt-obj ${done ? 'is-done' : ''}">
+              <span class="hud-qt-obj-name">${done ? '✓ ' : '· '}${obj.label}</span>
+              <span class="hud-qt-obj-val">${cur}/${obj.target}</span>
+            </div>
+          `;
+        })
+        .join('');
+      this.questTrackerBodyEl.innerHTML = lines;
     }
   }
 }

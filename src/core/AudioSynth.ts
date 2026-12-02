@@ -288,5 +288,95 @@ export class AudioSynth {
     osc.start(now);
     osc.stop(now + 0.58);
   }
+
+  /** Crisp coin clink for Merchant buy/sell transactions */
+  playCoins(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [1174.66, 1567.98, 2093.0];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.04;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.075, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  }
+
+  /** Metallic anvil strike + radiant harmonic chime on Blacksmith enhancement success */
+  playForgeSuccess(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Metallic anvil clang
+    const clang = ctx.createOscillator();
+    const clangGain = ctx.createGain();
+    clang.type = 'square';
+    clang.frequency.setValueAtTime(980, now);
+    clang.frequency.exponentialRampToValueAtTime(420, now + 0.14);
+    clangGain.gain.setValueAtTime(0.08, now);
+    clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    clang.connect(clangGain).connect(ctx.destination);
+    clang.start(now);
+    clang.stop(now + 0.17);
+
+    // Radiant ascending triad
+    const notes = [587.33, 880, 1174.66, 1760];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + 0.09 + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.085, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    });
+  }
+
+  /** Dull anvil thud on Blacksmith enhancement failure (item remains safe) */
+  playForgeFail(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.28);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.34);
+  }
+
+  /** Fanfare chime for Quest Accept / Claim */
+  playQuestFanfare(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.06;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
 }
 

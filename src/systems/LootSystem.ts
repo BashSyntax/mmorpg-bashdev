@@ -11,6 +11,8 @@ export interface LootPickupEvent {
   text: string;
   rarity: 'gold' | ItemRarity;
   isRare: boolean;
+  itemId?: string;
+  quantity?: number;
 }
 
 type LootPayload =
@@ -51,7 +53,7 @@ const GOBLIN_GEAR_POOL = [
   'fang_amulet',
 ] as const;
 
-const GOBLIN_MATERIAL_POOL = ['beast_fang', 'iron_ingot', 'mana_herb'] as const;
+const GOBLIN_MATERIAL_WEIGHTED = ['iron_ingot', 'iron_ingot', 'beast_fang', 'beast_fang', 'mana_herb'] as const;
 
 const BOSS_GEAR_POOL = [
   'knight_greatsword',
@@ -182,11 +184,20 @@ export class LootSystem {
         const remaining = BOSS_GEAR_POOL.filter((id) => id !== firstGear);
         payloads.push({ kind: 'item', itemId: pickRandom(remaining), quantity: 1 });
       }
-      // Always drop an Epic trophy material or Rare vault key from the Orc Boss
+      // Always drop an Epic trophy material or Rare vault key + 2 reliable upgrade materials from the Orc Boss
       payloads.push({ kind: 'item', itemId: pickRandom(BOSS_TROPHY_POOL), quantity: 1 });
+      payloads.push({ kind: 'item', itemId: 'iron_ingot', quantity: randInt(1, 2) });
+      payloads.push({
+        kind: 'item',
+        itemId: Math.random() < 0.55 ? 'mana_herb' : 'beast_fang',
+        quantity: 1,
+      });
     } else {
-      // Goblin Raider: Gold + chance for Health/Mana Potion + chance for Gear or Material
-      payloads.push({ kind: 'gold', amount: randInt(18, 32) });
+      // Goblin Raider: Gold + reliable forging material + chance for Health/Mana Potion & Gear
+      payloads.push({ kind: 'gold', amount: randInt(20, 36) });
+
+      // Guaranteed monster material drop (Iron Ingot / Bone Fang / Glowing Blue Herb)
+      payloads.push({ kind: 'item', itemId: pickRandom(GOBLIN_MATERIAL_WEIGHTED), quantity: 1 });
 
       if (Math.random() < 0.65) {
         payloads.push({
@@ -196,16 +207,10 @@ export class LootSystem {
         });
       }
 
-      if (Math.random() < 0.45) {
+      if (Math.random() < 0.48) {
         payloads.push({
           kind: 'item',
           itemId: pickRandom(GOBLIN_GEAR_POOL),
-          quantity: 1,
-        });
-      } else if (Math.random() < 0.55) {
-        payloads.push({
-          kind: 'item',
-          itemId: pickRandom(GOBLIN_MATERIAL_POOL),
           quantity: 1,
         });
       }
@@ -437,6 +442,8 @@ export class LootSystem {
           text: label,
           rarity: def.rarity,
           isRare: def.rarity === 'rare' || def.rarity === 'epic' || def.rarity === 'legend',
+          itemId: def.id,
+          quantity: drop.payload.quantity,
         });
       }
     }

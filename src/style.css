@@ -6327,3 +6327,1568 @@ body,
     display: none;
   }
 }
+
+
+/* ==========================================================================
+   CORE MMORPG LOOP: +X ENHANCEMENT BADGES, +7..+10 GLOW, NPCS, QUEST TRACKER,
+   MERCHANT SHOP MODAL, BLACKSMITH FORGE MODAL, AND QUEST MODAL
+   ========================================================================== */
+
+/* 1. Golden +X Enhancement Badge & +7..+10 High-Enhance Sparkle Aura */
+.md-badge-enhance {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(145, 92, 18, 0.96), rgba(66, 36, 8, 0.98));
+  border: 1px solid #ffe478;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85), 0 0 6px rgba(255, 215, 0, 0.45);
+  color: #fff6c4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.md-badge-enhance.preview-enhance {
+  top: 7px;
+  left: 8px;
+  right: auto;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.md-slot.is-high-enhance,
+.md-preview-stage.is-high-enhance,
+.smith-item-frame.is-high-enhance {
+  animation: highEnhanceGlow 2.2s ease-in-out infinite;
+}
+
+.md-slot.is-high-enhance::after,
+.smith-item-frame.is-high-enhance::after {
+  content: '✦';
+  position: absolute;
+  bottom: 2px;
+  left: 3px;
+  font-size: 9px;
+  color: #fff2a8;
+  text-shadow: 0 0 6px #ffd700, 0 0 10px #ffaa2b;
+  pointer-events: none;
+  animation: sparklePulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes highEnhanceGlow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 10px rgba(255, 215, 72, 0.55),
+      inset 0 0 12px rgba(255, 224, 120, 0.28);
+  }
+  50% {
+    box-shadow:
+      0 0 18px rgba(255, 226, 98, 0.9),
+      0 0 28px rgba(255, 168, 42, 0.45),
+      inset 0 0 18px rgba(255, 236, 152, 0.48);
+  }
+}
+
+@keyframes sparklePulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.85) rotate(0deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.2) rotate(22deg);
+  }
+}
+
+/* 2. World-Projected NPC Overhead Nameplates, Role Badges & Dynamic Quest Markers */
+.npc-world-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+  z-index: 6;
+}
+
+.npc-quest-marker {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  margin-bottom: 1px;
+  animation: npcMarkerBob 1.5s ease-in-out infinite;
+}
+
+.npc-quest-marker.marker-avail {
+  color: #ffd84a;
+  text-shadow:
+    0 2px 0 #1b0f05,
+    0 0 10px rgba(255, 216, 74, 0.85);
+}
+
+.npc-quest-marker.marker-progress {
+  color: #cbd5e1;
+  text-shadow:
+    0 2px 0 #141722,
+    0 0 8px rgba(203, 213, 225, 0.55);
+}
+
+.npc-quest-marker.marker-claim {
+  color: #fff39e;
+  text-shadow:
+    0 2px 0 #241305,
+    0 0 14px rgba(255, 215, 0, 1),
+    0 0 24px rgba(255, 178, 38, 0.85);
+  animation: npcMarkerClaimPulse 1.15s ease-in-out infinite;
+}
+
+@keyframes npcMarkerBob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes npcMarkerClaimPulse {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+    filter: brightness(1);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.16);
+    filter: brightness(1.25);
+  }
+}
+
+.npc-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(58, 36, 20, 0.94), rgba(26, 15, 9, 0.96));
+  border: 1px solid #d8a956;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffe8a3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.npc-nameplate {
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: rgba(20, 12, 8, 0.84);
+  border: 1px solid rgba(216, 169, 86, 0.48);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.72);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff4da;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.npc-world-label.is-nearby .npc-nameplate {
+  border-color: #ffe27a;
+  box-shadow: 0 0 12px rgba(255, 215, 74, 0.48), 0 2px 10px rgba(0, 0, 0, 0.8);
+  transform: scale(1.05);
+}
+
+/* 3. PC Floating Proximity Prompt (`[F] Talk to <NPC Name>`) */
+.hud-npc-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 112px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 16px 8px 11px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(52, 32, 19, 0.95), rgba(24, 14, 9, 0.97));
+  border: 2px solid #e6b85c;
+  box-shadow:
+    0 0 0 2px #140b07,
+    0 0 22px rgba(255, 210, 96, 0.36),
+    0 10px 24px rgba(0, 0, 0, 0.72);
+  color: #fff4da;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 25;
+  animation: npcPromptIn 0.15s ease-out;
+  transition: transform 0.1s ease, border-color 0.14s ease, filter 0.14s ease;
+}
+
+.hud-npc-prompt:hover {
+  border-color: #fff0a8;
+  filter: brightness(1.1);
+}
+
+.hud-npc-prompt:active {
+  transform: translateX(-50%) scale(0.96);
+}
+
+.npc-prompt-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #ffe285, #c88d2c);
+  border: 1px solid #fff7cf;
+  box-shadow: 0 2px 0 #4d2e0b;
+  color: #1f1107;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.npc-prompt-text b {
+  color: #ffe89e;
+}
+
+@keyframes npcPromptIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* 4. Mobile Mode Thumb-Friendly `💬 Talk` Button safely above Potion Dock */
+.touch-talk-btn {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 18px;
+  min-height: 42px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(84, 52, 24, 0.96), rgba(34, 20, 10, 0.98));
+  border: 2px solid #f0c260;
+  box-shadow:
+    0 0 0 2px rgba(14, 8, 5, 0.9),
+    0 0 18px rgba(255, 214, 96, 0.42),
+    0 6px 18px rgba(0, 0, 0, 0.68);
+  color: #fff6dc;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+  z-index: 26;
+  transition: transform 0.08s ease, filter 0.1s ease;
+}
+
+.touch-talk-btn.is-pressed,
+.touch-talk-btn:active {
+  transform: translateX(-50%) scale(0.93);
+  filter: brightness(1.16);
+}
+
+.touch-talk-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  .touch-talk-btn {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    padding: 7px 14px;
+    min-height: 36px;
+    font-size: 12px;
+  }
+}
+
+/* 5. Compact Collapsible HUD Quest Mini-Tracker (Under Top-Left Player Frame) */
+.hud-zone-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.hud-quest-tracker {
+  width: 100%;
+  max-width: 250px;
+  background: linear-gradient(180deg, rgba(38, 23, 15, 0.88), rgba(20, 12, 8, 0.92));
+  border: 1.5px solid rgba(216, 169, 86, 0.72);
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 1px rgba(16, 9, 5, 0.9),
+    0 6px 16px rgba(0, 0, 0, 0.56);
+  color: #f7ecd6;
+  pointer-events: auto;
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hud-quest-tracker.is-ready {
+  border-color: #ffd700;
+  animation: questTrackerPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes questTrackerPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(16, 9, 5, 0.9),
+      0 0 10px rgba(255, 215, 0, 0.35),
+      0 6px 16px rgba(0, 0, 0, 0.56);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(16, 9, 5, 0.9),
+      0 0 20px rgba(255, 215, 0, 0.72),
+      0 6px 16px rgba(0, 0, 0, 0.56);
+  }
+}
+
+.hud-qt-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: rgba(58, 35, 20, 0.6);
+  border-bottom: 1px solid rgba(216, 169, 86, 0.24);
+}
+
+.hud-quest-tracker.is-collapsed .hud-qt-header {
+  border-bottom: none;
+}
+
+.hud-qt-scroll {
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.hud-qt-title {
+  flex: 1;
+  min-width: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffe8a8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-qt-toggle {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: rgba(24, 14, 8, 0.78);
+  border: 1px solid rgba(216, 169, 86, 0.45);
+  color: #ffe28a;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  flex-shrink: 0;
+}
+
+.hud-qt-toggle:hover {
+  border-color: #fff0a8;
+  background: rgba(64, 38, 20, 0.9);
+}
+
+.hud-qt-body {
+  padding: 5px 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.hud-quest-tracker.is-collapsed .hud-qt-body {
+  display: none;
+}
+
+.hud-qt-obj {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #ebd9b8;
+}
+
+.hud-qt-obj.is-done {
+  color: #6df29c;
+}
+
+.hud-qt-obj-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-qt-obj-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #ffe28a;
+  flex-shrink: 0;
+}
+
+.hud-qt-obj.is-done .hud-qt-obj-val {
+  color: #6df29c;
+}
+
+.hud-qt-ready-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffe478;
+  text-shadow: 0 0 8px rgba(255, 215, 0, 0.65);
+}
+
+.hud-qt-hint {
+  font-size: 10.5px;
+  color: #c9b086;
+}
+
+.hud-qt-hint b {
+  color: #ffe27a;
+}
+
+.hud-drawer-quest-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe278, #c48820);
+  color: #1c1006;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  .hud-quest-tracker {
+    max-width: 220px;
+  }
+  .hud-qt-header {
+    padding: 4px 7px;
+  }
+  .hud-qt-title {
+    font-size: 10.5px;
+  }
+  .hud-qt-body {
+    padding: 4px 7px 5px;
+  }
+  .hud-qt-obj,
+  .hud-qt-obj-val,
+  .hud-qt-ready-line,
+  .hud-qt-hint {
+    font-size: 9.5px;
+  }
+}
+
+@media (max-width: 720px) {
+  .hud-quest-tracker {
+    max-width: 184px;
+  }
+}
+
+/* 6. Shared Dark-Espresso & Ornate Gold NPC Modal Shell (Shop / Blacksmith / Quests) */
+.npc-modal-window {
+  position: relative;
+  width: min(940px, 96dvw);
+  height: min(600px, 92dvh);
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(126, 78, 38, 0.25), transparent 56%),
+    linear-gradient(180deg, rgba(44, 27, 18, 0.96), rgba(28, 17, 11, 0.98));
+  border: 2.5px solid #d8a956;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #140b07,
+    inset 0 0 0 2px rgba(20, 11, 7, 0.85),
+    inset 0 0 0 3.5px rgba(216, 169, 86, 0.28),
+    0 24px 60px rgba(0, 0, 0, 0.84);
+  overflow: hidden;
+  color: #f7ecd6;
+}
+
+.npc-modal-window::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1px solid rgba(216, 169, 86, 0.25);
+  border-radius: 3px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.npc-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 54px 10px 16px;
+  background: linear-gradient(180deg, rgba(26, 15, 10, 0.94), rgba(38, 23, 14, 0.82));
+  border-bottom: 1.5px solid rgba(216, 169, 86, 0.4);
+  flex-shrink: 0;
+}
+
+.npc-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.npc-header-crest {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #664022, #26150c);
+  border: 1.5px solid #e0b25b;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.quest-header-icon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.npc-header-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.npc-modal-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff2d1;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-modal-sub {
+  font-size: 11px;
+  color: #c9ac7e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.npc-header-gold {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 4px;
+  background: rgba(20, 12, 7, 0.84);
+  border: 1.5px solid rgba(216, 169, 86, 0.55);
+  flex-shrink: 0;
+}
+
+.npc-modal-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(276px, 0.94fr);
+}
+
+/* 7. Shop Modal Specifics */
+.shop-mode-tabs {
+  display: inline-flex;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 5px;
+  background: rgba(18, 10, 6, 0.84);
+  border: 1px solid rgba(216, 169, 86, 0.36);
+  flex-shrink: 0;
+}
+
+.shop-mode-tab {
+  padding: 5px 16px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbb084;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.shop-mode-tab:hover {
+  color: #fff3d2;
+}
+
+.shop-mode-tab.is-active {
+  background: linear-gradient(180deg, rgba(124, 80, 28, 0.94), rgba(66, 40, 16, 0.96));
+  border-color: #ffe494;
+  color: #fff6d6;
+  box-shadow: 0 0 10px rgba(240, 196, 98, 0.32);
+}
+
+.shop-grid-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1.5px solid rgba(216, 169, 86, 0.38);
+}
+
+.shop-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 14px;
+  background: rgba(24, 14, 9, 0.62);
+  border-bottom: 1px solid rgba(216, 169, 86, 0.24);
+  flex-shrink: 0;
+}
+
+.shop-filter-chip {
+  padding: 4px 10px;
+  border-radius: 3px;
+  background: rgba(46, 28, 18, 0.8);
+  border: 1px solid rgba(216, 169, 86, 0.32);
+  color: #d6bc90;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.shop-filter-chip:hover {
+  border-color: #f0ca78;
+  color: #fff2d1;
+}
+
+.shop-filter-chip.is-active {
+  background: linear-gradient(180deg, #754b20, #462a10);
+  border-color: #ffe28a;
+  color: #fff6d6;
+}
+
+.shop-myjob-btn {
+  margin-left: auto;
+}
+
+.shop-sell-hint {
+  font-size: 11px;
+  color: #ccb286;
+}
+
+.shop-sell-hint b {
+  color: #ffe494;
+}
+
+.shop-slot {
+  padding-bottom: 18px;
+}
+
+.shop-slot.is-unaffordable {
+  opacity: 0.64;
+}
+
+.shop-slot.is-protected {
+  opacity: 0.78;
+}
+
+.shop-slot-price {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(16, 9, 5, 0.88);
+  border: 1px solid rgba(216, 169, 86, 0.42);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  color: #ffe485;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.shop-price-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 11px;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: rgba(20, 12, 7, 0.78);
+  border: 1px solid rgba(216, 169, 86, 0.36);
+}
+
+.shop-price-lbl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #c8aa78;
+}
+
+.shop-price-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffe47a;
+}
+
+.shop-inline-coin {
+  width: 15px;
+  height: 15px;
+}
+
+.btn-secondary-gold {
+  background: linear-gradient(180deg, #5e3c1f, #36200f);
+  border: 1.5px solid #d8a956;
+  color: #ffefc4;
+}
+
+.btn-secondary-gold:hover:not(:disabled) {
+  border-color: #fff0a8;
+  filter: brightness(1.12);
+}
+
+.md-drop-hint.is-lock-warn {
+  color: #ff9c7a;
+  font-weight: 800;
+}
+
+.shop-footer {
+  justify-content: space-between;
+}
+
+/* 8. Blacksmith Forge Modal Specifics */
+.smith-body {
+  grid-template-columns: minmax(0, 1.05fr) minmax(290px, 1.05fr);
+}
+
+.smith-list-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1.5px solid rgba(216, 169, 86, 0.38);
+}
+
+.smith-gear-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  touch-action: pan-y;
+}
+
+.smith-empty-list {
+  padding: 24px 14px;
+  text-align: center;
+  font-size: 12px;
+  color: #bfa377;
+}
+
+.smith-gear-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 5px;
+  background: rgba(34, 21, 13, 0.82);
+  border: 1.5px solid rgba(186, 140, 76, 0.34);
+  color: #f7ecd6;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.smith-gear-row:hover {
+  background: rgba(58, 36, 20, 0.9);
+  border-color: #f0ca78;
+}
+
+.smith-gear-row.is-selected {
+  background: linear-gradient(90deg, rgba(96, 62, 24, 0.82), rgba(44, 26, 13, 0.92));
+  border-color: #ffe485;
+  box-shadow: 0 0 12px rgba(255, 215, 74, 0.25);
+}
+
+.smith-row-icon {
+  width: 48px;
+  height: 48px;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.smith-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.smith-row-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.smith-row-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  color: #cbb084;
+}
+
+.smith-row-lvl {
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(18, 10, 6, 0.88);
+  border: 1px solid rgba(216, 169, 86, 0.5);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffe285;
+  flex-shrink: 0;
+}
+
+.smith-anvil-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px 16px;
+  min-height: 0;
+  overflow-y: auto;
+  background: radial-gradient(circle at 50% 24%, rgba(168, 86, 24, 0.22), rgba(20, 11, 7, 0.72) 70%);
+  touch-action: pan-y;
+}
+
+.smith-anvil-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 12px 12px;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 45%, rgba(92, 50, 20, 0.58), rgba(20, 11, 7, 0.92));
+  border: 1.5px solid rgba(216, 169, 86, 0.48);
+  overflow: hidden;
+}
+
+.smith-anvil-stage.is-forging {
+  animation: anvilForgeShake 0.34s ease-in-out infinite;
+  border-color: #ffe878;
+  box-shadow: 0 0 28px rgba(255, 196, 56, 0.75), inset 0 0 26px rgba(255, 224, 112, 0.52);
+}
+
+@keyframes anvilForgeShake {
+  0% { transform: translate(0, 0) scale(1); }
+  20% { transform: translate(-4px, 2px) scale(1.02); }
+  40% { transform: translate(4px, -2px) scale(1.03); }
+  60% { transform: translate(-3px, -1px) scale(1.02); }
+  80% { transform: translate(3px, 2px) scale(1.01); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+.smith-anvil-glow {
+  position: absolute;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 184, 64, 0.26), transparent 70%);
+  pointer-events: none;
+}
+
+.smith-item-frame {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 2px solid #d8a956;
+  background: rgba(24, 14, 9, 0.92);
+  z-index: 2;
+}
+
+.smith-anvil-sprite {
+  width: 58px;
+  height: 58px;
+}
+
+.smith-lvl-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.smith-lvl-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.smith-lvl-pill.cur {
+  background: rgba(22, 13, 8, 0.9);
+  border: 1px solid rgba(216, 169, 86, 0.5);
+  color: #e8cfa0;
+}
+
+.smith-lvl-pill.next {
+  background: linear-gradient(180deg, #ffe278, #c48820);
+  border: 1px solid #fff7cf;
+  color: #1c1006;
+  box-shadow: 0 0 10px rgba(255, 215, 0, 0.45);
+}
+
+.smith-lvl-pill.max {
+  background: linear-gradient(180deg, #ffe885, #d48918);
+  color: #1c1006;
+}
+
+.smith-lvl-arrow {
+  color: #ffe285;
+  font-weight: 900;
+}
+
+.smith-result-banner {
+  padding: 8px 12px;
+  border-radius: 4px;
+  text-align: center;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  animation: hudDrawerDrop 0.16s ease-out;
+}
+
+.smith-result-banner.banner-success {
+  background: linear-gradient(180deg, rgba(132, 92, 22, 0.92), rgba(74, 48, 12, 0.95));
+  border: 1.5px solid #ffe478;
+  color: #fff6c4;
+  box-shadow: 0 0 16px rgba(255, 215, 0, 0.42);
+}
+
+.smith-result-banner.banner-fail {
+  background: linear-gradient(180deg, rgba(120, 28, 36, 0.92), rgba(66, 14, 18, 0.95));
+  border: 1.5px solid #ff7b89;
+  color: #ffd8dc;
+}
+
+.smith-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.smith-stats-box {
+  margin: 0;
+}
+
+.smith-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 0;
+  font-size: 12px;
+}
+
+.smith-stat-transition {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 800;
+}
+
+.smith-stat-cur {
+  color: #e6d1aa;
+}
+
+.smith-stat-arrow {
+  color: #d8a956;
+}
+
+.smith-stat-next {
+  color: #fff4c4;
+}
+
+.smith-reqs-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 11px;
+  border-radius: 5px;
+  background: rgba(20, 12, 7, 0.78);
+  border: 1px solid rgba(216, 169, 86, 0.34);
+}
+
+.smith-reqs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.smith-reqs-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #c8a876;
+}
+
+.smith-rate-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.smith-rate-pill.rate-perfect {
+  background: rgba(28, 92, 52, 0.85);
+  border: 1px solid #5ef295;
+  color: #c2ffda;
+}
+
+.smith-rate-pill.rate-mid {
+  background: rgba(116, 78, 18, 0.85);
+  border: 1px solid #ffd85c;
+  color: #fff3bd;
+}
+
+.smith-rate-pill.rate-risk {
+  background: rgba(124, 44, 24, 0.85);
+  border: 1px solid #ff9466;
+  color: #ffd8c4;
+}
+
+.smith-reqs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.smith-req-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: rgba(38, 23, 14, 0.85);
+  border: 1px solid rgba(216, 169, 86, 0.25);
+  font-size: 11.5px;
+}
+
+.smith-req-chip.is-missing {
+  border-color: rgba(255, 108, 118, 0.58);
+  background: rgba(68, 22, 24, 0.72);
+}
+
+.smith-req-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.smith-req-name {
+  flex: 1;
+  color: #f4e4c4;
+  font-weight: 700;
+}
+
+.smith-req-count {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  color: #6df29c;
+}
+
+.smith-req-chip.is-missing .smith-req-count {
+  color: #ff8f99;
+}
+
+.smith-safe-note {
+  font-size: 10px;
+  color: #c6ab80;
+}
+
+.smith-max-banner {
+  padding: 12px;
+  border-radius: 5px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(112, 74, 18, 0.75), rgba(54, 34, 10, 0.9));
+  border: 1.5px solid #ffd700;
+  color: #fff3b8;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.smith-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: auto;
+}
+
+.btn-forge {
+  width: 100%;
+  padding: 10px 14px;
+  background: linear-gradient(180deg, #e0a63a 0%, #a86b1a 60%, #75440c 100%);
+  border: 2px solid #fff0a8;
+  color: #1f1106;
+  font-weight: 900;
+  box-shadow: 0 0 16px rgba(255, 198, 66, 0.36);
+}
+
+.btn-forge:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.btn-forge:disabled {
+  opacity: 0.5;
+  filter: grayscale(0.4);
+  cursor: not-allowed;
+}
+
+/* 9. Quest Modal Specifics */
+.quest-body {
+  grid-template-columns: minmax(220px, 0.88fr) minmax(0, 1.32fr);
+}
+
+.quest-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1.5px solid rgba(216, 169, 86, 0.38);
+  background: rgba(20, 12, 8, 0.45);
+  touch-action: pan-y;
+}
+
+.quest-list-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border-radius: 5px;
+  background: rgba(42, 26, 16, 0.78);
+  border: 1.5px solid rgba(216, 169, 86, 0.32);
+  color: #f7ecd6;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.quest-list-card:hover {
+  border-color: #f0ca78;
+  background: rgba(66, 42, 24, 0.88);
+}
+
+.quest-list-card.is-selected {
+  border-color: #ffe485;
+  background: linear-gradient(90deg, rgba(102, 66, 24, 0.88), rgba(46, 28, 14, 0.94));
+  box-shadow: 0 0 12px rgba(255, 215, 74, 0.25);
+}
+
+.quest-list-card.status-ready {
+  border-color: #ffd700;
+}
+
+.quest-list-card.status-completed {
+  opacity: 0.68;
+}
+
+.q-card-marker-col {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(18, 10, 6, 0.85);
+  border: 1px solid rgba(216, 169, 86, 0.4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.q-marker {
+  font-family: Georgia, serif;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.q-marker.marker-avail {
+  color: #ffd84a;
+}
+
+.q-marker.marker-active {
+  color: #cbd5e1;
+}
+
+.q-marker.marker-claim {
+  color: #fff39e;
+  text-shadow: 0 0 8px #ffd700;
+}
+
+.q-marker.marker-done {
+  color: #5cf08e;
+  font-size: 13px;
+}
+
+.q-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.q-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.q-card-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff2d1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-repeat-tag {
+  font-size: 11px;
+  color: #7ccbff;
+}
+
+.q-card-status {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  color: #cbb084;
+}
+
+.quest-list-card.status-ready .q-card-status {
+  color: #ffe278;
+  font-weight: 900;
+}
+
+.q-detail-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.q-detail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.q-detail-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff2d1;
+}
+
+.q-detail-giver {
+  font-size: 11.5px;
+  color: #c8ab7c;
+}
+
+.q-detail-giver b {
+  color: #ffe494;
+}
+
+.q-detail-desc {
+  margin-bottom: 12px;
+}
+
+.q-section-box {
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: rgba(20, 12, 7, 0.78);
+  border: 1px solid rgba(216, 169, 86, 0.34);
+  margin-bottom: 10px;
+}
+
+.q-section-lbl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #c7a675;
+  margin-bottom: 7px;
+}
+
+.q-obj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.q-obj-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #f3e4c6;
+}
+
+.q-obj-row.is-done {
+  color: #6df29c;
+}
+
+.q-obj-check {
+  color: #d8a956;
+  font-size: 11px;
+}
+
+.q-obj-row.is-done .q-obj-check {
+  color: #6df29c;
+}
+
+.q-obj-label {
+  flex: 1;
+}
+
+.q-obj-count {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffe285;
+}
+
+.q-obj-row.is-done .q-obj-count {
+  color: #6df29c;
+}
+
+.q-rewards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 7px;
+}
+
+.q-reward-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 4px;
+  background: rgba(40, 25, 15, 0.86);
+  border: 1px solid rgba(216, 169, 86, 0.36);
+}
+
+.q-reward-chip.rarity-rare {
+  border-color: #3b9eff;
+}
+
+.q-reward-chip.rarity-epic {
+  border-color: #b855ff;
+}
+
+.q-reward-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.q-reward-glyph {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  color: #7ee8ff;
+  flex-shrink: 0;
+}
+
+.q-reward-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fff3d2;
+}
+
+.q-reward-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  color: #bfa377;
+}
+
+.q-completed-pill {
+  width: 100%;
+  padding: 9px;
+  border-radius: 4px;
+  text-align: center;
+  background: rgba(24, 72, 42, 0.65);
+  border: 1px solid #5ef295;
+  color: #c2ffda;
+  font-family: Georgia, serif;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+/* 10. Mobile Landscape Responsive Overrides for NPC Modals (844×390 etc.) */
+@media (max-width: 920px), (max-height: 540px) {
+  .npc-modal-window {
+    width: min(98dvw, 900px);
+    height: min(94dvh, 520px);
+  }
+
+  .npc-modal-header {
+    padding: 7px 46px 7px 12px;
+    gap: 8px;
+  }
+
+  .npc-header-crest {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+
+  .npc-modal-title {
+    font-size: 14.5px;
+  }
+
+  .npc-modal-sub {
+    display: none;
+  }
+
+  .shop-mode-tab {
+    padding: 4px 12px;
+    font-size: 11.5px;
+  }
+
+  .npc-modal-body {
+    grid-template-columns: minmax(0, 1.15fr) minmax(230px, 0.95fr);
+  }
+
+  .quest-body {
+    grid-template-columns: minmax(185px, 0.82fr) minmax(0, 1.35fr);
+  }
+
+  .smith-anvil-col {
+    padding: 9px 11px;
+    gap: 6px;
+  }
+
+  .smith-anvil-stage {
+    padding: 8px 10px;
+    gap: 6px;
+    flex-direction: row;
+  }
+
+  .smith-item-frame {
+    width: 56px;
+    height: 56px;
+  }
+
+  .smith-anvil-sprite {
+    width: 42px;
+    height: 42px;
+  }
+
+  .smith-gear-row {
+    padding: 5px 8px;
+  }
+
+  .smith-row-icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .q-detail-title {
+    font-size: 16px;
+  }
+
+  .q-section-box {
+    padding: 7px 9px;
+    margin-bottom: 7px;
+  }
+}

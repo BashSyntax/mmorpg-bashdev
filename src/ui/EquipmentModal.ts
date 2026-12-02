@@ -1,6 +1,9 @@
 import type { GameAssets } from '../assets/PixelArtGenerator';
 import {
+  clampEnhanceLevel,
   EQUIP_SLOT_LABELS,
+  formatEnhancedName,
+  getEffectiveItemStats,
   getItemDef,
   getItemJobRequirement,
   RARITY_LABELS,
@@ -434,6 +437,7 @@ export class EquipmentModal {
       const itemId = ch.equipment[eqSlot];
       const def = itemId ? getItemDef(itemId) : null;
       const locked = Boolean(ch.equipmentLocked[eqSlot]);
+      const enhanceLvl = clampEnhanceLevel(ch.equipmentEnhance[eqSlot]);
       const isSelected = this.selectedSlot === eqSlot;
       const slotLabel = EQUIP_SLOT_LABELS[eqSlot];
 
@@ -442,16 +446,19 @@ export class EquipmentModal {
       btn.dataset.slot = eqSlot;
       btn.className = `md-slot eq-doll-slot ${
         def ? `is-filled rarity-${def.rarity}` : 'is-empty eq-slot-placeholder'
-      } ${isSelected ? 'is-selected' : ''}`;
+      } ${isSelected ? 'is-selected' : ''} ${def && enhanceLvl >= 7 ? 'is-high-enhance' : ''}`;
       btn.title = def
-        ? `${slotLabel}: ${def.name} (${RARITY_LABELS[def.rarity]})`
+        ? `${slotLabel}: ${formatEnhancedName(def.name, enhanceLvl)} (${RARITY_LABELS[def.rarity]})`
         : `Empty ${slotLabel} Slot — Click to equip from bag`;
 
       if (def) {
         const lockBadge = locked ? `<span class="md-badge-lock" aria-label="Locked">🔒</span>` : '';
+        const enhBadge =
+          enhanceLvl > 0 ? `<span class="md-badge-enhance">+${enhanceLvl}</span>` : '';
         btn.innerHTML = `
           ${renderIconHtml(def.iconId, 'md-slot-sprite')}
           ${lockBadge}
+          ${enhBadge}
         `;
       } else {
         btn.innerHTML = `
@@ -479,6 +486,7 @@ export class EquipmentModal {
     const equippedId = ch.equipment[slot];
     const def = equippedId ? getItemDef(equippedId) : null;
     const locked = Boolean(ch.equipmentLocked[slot]);
+    const enhanceLvl = clampEnhanceLevel(ch.equipmentEnhance[slot]);
 
     if (!def) {
       this.equippedInspectorEl.innerHTML = `
@@ -494,8 +502,9 @@ export class EquipmentModal {
     }
 
     const jobReq = getItemJobRequirement(def);
+    const effStats = getEffectiveItemStats(def, enhanceLvl);
     const statRows = STAT_META.map((sm) => {
-      const val = def.stats?.[sm.key] ?? 0;
+      const val = effStats[sm.key] ?? 0;
       if (!val) return '';
       return `
         <div class="eq-insp-stat">
@@ -509,9 +518,12 @@ export class EquipmentModal {
 
     this.equippedInspectorEl.innerHTML = `
       <div class="eq-insp-top">
-        <div class="md-preview-stage eq-preview-compact rarity-${def.rarity}">
+        <div class="md-preview-stage eq-preview-compact rarity-${def.rarity} ${
+          enhanceLvl >= 7 ? 'is-high-enhance' : ''
+        }">
           <div class="md-preview-backlight"></div>
           ${renderIconHtml(def.iconId, 'eq-preview-sprite')}
+          ${enhanceLvl > 0 ? `<span class="md-badge-enhance">+${enhanceLvl}</span>` : ''}
           <button class="md-lock-toggle ${locked ? 'is-locked' : ''}" id="eq-lock-btn" type="button" title="${
             locked
               ? 'Protected from Drop, Sell & Trade (Click to unlock)'
@@ -519,7 +531,10 @@ export class EquipmentModal {
           }">${locked ? '🔒 Lock' : '🔓'}</button>
         </div>
         <div class="eq-insp-meta">
-          <h3 class="md-item-name eq-insp-name rarity-text-${def.rarity}">${def.name}</h3>
+          <h3 class="md-item-name eq-insp-name rarity-text-${def.rarity}">${formatEnhancedName(
+            def.name,
+            enhanceLvl,
+          )}</h3>
           <div class="md-item-badges-row">
             <span class="md-rarity-pill pill-${def.rarity}">${RARITY_LABELS[def.rarity]} ${slotLabel}</span>
             <span class="md-job-badge is-compatible">Class: ${JOB_LABELS[jobReq]}</span>
@@ -569,11 +584,17 @@ export class EquipmentModal {
       return;
     }
 
+    const eqEffStats = equippedDef
+      ? getEffectiveItemStats(equippedDef, ch.equipmentEnhance[slot] ?? 0)
+      : {};
+
     for (const { slot: invSlot, def } of candidates) {
+      const candEnh = clampEnhanceLevel(invSlot.enhanceLevel);
+      const candStats = getEffectiveItemStats(def, candEnh);
       const deltaChips: string[] = [];
       for (const sm of STAT_META) {
-        const candVal = def.stats?.[sm.key] ?? 0;
-        const eqVal = equippedDef?.stats?.[sm.key] ?? 0;
+        const candVal = candStats[sm.key] ?? 0;
+        const eqVal = eqEffStats[sm.key] ?? 0;
         const diff = candVal - eqVal;
         if (diff > 0) {
           deltaChips.push(`<span class="eq-delta-chip is-up">${sm.label} +${diff} ▲</span>`);
@@ -588,14 +609,20 @@ export class EquipmentModal {
       row.type = 'button';
       row.className = `eq-swap-card rarity-${def.rarity}`;
       row.dataset.uid = invSlot.uid;
-      row.title = `Click to equip ${def.name}`;
+      row.title = `Click to equip ${formatEnhancedName(def.name, candEnh)}`;
       row.innerHTML = `
-        <span class="md-slot eq-swap-icon-box rarity-${def.rarity}">
+        <span class="md-slot eq-swap-icon-box rarity-${def.rarity} ${
+          candEnh >= 7 ? 'is-high-enhance' : ''
+        }">
           ${renderIconHtml(def.iconId, 'md-slot-sprite')}
           ${invSlot.locked ? '<span class="md-badge-lock">🔒</span>' : ''}
+          ${candEnh > 0 ? `<span class="md-badge-enhance">+${candEnh}</span>` : ''}
         </span>
         <span class="eq-swap-info">
-          <span class="eq-swap-name rarity-text-${def.rarity}">${def.name}</span>
+          <span class="eq-swap-name rarity-text-${def.rarity}">${formatEnhancedName(
+            def.name,
+            candEnh,
+          )}</span>
           <span class="eq-swap-deltas">${deltaChips.join('')}</span>
         </span>
         <span class="eq-swap-cta">Equip</span>

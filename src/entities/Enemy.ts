@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameAssets } from '../assets/PixelArtGenerator';
 import type { ArenaWorld } from '../world/ArenaWorld';
 import { Entity } from './Entity';
+import { SAFE_HUB_Z } from './NPC';
 
 export type EnemyKind = 'goblin' | 'minotaur';
 
@@ -19,6 +20,7 @@ type AIState = 'chase' | 'windup' | 'attack' | 'charge' | 'recover';
 export class Enemy extends Entity {
   public readonly kind: EnemyKind;
   public readonly expReward: number;
+  private readonly spawnOrigin = new THREE.Vector3();
   private aiState: AIState = 'chase';
   private stateTimer = 0;
   private attackCooldown = 1.0;
@@ -60,6 +62,7 @@ export class Enemy extends Entity {
     this.breakDuration = isBoss ? 6.5 : 4.5;
     this.position.copy(spawnPos);
     this.position.y = 0.09;
+    this.spawnOrigin.copy(this.position);
     this.facingDir.set(0, 0, 1); // Start facing South toward incoming party
     this.attackCooldown = isBoss ? 1.5 : 0.7 + Math.random() * 0.8;
 
@@ -141,11 +144,16 @@ export class Enemy extends Entity {
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
 
+    const aggroRange = this.isBoss ? 12.2 : 10.4;
     let target: Entity | null = null;
     let bestDist = Infinity;
     for (const member of party) {
       if (!member.alive) continue;
+      // Never aggro or chase players resting inside the Southern Sanctuary NPC Hub
+      if (member.position.z >= SAFE_HUB_Z) continue;
       const d = this.position.distanceTo(member.position);
+      const engaged = this.hp < this.maxHp;
+      if (!engaged && d > aggroRange) continue;
       const weighted = member.id === 'party-warrior' ? d * 0.82 : d;
       if (weighted < bestDist) {
         bestDist = weighted;
@@ -154,8 +162,23 @@ export class Enemy extends Entity {
     }
 
     if (!target) {
-      this.velocity.set(0, 0, 0);
-      this.sprite.play('idle', { fps: 4.5, loop: true });
+      // Calmly return to hunting post when player is in the safe NPC clearing
+      this.aiState = 'chase';
+      this.telegraphMesh.visible = false;
+      const toHome = _tmpDir.subVectors(this.spawnOrigin, this.position);
+      toHome.y = 0;
+      const homeDist = toHome.length();
+      if (homeDist > 0.45) {
+        const speedMult = this.status.getSpeedMultiplier();
+        const walkSpeed = (this.isBoss ? 2.6 : 3.2) * speedMult;
+        this.facingDir.copy(toHome).divideScalar(homeDist);
+        this.velocity.copy(this.facingDir).multiplyScalar(walkSpeed);
+        this.sprite.play('walk', { fps: this.isBoss ? 6 : 8, loop: true });
+      } else {
+        this.velocity.set(0, 0, 0);
+        this.facingDir.set(0, 0, 1);
+        this.sprite.play('idle', { fps: 4.5, loop: true });
+      }
       this.updateBase(dt, camera, world);
       return null;
     }
