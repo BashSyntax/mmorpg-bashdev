@@ -1,10 +1,22 @@
 import * as THREE from 'three';
 import type { GameAssets } from '../assets/PixelArtGenerator';
-import type { ArenaWorld } from '../world/ArenaWorld';
+import type { WorldManager } from '../world/WorldManager';
 import { Entity } from './Entity';
-import { SAFE_HUB_Z } from './NPC';
 
 export type EnemyKind = 'goblin' | 'minotaur';
+
+export interface EnemyArchetypeConfig {
+  kind: EnemyKind;
+  name: string;
+  level: number;
+  maxHp: number;
+  maxBreak: number;
+  attackDamage: number;
+  expReward: number;
+  zoneTier: 1 | 2 | 3 | 4;
+  isBoss?: boolean;
+  scaleMult?: number;
+}
 
 export interface EnemyAttackEvent {
   attacker: Enemy;
@@ -19,7 +31,10 @@ type AIState = 'chase' | 'windup' | 'attack' | 'charge' | 'recover';
 
 export class Enemy extends Entity {
   public readonly kind: EnemyKind;
+  public readonly level: number;
+  public readonly zoneTier: 1 | 2 | 3 | 4;
   public readonly expReward: number;
+  public readonly attackDamage: number;
   private readonly spawnOrigin = new THREE.Vector3();
   private aiState: AIState = 'chase';
   private stateTimer = 0;
@@ -30,43 +45,52 @@ export class Enemy extends Entity {
   private spawnFadeTimer = 0;
   private spawnFadeDuration = 0;
 
-  constructor(kind: EnemyKind, id: string, spawnPos: THREE.Vector3, assets: GameAssets) {
-    const isBoss = kind === 'minotaur';
-    const atlasSet = isBoss ? assets.sprites.minotaur : assets.sprites.goblin;
+  constructor(
+    spec: EnemyArchetypeConfig,
+    id: string,
+    spawnPos: THREE.Vector3,
+    assets: GameAssets,
+  ) {
+    const isBoss = Boolean(spec.isBoss);
+    const useLargeSprite = spec.kind === 'minotaur';
+    const atlasSet = useLargeSprite ? assets.sprites.minotaur : assets.sprites.goblin;
     const cellAspect =
       atlasSet.idle.frameHeight > 0
         ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight
         : 1;
-    const worldHeight = isBoss ? 4.6 : 1.85;
+    const scale = spec.scaleMult ?? 1.0;
+    const worldHeight = (isBoss ? 4.6 : useLargeSprite ? 2.55 : 1.85) * scale;
     const worldWidth = worldHeight * cellAspect;
-    // Compensate for slight bottom alpha padding in PNG cells so boots sit flush on the floor
     const spriteYOffset =
-      atlasSet.idle.source === 'png' ? (isBoss ? -0.09 : -0.11) : 0;
+      atlasSet.idle.source === 'png' ? (useLargeSprite ? -0.09 : -0.11) : 0;
 
     super({
       id,
-      name: isBoss ? 'Ironhorn Orc Boss' : 'Goblin Raider',
+      name: spec.name,
       team: 'enemy',
       atlasSet,
       worldWidth,
       worldHeight,
       spriteYOffset,
-      radius: isBoss ? 1.38 : 0.56,
-      maxHp: isBoss ? 1250 : 155,
-      maxBreak: isBoss ? 180 : 55,
+      radius: (isBoss ? 1.38 : useLargeSprite ? 0.85 : 0.56) * Math.max(0.85, Math.min(1.25, scale)),
+      maxHp: spec.maxHp,
+      maxBreak: spec.maxBreak,
       isBoss,
       assets,
     });
-    this.kind = kind;
-    this.expReward = isBoss ? 185 : 35;
+    this.kind = spec.kind;
+    this.level = spec.level;
+    this.zoneTier = spec.zoneTier;
+    this.expReward = spec.expReward;
+    this.attackDamage = spec.attackDamage;
     this.breakDuration = isBoss ? 6.5 : 4.5;
     this.position.copy(spawnPos);
     this.position.y = 0.09;
     this.spawnOrigin.copy(this.position);
-    this.facingDir.set(0, 0, 1); // Start facing South toward incoming party
+    this.facingDir.set(0, 0, 1);
     this.attackCooldown = isBoss ? 1.5 : 0.7 + Math.random() * 0.8;
 
-    const teleRadius = isBoss ? 3.8 : 1.45;
+    const teleRadius = isBoss ? 3.8 : 1.55;
     const teleGeo = new THREE.RingGeometry(teleRadius * 0.15, teleRadius, 32);
     const teleMat = new THREE.MeshBasicMaterial({
       color: '#ff3b4e',
@@ -105,7 +129,7 @@ export class Enemy extends Entity {
     dt: number,
     party: Entity[],
     camera: THREE.Camera,
-    world: ArenaWorld,
+    world: WorldManager,
   ): EnemyAttackEvent | null {
     if (!this.alive) {
       this.telegraphMesh.visible = false;
@@ -144,25 +168,21 @@ export class Enemy extends Entity {
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
 
-    const aggroRange = this.isBoss ? 12.2 : 10.4;
+    const aggroRange = this.isBoss ? 12.2 : 9.8;
     let target: Entity | null = null;
     let bestDist = Infinity;
     for (const member of party) {
       if (!member.alive) continue;
-      // Never aggro or chase players resting inside the Southern Sanctuary NPC Hub
-      if (member.position.z >= SAFE_HUB_Z) continue;
       const d = this.position.distanceTo(member.position);
       const engaged = this.hp < this.maxHp;
       if (!engaged && d > aggroRange) continue;
-      const weighted = member.id === 'party-warrior' ? d * 0.82 : d;
-      if (weighted < bestDist) {
-        bestDist = weighted;
+      if (d < bestDist) {
+        bestDist = d;
         target = member;
       }
     }
 
     if (!target) {
-      // Calmly return to hunting post when player is in the safe NPC clearing
       this.aiState = 'chase';
       this.telegraphMesh.visible = false;
       const toHome = _tmpDir.subVectors(this.spawnOrigin, this.position);
@@ -191,11 +211,11 @@ export class Enemy extends Entity {
     }
 
     const speedMult = this.status.getSpeedMultiplier();
-    const baseSpeed = (this.isBoss ? 3.2 : 3.9) * speedMult;
+    const baseSpeed = (this.isBoss ? 3.25 : 3.65 + this.zoneTier * 0.18) * speedMult;
 
     if (this.aiState === 'chase') {
       this.telegraphMesh.visible = false;
-      const attackRange = this.isBoss ? 3.55 : 1.8;
+      const attackRange = this.isBoss ? 3.55 : 1.85;
 
       if (dist <= attackRange && this.attackCooldown <= 0) {
         this.aiState = 'windup';
@@ -205,7 +225,6 @@ export class Enemy extends Entity {
           this.chargeDir.copy(toTarget).divideScalar(dist);
           this.setFacingDirection(this.chargeDir, camera);
         }
-        // Hold Col 0 -> Col 1 during telegraph windup so Col 2 lands right on impact
         this.sprite.play('attack', { fps: this.isBoss ? 1.8 : 5, loop: false, restart: true });
       } else if (
         this.isBoss &&
@@ -249,13 +268,13 @@ export class Enemy extends Entity {
           this.aiState = 'attack';
           this.stateTimer = 0.28;
           if (this.isBoss) this.bossPatternIndex++;
-          this.sprite.setFrameColumn(2); // Peak cleave impact frame in active 8-POV row
+          this.sprite.setFrameColumn(2);
           attackEvent = {
             attacker: this,
             type: this.isBoss ? 'boss-slam' : 'goblin-slash',
             origin: this.position.clone(),
-            radius: this.isBoss ? 3.85 : 1.85,
-            damage: this.isBoss ? 34 : 15,
+            radius: this.isBoss ? 3.85 : 1.9,
+            damage: this.attackDamage,
             knockback: this.isBoss ? 13 : 6.5,
           };
         }
@@ -272,7 +291,7 @@ export class Enemy extends Entity {
           type: 'boss-charge',
           origin: this.position.clone(),
           radius: 2.55,
-          damage: 26,
+          damage: Math.round(this.attackDamage * 0.82),
           knockback: 12,
         };
         this.aiState = 'recover';

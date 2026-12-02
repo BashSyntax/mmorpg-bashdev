@@ -8,10 +8,12 @@ import type { FloatingNumberEvent } from '../combat/CombatSystem';
 import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import type { QuestSystem } from '../systems/QuestSystem';
+import type { WorldManager } from '../world/WorldManager';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
 import { getSkillDef, getSkillsForClass, type PlayerClass } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
+import { Minimap } from './Minimap';
 
 const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
   day: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="19.1" y1="4.9" x2="17.3" y2="6.7"/><line x1="6.7" y1="17.3" x2="4.9" y2="19.1"/></g></svg>`,
@@ -52,6 +54,7 @@ export interface HUDCallbacks {
   onToggleInventory: () => void;
   onToggleSkills: () => void;
   onToggleQuests: () => void;
+  onToggleWorldMap: () => void;
   onTalkToNPC: (npc: WorldNPC) => void;
   onSetControlMode: (mode: ControlModeSetting) => void;
   onToggleFullscreen: () => void;
@@ -71,6 +74,18 @@ export class HUD {
   private readonly floatingLayer: HTMLDivElement;
   private readonly enemyBarsLayer: HTMLDivElement;
   private readonly npcLabelsLayer: HTMLDivElement;
+  private readonly portalLabelsLayer: HTMLDivElement;
+  public readonly minimap: Minimap;
+
+  // Zone Entry Banner, Transition Curtain & Town Recall Cast Bar
+  private readonly zoneFadeEl: HTMLDivElement;
+  private readonly zoneBannerEl: HTMLDivElement;
+  private readonly zoneBannerNameEl: HTMLDivElement;
+  private readonly zoneBannerSubEl: HTMLDivElement;
+  private zoneBannerTimer = 0;
+  private readonly recallBarEl: HTMLDivElement;
+  private readonly recallFillEl: HTMLDivElement;
+  private readonly recallTextEl: HTMLSpanElement;
 
   // Top-Left Player Frame & Compact Collapsible Quest Mini-Tracker
   private readonly playerFrame: HTMLDivElement;
@@ -159,6 +174,10 @@ export class HUD {
     string,
     { root: HTMLDivElement; markerEl: HTMLSpanElement; badgeEl: HTMLSpanElement }
   >();
+  private readonly portalLabels = new Map<
+    string,
+    { root: HTMLDivElement; mainEl: HTMLSpanElement; subEl: HTMLSpanElement }
+  >();
   private readonly callbacks: HUDCallbacks;
 
   constructor(
@@ -171,7 +190,9 @@ export class HUD {
     this.callbacks = callbacks;
     this.root.innerHTML = `
       <div class="screen-flash" id="hud-flash"></div>
+      <div class="hud-zone-fade" id="hud-zone-fade"></div>
       <div class="world-layer" id="hud-enemy-bars"></div>
+      <div class="world-layer" id="hud-portal-labels"></div>
       <div class="world-layer" id="hud-npc-labels"></div>
       <div class="world-layer" id="hud-floating"></div>
 
@@ -291,6 +312,12 @@ export class HUD {
                 <kbd class="hud-drawer-kbd kb-only">N</kbd>
               </button>
 
+              <button class="hud-drawer-item" id="hud-menu-map" type="button" role="menuitem">
+                <span class="hud-drawer-glyph" aria-hidden="true">🗺️</span>
+                <span class="hud-drawer-text">World Map</span>
+                <kbd class="hud-drawer-kbd kb-only">M</kbd>
+              </button>
+
               <div class="hud-drawer-sep"></div>
 
               <button class="hud-drawer-item" id="hud-menu-time" type="button" role="menuitem">
@@ -319,6 +346,8 @@ export class HUD {
             </div>
           </div>
 
+          <div class="hud-minimap-slot" id="hud-minimap-slot"></div>
+
           <div class="combo-badge hidden" id="hud-combo">
             <span class="combo-num" id="hud-combo-num">0</span>
             <span class="combo-word">HITS</span>
@@ -328,6 +357,19 @@ export class HUD {
 
       <!-- TOP-CENTER BANNER NOTIFICATION -->
       <div class="hud-toast hidden" id="hud-toast"></div>
+
+      <!-- JRPG ZONE ENTRY BANNER -->
+      <div class="hud-zone-banner hidden" id="hud-zone-banner">
+        <div class="zone-banner-ornament">✦ ─────────── ✦</div>
+        <div class="zone-banner-name" id="hud-zone-banner-name">AETHERIA TOWN</div>
+        <div class="zone-banner-sub" id="hud-zone-banner-sub">SAFE ZONE · CENTRAL PLAZA</div>
+      </div>
+
+      <!-- TOWN RECALL 3S TELEPORT CAST BAR -->
+      <div class="hud-recall-bar hidden" id="hud-recall-bar">
+        <span class="hud-recall-text" id="hud-recall-text">Returning to Aetheria Town... 3.0s</span>
+        <div class="hud-recall-track"><div class="hud-recall-fill" id="hud-recall-fill"></div></div>
+      </div>
 
       <!-- PC MODE: FLOATING NPC PROXIMITY INTERACTION PILL ABOVE HOTBAR -->
       <button class="hud-npc-prompt kb-only hidden" id="hud-npc-prompt" type="button">
@@ -406,7 +448,7 @@ export class HUD {
         <div class="ctrl-title">CONTROLS</div>
         <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
         <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span></div>
-        <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span> <kbd>F</kbd> <span>Talk</span></div>
+        <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span> <kbd>F</kbd> <span>Talk</span> <kbd>M</kbd> <span>Map</span></div>
         <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span> <kbd>N</kbd> <span>Quest</span></div>
       </div>
 
@@ -430,6 +472,21 @@ export class HUD {
     this.floatingLayer = this.root.querySelector('#hud-floating')!;
     this.enemyBarsLayer = this.root.querySelector('#hud-enemy-bars')!;
     this.npcLabelsLayer = this.root.querySelector('#hud-npc-labels')!;
+    this.portalLabelsLayer = this.root.querySelector('#hud-portal-labels')!;
+
+    this.zoneFadeEl = this.root.querySelector('#hud-zone-fade')!;
+    this.zoneBannerEl = this.root.querySelector('#hud-zone-banner')!;
+    this.zoneBannerNameEl = this.root.querySelector('#hud-zone-banner-name')!;
+    this.zoneBannerSubEl = this.root.querySelector('#hud-zone-banner-sub')!;
+    this.recallBarEl = this.root.querySelector('#hud-recall-bar')!;
+    this.recallFillEl = this.root.querySelector('#hud-recall-fill')!;
+    this.recallTextEl = this.root.querySelector('#hud-recall-text')!;
+
+    const minimapSlot = this.root.querySelector<HTMLElement>('#hud-minimap-slot')!;
+    this.minimap = new Minimap(minimapSlot, () => {
+      this.closeMenu();
+      callbacks.onToggleWorldMap();
+    });
 
     this.playerFrame = this.root.querySelector('#hud-player-frame')!;
     this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
@@ -547,6 +604,12 @@ export class HUD {
       callbacks.onToggleQuests();
     });
 
+    this.root.querySelector('#hud-menu-map')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onToggleWorldMap();
+    });
+
     // Quest Mini-Tracker collapse/expand toggle & click-to-open
     this.questTrackerToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -660,6 +723,35 @@ export class HUD {
     this.toastTimer = duration;
   }
 
+  /** Smooth fade curtain during square-grid zone transitions */
+  setZoneFade(fadedOut: boolean): void {
+    this.zoneFadeEl.classList.toggle('is-fading', fadedOut);
+  }
+
+  /** Sleek JRPG zone entry banner (e.g. EMERALD MEADOW — Lv. 1–10) */
+  showZoneEntryBanner(name: string, levelRange: string, subtitle?: string): void {
+    this.zoneBannerNameEl.textContent = name.toUpperCase();
+    this.zoneBannerSubEl.textContent = subtitle
+      ? `${levelRange.toUpperCase()} · ${subtitle.toUpperCase()}`
+      : levelRange.toUpperCase();
+    this.zoneBannerEl.classList.remove('hidden', 'banner-show');
+    void this.zoneBannerEl.offsetWidth;
+    this.zoneBannerEl.classList.add('banner-show');
+    this.zoneBannerTimer = 2.6;
+  }
+
+  /** Show/update/hide the 3-second Return to Town cast bar */
+  updateTownRecallProgress(remaining: number, duration: number): void {
+    if (remaining <= 0) {
+      this.recallBarEl.classList.add('hidden');
+      return;
+    }
+    const pct = Math.max(0, Math.min(100, ((duration - remaining) / Math.max(0.1, duration)) * 100));
+    this.recallBarEl.classList.remove('hidden');
+    this.recallFillEl.style.width = `${pct.toFixed(1)}%`;
+    this.recallTextEl.textContent = `Returning to Aetheria Town... ${remaining.toFixed(1)}s`;
+  }
+
   updateTimeOfDay(state: DayNightState): void {
     if (this.lastTimePhase !== state.phaseId) {
       this.lastTimePhase = state.phaseId;
@@ -750,6 +842,10 @@ export class HUD {
       bar.root.remove();
     }
     this.minionBars.clear();
+    for (const pl of this.portalLabels.values()) {
+      pl.root.remove();
+    }
+    this.portalLabels.clear();
   }
 
   /** Draws the crisp front-facing (Row 0 South, Col 0) pixel-art sprite portrait for the active job */
@@ -783,12 +879,20 @@ export class HUD {
     npcs: WorldNPC[] = [],
     nearbyNpc: WorldNPC | null = null,
     uiOpen = false,
+    world?: WorldManager,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) {
         this.toastEl.classList.remove('toast-show');
         this.toastEl.classList.add('hidden');
+      }
+    }
+    if (this.zoneBannerTimer > 0) {
+      this.zoneBannerTimer -= dt;
+      if (this.zoneBannerTimer <= 0) {
+        this.zoneBannerEl.classList.remove('banner-show');
+        this.zoneBannerEl.classList.add('hidden');
       }
     }
 
@@ -949,12 +1053,15 @@ export class HUD {
       this.expBarLabel.textContent = `${player.customName.toUpperCase()} (${player.spec.classLabel.toUpperCase()} LV.${player.level})  ·  EXP ${player.exp} / ${player.expToNextLevel} (${Math.floor(expPct)}%)  ·  ATK ${player.atk} · DEF ${player.def}`;
     }
 
-    // 3. Top-Center Constrained Boss HP & Break Gauge / Respawn Pill
-    const boss = enemies.find((e) => e.isBoss);
+    // 3. Top-Center Constrained Boss HP & Break Gauge / Respawn Pill (ONLY in Boss zones!)
+    const inBossZone = world ? world.currentZone.hasBoss : true;
+    const boss = inBossZone ? enemies.find((e) => e.isBoss) : undefined;
     if (boss && boss.alive) {
       this.bossPanel.classList.remove('hidden');
       this.bossRespawnChip.classList.add('hidden');
       this.bossNameEl.textContent = boss.name.toUpperCase();
+      const lvlPill = this.bossPanel.querySelector('.boss-lvl-pill');
+      if (lvlPill) lvlPill.textContent = `LV.${boss.level}`;
       this.bossHpFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
       this.bossHpText.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
 
@@ -969,12 +1076,17 @@ export class HUD {
       }
     } else {
       this.bossPanel.classList.add('hidden');
-      if (player && bossRespawnRemaining !== null && bossRespawnRemaining > 0) {
+      if (inBossZone && player && bossRespawnRemaining !== null && bossRespawnRemaining > 0) {
         this.bossRespawnChip.classList.remove('hidden');
-        this.bossRespawnText.textContent = `Orc Boss Respawn: ${Math.ceil(bossRespawnRemaining)}s`;
+        this.bossRespawnText.textContent = `Orc Warlord Respawn: ${Math.ceil(bossRespawnRemaining)}s`;
       } else {
         this.bossRespawnChip.classList.add('hidden');
       }
+    }
+
+    // 3b. Top-Right Minimap Live Update
+    if (world) {
+      this.minimap.update(world, player, enemies, npcs, quests);
     }
 
     // 4. World-projected minion HP + Break bars
@@ -1023,10 +1135,10 @@ export class HUD {
       }
     }
 
-    // 4b. World-projected NPC Overhead Nameplates & Dynamic Quest Markers
+    // 4b. World-projected NPC Overhead Nameplates & Dynamic Per-NPC Quest Markers (only when visible in Town)
     const activeNpcIds = new Set<string>();
-    const elderState = quests ? quests.getElderMarkerState() : 'available';
     for (const npc of npcs) {
+      if (!npc.group.visible) continue;
       activeNpcIds.add(npc.id);
       let ui = this.npcLabels.get(npc.id);
       if (!ui) {
@@ -1052,20 +1164,24 @@ export class HUD {
         this.npcLabels.set(npc.id, ui);
       }
 
+      const markerState = quests ? quests.getNpcMarkerState(npc.role) : 'none';
       if (npc.role === 'quest') {
         ui.badgeEl.classList.add('hidden');
-        if (elderState === 'claim') {
-          ui.markerEl.textContent = '?';
-          ui.markerEl.className = 'npc-quest-marker marker-claim';
-        } else if (elderState === 'available') {
-          ui.markerEl.textContent = '!';
-          ui.markerEl.className = 'npc-quest-marker marker-avail';
-        } else if (elderState === 'progress') {
-          ui.markerEl.textContent = '?';
-          ui.markerEl.className = 'npc-quest-marker marker-progress';
-        } else {
-          ui.markerEl.className = 'npc-quest-marker hidden';
-        }
+      } else {
+        ui.badgeEl.classList.remove('hidden');
+      }
+
+      if (markerState === 'claim') {
+        ui.markerEl.textContent = '?';
+        ui.markerEl.className = 'npc-quest-marker marker-claim';
+      } else if (markerState === 'talk' || markerState === 'available') {
+        ui.markerEl.textContent = '!';
+        ui.markerEl.className = 'npc-quest-marker marker-avail';
+      } else if (markerState === 'progress') {
+        ui.markerEl.textContent = '?';
+        ui.markerEl.className = 'npc-quest-marker marker-progress';
+      } else {
+        ui.markerEl.className = 'npc-quest-marker hidden';
       }
 
       const isNearby = nearbyNpc?.id === npc.id && !uiOpen;
@@ -1086,6 +1202,51 @@ export class HUD {
       if (!activeNpcIds.has(id)) {
         ui.root.remove();
         this.npcLabels.delete(id);
+      }
+    }
+
+    // 4b-2. World-projected Directional Zone Portal Signposts
+    const activePortalKeys = new Set<string>();
+    if (world) {
+      for (const portal of world.portals) {
+        const key = `${world.currentZone.key}:${portal.direction}`;
+        activePortalKeys.add(key);
+        let pl = this.portalLabels.get(key);
+        if (!pl) {
+          const root = document.createElement('div');
+          root.className = `portal-world-sign ${
+            portal.targetZoneKey === '0,0' ? 'portal-town' : 'portal-wild'
+          }`;
+          root.innerHTML = `
+            <span class="portal-sign-main"></span>
+            <span class="portal-sign-sub"></span>
+          `;
+          this.portalLabelsLayer.appendChild(root);
+          pl = {
+            root,
+            mainEl: root.querySelector('.portal-sign-main')!,
+            subEl: root.querySelector('.portal-sign-sub')!,
+          };
+          this.portalLabels.set(key, pl);
+        }
+        pl.mainEl.textContent = portal.label;
+        pl.subEl.textContent = portal.subLabel;
+
+        const proj = this.engine.projectToScreen(
+          _barPos.copy(portal.position).add(new THREE.Vector3(0, 3.25, 0)),
+        );
+        if (proj.visible && player && !uiOpen) {
+          pl.root.style.display = 'flex';
+          pl.root.style.transform = `translate3d(${proj.x}px, ${proj.y}px, 0) translate(-50%, -100%)`;
+        } else {
+          pl.root.style.display = 'none';
+        }
+      }
+    }
+    for (const [key, pl] of this.portalLabels.entries()) {
+      if (!activePortalKeys.has(key)) {
+        pl.root.remove();
+        this.portalLabels.delete(key);
       }
     }
 
@@ -1149,11 +1310,12 @@ export class HUD {
     const { def, state } = tracked;
     const isReady = state.status === 'ready';
     this.questTrackerEl.classList.toggle('is-ready', isReady);
-    this.questTrackerTitleEl.textContent = def.title;
+    const typePrefix = def.type === 'main' ? '[MAIN] ' : def.type === 'daily' ? '[DAILY] ' : '[SIDE] ';
+    this.questTrackerTitleEl.textContent = `${typePrefix}${def.title}`;
 
     if (isReady) {
       this.questTrackerBodyEl.innerHTML = `
-        <div class="hud-qt-ready-line">✓ Return to Elder Kael</div>
+        <div class="hud-qt-ready-line">✓ Ready — Claim Rewards!</div>
       `;
     } else {
       const lines = def.objectives

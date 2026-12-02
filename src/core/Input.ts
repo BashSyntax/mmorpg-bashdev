@@ -227,6 +227,10 @@ export class InputManager {
     return this.wasPressed('KeyN');
   }
 
+  consumeMapToggle(): boolean {
+    return this.wasPressed('KeyM');
+  }
+
   consumeEscape(): boolean {
     return this.wasPressed('Escape');
   }

@@ -4,10 +4,10 @@ import { EXPECTED_SPRITE_SHEETS, loadGameAssets, type GameAssets } from './asset
 import { Engine } from './core/Engine';
 import { InputManager } from './core/Input';
 import { AudioSynth } from './core/AudioSynth';
-import { ArenaWorld } from './world/ArenaWorld';
+import { WorldManager, type PortalDirection } from './world/WorldManager';
 import { Player } from './entities/Player';
 import type { Enemy } from './entities/Enemy';
-import { createSanctuaryNPCs, type WorldNPC } from './entities/NPC';
+import { createSanctuaryNPCs, syncNPCsForZone, type WorldNPC } from './entities/NPC';
 import { CombatSystem } from './combat/CombatSystem';
 import { HUD } from './ui/HUD';
 import { EquipmentModal, type ModalTabId } from './ui/EquipmentModal';
@@ -16,6 +16,7 @@ import { SkillsModal } from './ui/SkillsModal';
 import { ShopModal } from './ui/ShopModal';
 import { BlacksmithModal } from './ui/BlacksmithModal';
 import { QuestModal } from './ui/QuestModal';
+import { WorldMapModal } from './ui/WorldMapModal';
 import { CharacterSelectScreen } from './ui/CharacterSelectScreen';
 import { preloadIconSheets } from './ui/IconMapper';
 import { TouchControls } from './ui/TouchControls';
@@ -28,7 +29,11 @@ import {
 } from './ui/MobileFullscreenGate';
 import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
 import { ProgressionSystem } from './systems/ProgressionSystem';
-import { QuestSystem, type QuestUpdateNotice } from './systems/QuestSystem';
+import {
+  QuestSystem,
+  type QuestDefinition,
+  type QuestUpdateNotice,
+} from './systems/QuestSystem';
 import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
 import { SettingsManager } from './systems/Settings';
@@ -51,7 +56,7 @@ class HD2DActionRPG {
   private readonly input: InputManager;
   private readonly audio: AudioSynth;
   private readonly assets: GameAssets;
-  private readonly world: ArenaWorld;
+  private readonly world: WorldManager;
   private readonly dayNight: DayNightCycle;
 
   private readonly settings: SettingsManager;
@@ -72,6 +77,7 @@ class HD2DActionRPG {
   private readonly shopModal: ShopModal;
   private readonly blacksmithModal: BlacksmithModal;
   private readonly questModal: QuestModal;
+  private readonly worldMapModal: WorldMapModal;
   private readonly charSelect: CharacterSelectScreen;
   private readonly touchControls: TouchControls;
   private readonly mobileGate: MobileFullscreenGate;
@@ -81,6 +87,11 @@ class HD2DActionRPG {
   private loopRunning = false;
   private lastTimestamp = performance.now();
   private vitalsSaveTimer = 0;
+  private isTransitioningZone = false;
+  private portalCooldownTimer = 0;
+  private townRecallCastTimer = 0;
+  private readonly townRecallCastDuration = 3.0;
+  private townRecallCooldown = 0;
 
   constructor(core: CoreServices, assets: GameAssets) {
     this.assets = assets;
@@ -94,10 +105,11 @@ class HD2DActionRPG {
     this.progression = core.progression;
     this.quests = new QuestSystem(this.progression);
 
-    // 3D HD-2D Arena World + Safe Southern Sanctuary NPC Hub
-    this.world = new ArenaWorld(this.assets);
+    // 3D HD-2D Multi-Zone Square Grid World + Aetheria Town Safe Zone NPCs
+    this.world = new WorldManager(this.assets);
     this.engine.scene.add(this.world.group);
-    this.npcs = createSanctuaryNPCs(this.engine.scene, this.world, this.assets);
+    this.npcs = createSanctuaryNPCs(this.engine.scene, this.assets);
+    syncNPCsForZone(this.npcs, this.world);
     this.engine.applyDayNight(this.dayNight.state);
     this.world.applyDayNight(this.dayNight.state);
 
@@ -121,6 +133,7 @@ class HD2DActionRPG {
       onToggleInventory: () => this.toggleInventoryModal(),
       onToggleSkills: () => this.toggleSkillsModal(),
       onToggleQuests: () => this.toggleQuestModal(),
+      onToggleWorldMap: () => this.toggleWorldMapModal(),
       onTalkToNPC: (npc) => this.openNPCModal(npc),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
@@ -356,6 +369,9 @@ class HD2DActionRPG {
           } else {
             this.hud.showBannerToast(res.message, 'gold', 3.4);
           }
+          if (res.newlyUnlockedMain && res.newlyUnlockedMain.length > 0) {
+            this.announceUnlockedMainQuests(res.newlyUnlockedMain);
+          }
           if (this.inventoryModal.openState) this.inventoryModal.render();
           if (this.equipmentModal.openState) this.equipmentModal.render();
         } else {
@@ -367,6 +383,18 @@ class HD2DActionRPG {
         this.quests.setTrackedQuest(questId);
         this.audio.playSwitch();
       },
+      onOpenNpcService: (role) => {
+        this.closeAllModals();
+        this.audio.playSwitch();
+        if (role === 'merchant') this.shopModal.open('buy');
+        else this.blacksmithModal.open();
+        this.syncTouchControlsVisibility();
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+
+    this.worldMapModal = new WorldMapModal(hudRoot, this.world, this.quests, {
+      onReturnToTown: () => this.startTownRecall(),
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
@@ -428,8 +456,10 @@ class HD2DActionRPG {
 
     // Load existing hero if saved in localStorage, otherwise prepare Character Select
     if (this.progression.character) {
+      const savedZone = this.progression.currentZone;
       this.spawnPlayerFromProgression();
-      this.spawner.spawnAll(this.enemies);
+      this.enterZoneImmediate(savedZone.x, savedZone.y, undefined, false);
+      this.quests.syncAutoUnlockMainQuests(this.progression.character.level, true);
       this.hud.setGameplayVisible(true);
     } else {
       this.inCharacterSelect = true;
@@ -448,6 +478,7 @@ class HD2DActionRPG {
         settings: this.settings,
         progression: this.progression,
         quests: this.quests,
+        world: this.world,
         loot: this.loot,
         spawner: this.spawner,
         touchControls: this.touchControls,
@@ -456,6 +487,8 @@ class HD2DActionRPG {
         shopModal: this.shopModal,
         blacksmithModal: this.blacksmithModal,
         questModal: this.questModal,
+        worldMapModal: this.worldMapModal,
+        enterZone: (x: number, y: number) => this.enterZoneImmediate(x, y, undefined, true),
         openNPCModal: (role: 'merchant' | 'blacksmith' | 'quest') => {
           const npc = this.npcs.find((n) => n.role === role);
           if (npc) this.openNPCModal(npc);
@@ -496,15 +529,20 @@ class HD2DActionRPG {
       this.combat.reset();
       this.hud.clearWorldBars();
       this.spawnPlayerFromProgression();
-      this.spawner.spawnAll(this.enemies);
+      this.enterZoneImmediate(0, 0, undefined, true);
+      const unlocked = this.quests.syncAutoUnlockMainQuests(1, true);
       this.hud.setGameplayVisible(true);
       this.syncTouchControlsVisibility();
-      this.hud.showBannerToast(`Welcome to Aetheria, ${this.progression.character!.name}!`, 'gold', 3.2);
+      if (unlocked.length > 0) {
+        this.announceUnlockedMainQuests(unlocked);
+      } else {
+        this.hud.showBannerToast(`Welcome to Aetheria, ${this.progression.character!.name}!`, 'gold', 3.2);
+      }
     });
   }
 
   public renderFirstFrame(): void {
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 4.5);
+    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 3.2);
     this.engine.updateCamera(focusPos, 0.016);
     for (const npc of this.npcs) npc.update(0.016, this.engine.camera);
     const nearbyNpc = this.findNearbyNPC();
@@ -520,6 +558,7 @@ class HD2DActionRPG {
       this.npcs,
       nearbyNpc,
       this.isAnyModalOpen(),
+      this.world,
     );
     this.engine.render(0);
   }
@@ -568,6 +607,7 @@ class HD2DActionRPG {
     if (this.shopModal.openState) this.shopModal.close();
     if (this.blacksmithModal.openState) this.blacksmithModal.close();
     if (this.questModal.openState) this.questModal.close();
+    if (this.worldMapModal.openState) this.worldMapModal.close();
   }
 
   private isAnyModalOpen(): boolean {
@@ -578,7 +618,8 @@ class HD2DActionRPG {
       this.skillsModal.openState ||
       this.shopModal.openState ||
       this.blacksmithModal.openState ||
-      this.questModal.openState
+      this.questModal.openState ||
+      this.worldMapModal.openState
     );
   }
 
@@ -641,18 +682,32 @@ class HD2DActionRPG {
         ? `LEVEL ${levelUp.newLevel}! UNLOCKED: ${unlockedNames}`
         : `LEVEL ${levelUp.newLevel} REACHED! HP & MP RESTORED`;
       this.hud.showBannerToast(banner, 'gold', 3.8);
+
+      const unlockedMain = this.quests.syncAutoUnlockMainQuests(levelUp.newLevel, true);
+      if (unlockedMain.length > 0) {
+        window.setTimeout(() => this.announceUnlockedMainQuests(unlockedMain), 1400);
+      }
     }
 
     this.loot.spawnLootForEnemy(enemy);
     this.spawner.notifyEnemyKilled(enemy, this.enemies);
 
-    const questNotices = this.quests.onEnemyKilled(enemy.isBoss);
+    const questNotices = this.quests.onEnemyKilled(enemy.isBoss, this.world.currentZone.key);
     this.notifyQuestUpdates(questNotices);
 
     if (this.equipmentModal.openState) this.equipmentModal.render();
     if (this.inventoryModal.openState) this.inventoryModal.render();
     if (this.skillsModal.openState) this.skillsModal.render();
     if (this.questModal.openState) this.questModal.render();
+  }
+
+  private announceUnlockedMainQuests(unlocked: QuestDefinition[]): void {
+    if (unlocked.length === 0) return;
+    this.audio.playQuestFanfare();
+    const first = unlocked[0];
+    this.hud.showBannerToast(`★ New Main Quest Unlocked: ${first.title}!`, 'gold', 3.8);
+    if (this.questModal.openState) this.questModal.render();
+    if (this.worldMapModal.openState) this.worldMapModal.render();
   }
 
   private notifyQuestUpdates(notices: QuestUpdateNotice[]): void {
@@ -763,6 +818,7 @@ class HD2DActionRPG {
     if (this.shopModal.openState) this.shopModal.close();
     if (this.blacksmithModal.openState) this.blacksmithModal.close();
     if (this.questModal.openState) this.questModal.close();
+    if (this.worldMapModal.openState) this.worldMapModal.close();
     if (tab !== 'equipment' && this.equipmentModal.openState) this.equipmentModal.close();
     if (tab !== 'inventory' && this.inventoryModal.openState) this.inventoryModal.close();
     if (tab !== 'skills' && this.skillsModal.openState) this.skillsModal.close();
@@ -807,16 +863,29 @@ class HD2DActionRPG {
     this.syncVitalsToProgression();
     if (!wasOpen) {
       this.audio.playSwitch();
-      this.questModal.open('log');
+      this.questModal.open('log', 'quest');
+    }
+    this.syncTouchControlsVisibility();
+  }
+
+  private toggleWorldMapModal(): void {
+    if (this.inCharacterSelect) return;
+    const wasOpen = this.worldMapModal.openState;
+    this.closeAllModals();
+    this.syncVitalsToProgression();
+    if (!wasOpen) {
+      this.audio.playSwitch();
+      this.worldMapModal.open();
     }
     this.syncTouchControlsVisibility();
   }
 
   private findNearbyNPC(): WorldNPC | null {
-    if (!this.player || !this.player.alive) return null;
+    if (!this.player || !this.player.alive || !this.world.currentZone.isSafeZone) return null;
     let closest: WorldNPC | null = null;
     let bestDist = Infinity;
     for (const npc of this.npcs) {
+      if (!npc.group.visible) continue;
       const dist = npc.distanceTo(this.player.position);
       if (dist <= npc.interactRadius && dist < bestDist) {
         bestDist = dist;
@@ -831,14 +900,92 @@ class HD2DActionRPG {
     this.closeAllModals();
     this.syncVitalsToProgression();
     this.audio.playSwitch();
-    if (npc.role === 'merchant') {
-      this.shopModal.open('buy');
-    } else if (npc.role === 'blacksmith') {
-      this.blacksmithModal.open();
+
+    // Advance any active `talk_npc` objective immediately when speaking to this NPC
+    const talkNotices = this.quests.onTalkToNpc(npc.role);
+    this.notifyQuestUpdates(talkNotices);
+
+    if (npc.role === 'quest') {
+      this.questModal.open('npc', 'quest', talkNotices[0]?.questId);
     } else {
-      this.questModal.open('npc');
+      const markerAfterTalk = this.quests.getNpcMarkerState(npc.role);
+      const shouldShowDialogue =
+        talkNotices.length > 0 || markerAfterTalk === 'claim' || markerAfterTalk === 'available';
+      if (shouldShowDialogue) {
+        this.questModal.open('npc', npc.role, talkNotices[0]?.questId);
+      } else if (npc.role === 'merchant') {
+        this.shopModal.open('buy');
+      } else {
+        this.blacksmithModal.open();
+      }
     }
     this.syncTouchControlsVisibility();
+  }
+
+  /** Immediately swap to square grid zone `(x, y)` without fade (used on startup, revive, or fade midpoint) */
+  private enterZoneImmediate(
+    gridX: number,
+    gridY: number,
+    enteredFromDir?: PortalDirection,
+    showBanner = true,
+  ): void {
+    this.loot.clearAll();
+    this.combat.reset();
+    this.hud.clearWorldBars();
+    this.townRecallCastTimer = 0;
+    this.hud.updateTownRecallProgress(0, this.townRecallCastDuration);
+
+    const zone = this.world.loadZone(gridX, gridY, this.dayNight.state);
+    syncNPCsForZone(this.npcs, this.world);
+    this.spawner.loadZone(zone, this.enemies);
+    this.progression.setCurrentZone(zone.gridX, zone.gridY);
+
+    if (this.player) {
+      const arrival = this.world.getSpawnPointForArrival(enteredFromDir);
+      this.player.position.copy(arrival.position);
+      this.player.facingDir.copy(arrival.facing);
+      this.player.velocity.set(0, 0, 0);
+      this.player.knockback.set(0, 0, 0);
+      this.engine.updateCamera(this.player.position, 1.0);
+    }
+
+    this.portalCooldownTimer = 0.9;
+    const visitNotices = this.quests.onEnterZone(zone.key);
+    if (visitNotices.length > 0) {
+      this.notifyQuestUpdates(visitNotices);
+    }
+
+    if (showBanner) {
+      this.hud.showZoneEntryBanner(zone.name, zone.levelRange, zone.subtitle);
+    }
+    if (this.worldMapModal.openState) this.worldMapModal.render();
+  }
+
+  /** Smooth fade-curtain portal transition between square grid maps */
+  private transitionToZone(gridX: number, gridY: number, enteredFromDir?: PortalDirection): void {
+    if (this.isTransitioningZone) return;
+    this.isTransitioningZone = true;
+    this.closeAllModals();
+    this.audio.playSwitch();
+    this.hud.setZoneFade(true);
+
+    window.setTimeout(() => {
+      this.enterZoneImmediate(gridX, gridY, enteredFromDir, true);
+      window.setTimeout(() => {
+        this.hud.setZoneFade(false);
+        this.isTransitioningZone = false;
+        this.syncTouchControlsVisibility();
+      }, 120);
+    }, 200);
+  }
+
+  private startTownRecall(): void {
+    if (this.world.currentZone.key === '0,0' || this.townRecallCooldown > 0 || this.isTransitioningZone) {
+      return;
+    }
+    this.townRecallCastTimer = this.townRecallCastDuration;
+    this.audio.playMagic();
+    this.hud.showBannerToast('Channeling Return to Aetheria Town (3s)...', 'info', 2.4);
   }
 
   private handleTalkToNearbyNPC(): void {
@@ -875,10 +1022,9 @@ class HD2DActionRPG {
     this.combat.reset();
     this.syncStatsFromProgression(false);
     this.player.reviveAtTown();
+    this.enterZoneImmediate(0, 0, undefined, true);
     this.syncVitalsToProgression();
     this.progression.save();
-    this.hud.clearWorldBars();
-    this.spawner.spawnAll(this.enemies);
     this.syncTouchControlsVisibility();
   }
 
@@ -888,8 +1034,8 @@ class HD2DActionRPG {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
     this.lastTimestamp = now;
 
-    // Modal hotkeys (`C` Character & Equipment, `I` Inventory, `V` Skills, `N` Quests, `Escape` Close)
-    if (!this.inCharacterSelect) {
+    // Modal hotkeys (`C` Character & Equipment, `I` Inventory, `V` Skills, `N` Quests, `M` World Map, `Escape` Close)
+    if (!this.inCharacterSelect && !this.isTransitioningZone) {
       if (this.input.consumeCharacterToggle()) {
         this.toggleEquipmentModal();
       } else if (this.input.consumeInventoryToggle()) {
@@ -898,13 +1044,23 @@ class HD2DActionRPG {
         this.toggleSkillsModal();
       } else if (this.input.consumeQuestsToggle()) {
         this.toggleQuestModal();
+      } else if (this.input.consumeMapToggle()) {
+        this.toggleWorldMapModal();
       } else if (this.input.consumeEscape()) {
         this.closeAllModals();
         this.syncTouchControlsVisibility();
       }
     }
 
-    const uiOpen = this.isAnyModalOpen();
+    if (this.portalCooldownTimer > 0) {
+      this.portalCooldownTimer = Math.max(0, this.portalCooldownTimer - rawDt);
+    }
+    if (this.townRecallCooldown > 0) {
+      this.townRecallCooldown = Math.max(0, this.townRecallCooldown - rawDt);
+      this.worldMapModal.setTownRecallCooldown(this.townRecallCooldown);
+    }
+
+    const uiOpen = this.isAnyModalOpen() || this.isTransitioningZone;
 
     if (!uiOpen && this.input.consumeRestart()) {
       this.reviveAndRespawn();
@@ -966,6 +1122,29 @@ class HD2DActionRPG {
         this.loot.update(simDt, this.player, this.engine.camera, this.world);
         this.spawner.update(simDt, this.enemies);
 
+        // 3b. Portal Zone Transitions & Return-to-Town 3s Recall Channel
+        if (!this.isTransitioningZone && this.player.alive && this.portalCooldownTimer <= 0 && !uiOpen) {
+          const hitPortal = this.world.checkPortalTrigger(this.player.position);
+          if (hitPortal) {
+            this.transitionToZone(hitPortal.targetX, hitPortal.targetY, hitPortal.direction);
+          }
+        }
+
+        if (this.townRecallCastTimer > 0 && !this.isTransitioningZone) {
+          if (!this.player.alive) {
+            this.townRecallCastTimer = 0;
+            this.hud.updateTownRecallProgress(0, this.townRecallCastDuration);
+          } else {
+            this.townRecallCastTimer = Math.max(0, this.townRecallCastTimer - simDt);
+            this.hud.updateTownRecallProgress(this.townRecallCastTimer, this.townRecallCastDuration);
+            if (this.townRecallCastTimer <= 0) {
+              this.townRecallCooldown = 10;
+              this.worldMapModal.setTownRecallCooldown(this.townRecallCooldown);
+              this.transitionToZone(0, 0, undefined);
+            }
+          }
+        }
+
         // Periodic vitals auto-save
         this.vitalsSaveTimer += simDt;
         if (this.vitalsSaveTimer >= 5.0) {
@@ -995,7 +1174,7 @@ class HD2DActionRPG {
       npc.setHighlighted(!uiOpen && nearbyNpc?.id === npc.id);
     }
 
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 4.5);
+    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 3.2);
     this.engine.updateCamera(focusPos, rawDt);
     this.hud.updateTimeOfDay(dayNightState);
     this.hud.update(
@@ -1009,6 +1188,7 @@ class HD2DActionRPG {
       this.npcs,
       nearbyNpc,
       uiOpen,
+      this.world,
     );
     this.touchControls.update(this.player, brokenTargetNearby, this.progression, nearbyNpc);
     this.engine.render(rawDt);

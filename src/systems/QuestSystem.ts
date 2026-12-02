@@ -2,28 +2,52 @@ import { getItemDef, type ItemDefinition } from './Items';
 import type { LevelUpEvent, ProgressionSystem } from './ProgressionSystem';
 import type { PlayerClass } from './SkillsSystem';
 
-export type QuestStatus = 'available' | 'active' | 'ready' | 'completed';
-export type QuestObjectiveKind = 'kill_goblin' | 'kill_boss' | 'collect_material' | 'enhance_gear';
+export type QuestType = 'main' | 'side' | 'daily';
+export type QuestStatus =
+  | 'locked'
+  | 'available'
+  | 'active'
+  | 'ready'
+  | 'completed'
+  | 'completed_today';
+
+export type QuestObjectiveKind = 'talk_npc' | 'kill' | 'collect' | 'enhance' | 'visit_zone';
+export type QuestNpcRole = 'quest' | 'merchant' | 'blacksmith';
 
 export interface QuestObjectiveDef {
   id: string;
   label: string;
   kind: QuestObjectiveKind;
   target: number;
+  /** Target NPC role for `talk_npc` objectives */
+  targetNpcRole?: QuestNpcRole;
+  /** Required grid zone key (`"0,-1"`, `"1,0"`, `"0,1"`, `"-1,0"`) for `visit_zone` or zone-specific `kill` */
+  targetZoneKey?: string;
+  /** Require a boss kill for `kill` objectives */
+  requireBoss?: boolean;
+  /** Minimum enhance level required (default 1) for `enhance` objectives */
+  minEnhanceLevel?: number;
+  /** Grid zone key used to pin this objective on the Full Grid World Map */
+  mapZoneKey: string;
 }
 
 export interface QuestRewardItemSpec {
   itemId?: string;
-  classGearTier?: 'rare' | 'epic';
+  classGearTier?: 'rare' | 'epic' | 'legend';
   quantity: number;
 }
 
 export interface QuestDefinition {
   id: string;
+  type: QuestType;
   title: string;
+  unlockLevel: number;
+  /** Optional prerequisite quest ID (used for Lv.1 sequential Main chain) */
+  prereqQuestId?: string;
+  giverRole: QuestNpcRole;
   giverName: string;
-  repeatable: boolean;
   description: string;
+  dialoguePrompt?: string;
   objectives: readonly QuestObjectiveDef[];
   rewardExp: number;
   rewardGold: number;
@@ -39,7 +63,9 @@ export interface QuestRuntimeState {
 export interface QuestUpdateNotice {
   questId: string;
   questTitle: string;
+  questType: QuestType;
   becameReady: boolean;
+  unlockedNew?: boolean;
   summary: string;
 }
 
@@ -48,13 +74,18 @@ export interface QuestClaimResult {
   message: string;
   rewardSummary?: string;
   levelUp?: LevelUpEvent | null;
+  newlyUnlockedMain?: QuestDefinition[];
 }
 
-export type ElderMarkerState = 'claim' | 'available' | 'progress' | 'none';
+export type NpcMarkerState = 'claim' | 'talk' | 'available' | 'progress' | 'none';
 
-export interface SerializedQuestSystem {
+export interface SerializedQuestSystemV2 {
+  version: 2;
   trackedQuestId: string | null;
-  states: Record<string, QuestRuntimeState>;
+  completedQuestIds: string[];
+  dailyCompletedDate: Record<string, string>;
+  activeStates: Record<string, { status: 'active' | 'ready'; progress: Record<string, number> }>;
+  completions: Record<string, number>;
 }
 
 const CLASS_RARE_REWARD: Record<PlayerClass, string> = {
@@ -75,63 +106,378 @@ const CLASS_EPIC_REWARD: Record<PlayerClass, string> = {
   assassin: 'venom_obsidian_claws',
 };
 
+const CLASS_LEGEND_REWARD: Record<PlayerClass, string> = {
+  warrior: 'aetheria_sovereign_blade',
+  mage: 'dragonfire_staff',
+  archer: 'windrunner_bow',
+  silat: 'nusantara_sovereign_karambit',
+  support: 'seraphim_winged_codex',
+  assassin: 'eclipse_phantom_claws',
+};
+
+export function getLocalDateKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const QUEST_CATALOG: readonly QuestDefinition[] = [
+  // ============================================================================
+  // 1. MAIN QUESTS (ONE-TIME ONLY, LEVEL-GATED AUTO-UNLOCK)
+  // ============================================================================
   {
-    id: 'goblin_menace',
-    title: 'Goblin Menace',
+    id: 'main_welcome',
+    type: 'main',
+    title: 'Welcome to Aetheria',
+    unlockLevel: 1,
+    giverRole: 'quest',
     giverName: 'Elder Kael',
-    repeatable: false,
     description:
-      'Goblin raiders are encroaching on the northern ruins. Clear out 5 Goblin Raiders to secure the sanctuary perimeter.',
+      'You have arrived in Aetheria Town Plaza. Speak with Elder Kael in front of the Guild Hall to receive your sanctuary briefing.',
+    dialoguePrompt:
+      '"Welcome, young adventurer! Aetheria Town is a safe sanctuary. Beyond our four gates lie dangerous hunting grounds — prepare well before stepping out!"',
     objectives: [
-      { id: 'goblins', label: 'Goblins Defeated', kind: 'kill_goblin', target: 5 },
+      {
+        id: 'talk_kael',
+        label: 'Talk to Elder Kael in Town Plaza',
+        kind: 'talk_npc',
+        targetNpcRole: 'quest',
+        target: 1,
+        mapZoneKey: '0,0',
+      },
     ],
-    rewardExp: 120,
-    rewardGold: 150,
+    rewardExp: 50,
+    rewardGold: 100,
     rewardItems: [{ itemId: 'health_potion', quantity: 3 }],
   },
   {
-    id: 'first_forging',
-    title: 'First Forging',
-    giverName: 'Elder Kael',
-    repeatable: false,
+    id: 'main_gear_up',
+    type: 'main',
+    title: 'Gear Up',
+    unlockLevel: 1,
+    prereqQuestId: 'main_welcome',
+    giverRole: 'blacksmith',
+    giverName: 'Blacksmith Doran',
     description:
-      'Visit Blacksmith Doran at the eastern forge and temper any piece of weapon or armor to +1 or higher.',
+      'Visit Blacksmith Doran at the Eastern Forge in Town and enhance any piece of weapon or armor to +1.',
+    dialoguePrompt:
+      '"Good steel saves lives out in the meadow! Bring me Gold and Iron Ingots whenever you want to temper your gear."',
     objectives: [
-      { id: 'enhance', label: 'Gear Enhanced (+1)', kind: 'enhance_gear', target: 1 },
+      {
+        id: 'talk_doran',
+        label: 'Talk to Blacksmith Doran',
+        kind: 'talk_npc',
+        targetNpcRole: 'blacksmith',
+        target: 1,
+        mapZoneKey: '0,0',
+      },
+      {
+        id: 'enhance_1',
+        label: 'Enhance any gear to +1',
+        kind: 'enhance',
+        minEnhanceLevel: 1,
+        target: 1,
+        mapZoneKey: '0,0',
+      },
     ],
-    rewardExp: 100,
-    rewardGold: 200,
-    rewardItems: [{ itemId: 'iron_ingot', quantity: 3 }],
+    rewardExp: 80,
+    rewardGold: 150,
+    rewardItems: [{ itemId: 'iron_ingot', quantity: 2 }],
   },
   {
-    id: 'hunters_spoils',
-    title: "Hunter's Spoils",
+    id: 'main_first_hunt',
+    type: 'main',
+    title: 'First Hunt',
+    unlockLevel: 2,
+    giverRole: 'quest',
     giverName: 'Elder Kael',
-    repeatable: true,
     description:
-      'Thin the goblin packs and salvage monster forging materials for the sanctuary smithy. Rewarded with class-matched Rare gear.',
+      'Step through the North Gate of Town into Emerald Meadow (Lv. 1–10) and defeat 5 meadow monsters menacing the road.',
     objectives: [
-      { id: 'goblins', label: 'Goblins Defeated', kind: 'kill_goblin', target: 8 },
-      { id: 'materials', label: 'Monster Materials', kind: 'collect_material', target: 2 },
+      {
+        id: 'enter_meadow',
+        label: 'Enter Emerald Meadow (North)',
+        kind: 'visit_zone',
+        targetZoneKey: '0,-1',
+        target: 1,
+        mapZoneKey: '0,-1',
+      },
+      {
+        id: 'kill_meadow',
+        label: 'Defeat Emerald Meadow Monsters',
+        kind: 'kill',
+        targetZoneKey: '0,-1',
+        target: 5,
+        mapZoneKey: '0,-1',
+      },
     ],
-    rewardExp: 220,
-    rewardGold: 300,
+    rewardExp: 150,
+    rewardGold: 200,
+    rewardItems: [],
+  },
+  {
+    id: 'main_supply_run',
+    type: 'main',
+    title: 'Supply Run',
+    unlockLevel: 5,
+    giverRole: 'merchant',
+    giverName: 'Merchant Elara',
+    description:
+      'Check in with Merchant Elara at the Western Market Stalls, then gather 3 Monster Materials from fallen foes.',
+    dialoguePrompt:
+      '"Ah, just the hero I needed! Our caravan needs monster materials for potion crafting and armor repairs. Bring back 3 and I will reward you handsomely."',
+    objectives: [
+      {
+        id: 'talk_elara',
+        label: 'Talk to Merchant Elara in Town',
+        kind: 'talk_npc',
+        targetNpcRole: 'merchant',
+        target: 1,
+        mapZoneKey: '0,0',
+      },
+      {
+        id: 'collect_mats',
+        label: 'Collect Monster Materials',
+        kind: 'collect',
+        target: 3,
+        mapZoneKey: '0,-1',
+      },
+    ],
+    rewardExp: 260,
+    rewardGold: 350,
     rewardItems: [{ classGearTier: 'rare', quantity: 1 }],
   },
   {
-    id: 'bane_of_orc_boss',
-    title: 'Bane of the Orc Boss',
+    id: 'main_frontier',
+    type: 'main',
+    title: 'Into the Frontier',
+    unlockLevel: 10,
+    giverRole: 'quest',
     giverName: 'Elder Kael',
-    repeatable: true,
     description:
-      'Vanquish the towering Ironhorn Orc Boss commanding the northern shrine. Earn renown, Gold, and class-matched Epic gear.',
+      'Pass through the East Gate into Whispering Woods (Lv. 11–20) and clear out 8 Frontier Monsters encroaching on the forest shrine.',
     objectives: [
-      { id: 'boss', label: 'Orc Boss Defeated', kind: 'kill_boss', target: 1 },
+      {
+        id: 'enter_woods',
+        label: 'Enter Whispering Woods (East)',
+        kind: 'visit_zone',
+        targetZoneKey: '1,0',
+        target: 1,
+        mapZoneKey: '1,0',
+      },
+      {
+        id: 'kill_woods',
+        label: 'Defeat Frontier Monsters',
+        kind: 'kill',
+        targetZoneKey: '1,0',
+        target: 8,
+        mapZoneKey: '1,0',
+      },
     ],
-    rewardExp: 600,
-    rewardGold: 750,
+    rewardExp: 500,
+    rewardGold: 600,
     rewardItems: [{ classGearTier: 'epic', quantity: 1 }],
+  },
+  {
+    id: 'main_warlord',
+    type: 'main',
+    title: 'Bane of the Warlord',
+    unlockLevel: 15,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Venture through the South Gate into Crimson Ruins (Lv. 21–30) and vanquish the Ironhorn Orc Warlord Boss.',
+    objectives: [
+      {
+        id: 'enter_crimson',
+        label: 'Enter Crimson Ruins (South)',
+        kind: 'visit_zone',
+        targetZoneKey: '0,1',
+        target: 1,
+        mapZoneKey: '0,1',
+      },
+      {
+        id: 'kill_boss',
+        label: 'Defeat Ironhorn Orc Warlord',
+        kind: 'kill',
+        requireBoss: true,
+        targetZoneKey: '0,1',
+        target: 1,
+        mapZoneKey: '0,1',
+      },
+    ],
+    rewardExp: 1000,
+    rewardGold: 1200,
+    rewardItems: [{ classGearTier: 'legend', quantity: 1 }],
+  },
+
+  // ============================================================================
+  // 2. SIDE QUESTS (ONE-TIME ONLY, MUST BE MANUALLY ACCEPTED FROM NPC)
+  // ============================================================================
+  {
+    id: 'side_north_gate',
+    type: 'side',
+    title: 'Clearing the North Road',
+    unlockLevel: 1,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Traveling merchants report ambushers right outside the North Gate. Clear 6 monsters in Emerald Meadow to reopen trade.',
+    dialoguePrompt:
+      '"If you have time to spare, adventurer, the North Road needs clearing. I can spare potions and coin for your trouble."',
+    objectives: [
+      {
+        id: 'kill_north',
+        label: 'Defeat Emerald Meadow Monsters',
+        kind: 'kill',
+        targetZoneKey: '0,-1',
+        target: 6,
+        mapZoneKey: '0,-1',
+      },
+    ],
+    rewardExp: 140,
+    rewardGold: 180,
+    rewardItems: [{ itemId: 'mana_potion', quantity: 3 }],
+  },
+  {
+    id: 'side_forge_order',
+    type: 'side',
+    title: "Doran's Tempered Steel",
+    unlockLevel: 3,
+    giverRole: 'blacksmith',
+    giverName: 'Blacksmith Doran',
+    description:
+      'Blacksmith Doran wants to test your smithing discipline. Collect 4 Monster Materials and enhance any gear to +2.',
+    dialoguePrompt:
+      '"A +1 edge is only the beginning! Gather materials and forge a piece of gear to +2, and I will share my personal ingot stash."',
+    objectives: [
+      {
+        id: 'collect_order',
+        label: 'Collect Monster Materials',
+        kind: 'collect',
+        target: 4,
+        mapZoneKey: '0,-1',
+      },
+      {
+        id: 'enhance_2',
+        label: 'Enhance any gear to +2',
+        kind: 'enhance',
+        minEnhanceLevel: 2,
+        target: 1,
+        mapZoneKey: '0,0',
+      },
+    ],
+    rewardExp: 240,
+    rewardGold: 300,
+    rewardItems: [{ itemId: 'iron_ingot', quantity: 4 }],
+  },
+  {
+    id: 'side_highland_scout',
+    type: 'side',
+    title: 'Echoes of the Highlands',
+    unlockLevel: 15,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Strange crystal tremors have begun beyond the West Gate. Explore Misty Highlands (Lv. 31–40) and defeat 5 Highland Monsters.',
+    dialoguePrompt:
+      '"Only seasoned champions survive the West Gate. Scout Misty Highlands and bring word of the crystal guardians."',
+    objectives: [
+      {
+        id: 'enter_highlands',
+        label: 'Enter Misty Highlands (West)',
+        kind: 'visit_zone',
+        targetZoneKey: '-1,0',
+        target: 1,
+        mapZoneKey: '-1,0',
+      },
+      {
+        id: 'kill_highlands',
+        label: 'Defeat Highland Monsters',
+        kind: 'kill',
+        targetZoneKey: '-1,0',
+        target: 5,
+        mapZoneKey: '-1,0',
+      },
+    ],
+    rewardExp: 900,
+    rewardGold: 1000,
+    rewardItems: [{ classGearTier: 'epic', quantity: 1 }],
+  },
+
+  // ============================================================================
+  // 3. DAILY QUESTS (ONLY REPEATABLE CATEGORY — RESETS ONCE PER LOCAL DAY)
+  // ============================================================================
+  {
+    id: 'daily_meadow_patrol',
+    type: 'daily',
+    title: '[Daily] Meadow Patrol',
+    unlockLevel: 1,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Daily Sanctuary Duty: Patrol Emerald Meadow (North) and defeat 8 monsters. Resets every calendar day.',
+    objectives: [
+      {
+        id: 'kill_patrol',
+        label: 'Defeat Emerald Meadow Monsters',
+        kind: 'kill',
+        targetZoneKey: '0,-1',
+        target: 8,
+        mapZoneKey: '0,-1',
+      },
+    ],
+    rewardExp: 180,
+    rewardGold: 240,
+    rewardItems: [{ itemId: 'health_potion', quantity: 2 }],
+  },
+  {
+    id: 'daily_frontier_bounty',
+    type: 'daily',
+    title: '[Daily] Frontier Bounty',
+    unlockLevel: 8,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Daily Frontier Contract: Thin the monsters of Whispering Woods (East, Lv. 11–20) by defeating 10 foes.',
+    objectives: [
+      {
+        id: 'kill_frontier_daily',
+        label: 'Defeat Whispering Woods Monsters',
+        kind: 'kill',
+        targetZoneKey: '1,0',
+        target: 10,
+        mapZoneKey: '1,0',
+      },
+    ],
+    rewardExp: 420,
+    rewardGold: 520,
+    rewardItems: [{ itemId: 'iron_ingot', quantity: 3 }],
+  },
+  {
+    id: 'daily_boss_hunter',
+    type: 'daily',
+    title: '[Daily] Boss Hunter',
+    unlockLevel: 12,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Daily Warlord Bounty: Enter Crimson Ruins (South, Lv. 21–30) and defeat 1 Ironhorn Orc Warlord Boss.',
+    objectives: [
+      {
+        id: 'kill_boss_daily',
+        label: 'Defeat Orc Warlord Boss',
+        kind: 'kill',
+        requireBoss: true,
+        targetZoneKey: '0,1',
+        target: 1,
+        mapZoneKey: '0,1',
+      },
+    ],
+    rewardExp: 750,
+    rewardGold: 900,
+    rewardItems: [{ classGearTier: 'rare', quantity: 1 }],
   },
 ];
 
@@ -141,46 +487,60 @@ export function resolveRewardItemDef(
 ): ItemDefinition | null {
   const id =
     spec.itemId ??
-    (spec.classGearTier === 'epic'
-      ? CLASS_EPIC_REWARD[role]
-      : spec.classGearTier === 'rare'
-        ? CLASS_RARE_REWARD[role]
-        : null);
+    (spec.classGearTier === 'legend'
+      ? CLASS_LEGEND_REWARD[role]
+      : spec.classGearTier === 'epic'
+        ? CLASS_EPIC_REWARD[role]
+        : spec.classGearTier === 'rare'
+          ? CLASS_RARE_REWARD[role]
+          : null);
   return id ? getItemDef(id) : null;
 }
 
 /**
- * Manages Aetheria MMORPG Quests, automatic combat/loot/blacksmith progress hooks,
- * HUD Mini-Tracker active quest tracking, Elder Kael overhead marker state,
- * and unified `aetheria_mmorpg_save_v1` persistence.
+ * Overhauled 3-Tier MMORPG Quest System:
+ * - Main Quests (`type: 'main'`): strictly one-time, auto-unlock on level threshold, supports `talk_npc` & `visit_zone`.
+ * - Side Quests (`type: 'side'`): strictly one-time, NPC-initiated only (never auto-accepted).
+ * - Daily Quests (`type: 'daily'`): ONLY repeatable category, tracked by local `YYYY-MM-DD` date.
  */
 export class QuestSystem {
-  private states = new Map<string, QuestRuntimeState>();
+  private completedQuestIds = new Set<string>();
+  private dailyCompletedDate: Record<string, string> = {};
+  private activeStates = new Map<
+    string,
+    { status: 'active' | 'ready'; progress: Record<string, number> }
+  >();
+  private completions = new Map<string, number>();
   private trackedQuestId: string | null = null;
   private readonly listeners = new Set<() => void>();
+  private dateProvider: () => string = () => getLocalDateKey();
 
   constructor(private readonly progression: ProgressionSystem) {
-    this.initDefaultStates();
     this.progression.attachQuestSerializer(() => this.serialize());
     this.deserialize(this.progression.getLoadedQuestsData());
+    if (this.progression.character) {
+      this.syncAutoUnlockMainQuests(this.progression.character.level, false);
+    }
   }
 
-  private initDefaultStates(): void {
-    this.states.clear();
-    for (const def of QUEST_CATALOG) {
-      const progress: Record<string, number> = {};
-      for (const obj of def.objectives) progress[obj.id] = 0;
-      this.states.set(def.id, {
-        status: 'available',
-        progress,
-        completions: 0,
-      });
-    }
-    this.trackedQuestId = null;
+  /** Optional date override for deterministic daily-reset testing */
+  setDateProvider(fn: () => string): void {
+    this.dateProvider = fn;
+  }
+
+  getTodayKey(): string {
+    return this.dateProvider();
   }
 
   reset(): void {
-    this.initDefaultStates();
+    this.completedQuestIds.clear();
+    this.dailyCompletedDate = {};
+    this.activeStates.clear();
+    this.completions.clear();
+    this.trackedQuestId = null;
+    if (this.progression.character) {
+      this.syncAutoUnlockMainQuests(this.progression.character.level, false);
+    }
     this.emitChange();
   }
 
@@ -197,18 +557,59 @@ export class QuestSystem {
     return QUEST_CATALOG.find((q) => q.id === questId) ?? null;
   }
 
+  getCompletedQuestIds(): string[] {
+    return [...this.completedQuestIds];
+  }
+
+  getDailyCompletedDateMap(): Record<string, string> {
+    return { ...this.dailyCompletedDate };
+  }
+
   getQuestState(questId: string): QuestRuntimeState {
-    let st = this.states.get(questId);
-    if (!st) {
-      const def = this.getQuestDef(questId);
-      const progress: Record<string, number> = {};
-      if (def) {
-        for (const obj of def.objectives) progress[obj.id] = 0;
-      }
-      st = { status: 'available', progress, completions: 0 };
-      this.states.set(questId, st);
+    const def = this.getQuestDef(questId);
+    const completions = this.completions.get(questId) ?? 0;
+    if (!def) {
+      return { status: 'locked', progress: {}, completions: 0 };
     }
-    return st;
+
+    const active = this.activeStates.get(questId);
+    if (active) {
+      return {
+        status: active.status,
+        progress: { ...active.progress },
+        completions,
+      };
+    }
+
+    const emptyProgress: Record<string, number> = {};
+    for (const obj of def.objectives) emptyProgress[obj.id] = 0;
+
+    if (def.type === 'main' || def.type === 'side') {
+      if (this.completedQuestIds.has(questId)) {
+        const doneProgress: Record<string, number> = {};
+        for (const obj of def.objectives) doneProgress[obj.id] = obj.target;
+        return { status: 'completed', progress: doneProgress, completions };
+      }
+      const heroLvl = this.progression.character?.level ?? 1;
+      const prereqMet = !def.prereqQuestId || this.completedQuestIds.has(def.prereqQuestId);
+      if (heroLvl < def.unlockLevel || !prereqMet) {
+        return { status: 'locked', progress: emptyProgress, completions };
+      }
+      return { status: 'available', progress: emptyProgress, completions };
+    }
+
+    // Daily quest
+    const today = this.getTodayKey();
+    if (this.dailyCompletedDate[questId] === today) {
+      const doneProgress: Record<string, number> = {};
+      for (const obj of def.objectives) doneProgress[obj.id] = obj.target;
+      return { status: 'completed_today', progress: doneProgress, completions };
+    }
+    const heroLvl = this.progression.character?.level ?? 1;
+    if (heroLvl < def.unlockLevel) {
+      return { status: 'locked', progress: emptyProgress, completions };
+    }
+    return { status: 'available', progress: emptyProgress, completions };
   }
 
   getAllQuests(): Array<{ def: QuestDefinition; state: QuestRuntimeState }> {
@@ -218,31 +619,130 @@ export class QuestSystem {
     }));
   }
 
-  /** Priority: Glowing Gold `?` (ready to claim) > Gold `!` (new available) > Silver `?` (in progress) */
-  getElderMarkerState(): ElderMarkerState {
-    let hasReady = false;
+  /**
+   * Automatically unlocks & activates level-eligible Main Quests without requiring an NPC visit first.
+   * Returns any newly unlocked Main Quests so callers can show a golden toast banner.
+   */
+  syncAutoUnlockMainQuests(heroLevel: number, persist = true): QuestDefinition[] {
+    const unlocked: QuestDefinition[] = [];
+    let dirty = false;
+
+    for (const def of QUEST_CATALOG) {
+      if (def.type !== 'main') continue;
+      if (this.completedQuestIds.has(def.id)) continue;
+      if (this.activeStates.has(def.id)) continue;
+      if (heroLevel < def.unlockLevel) continue;
+      if (def.prereqQuestId && !this.completedQuestIds.has(def.prereqQuestId)) continue;
+
+      const progress: Record<string, number> = {};
+      for (const obj of def.objectives) progress[obj.id] = 0;
+
+      // If a visit_zone objective matches the player's current zone, auto-credit it
+      const curZoneKey = `${this.progression.currentZone.x},${this.progression.currentZone.y}`;
+      for (const obj of def.objectives) {
+        if (obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey) {
+          progress[obj.id] = obj.target;
+        }
+      }
+
+      const allDone = def.objectives.every((o) => (progress[o.id] ?? 0) >= o.target);
+      this.activeStates.set(def.id, {
+        status: allDone ? 'ready' : 'active',
+        progress,
+      });
+      unlocked.push(def);
+      dirty = true;
+
+      // Prioritize tracking the newest Main Quest if none tracked or tracked isn't a ready quest
+      const curTracked = this.getTrackedQuest();
+      if (!curTracked || (curTracked.def.type !== 'main' && curTracked.state.status !== 'ready')) {
+        this.trackedQuestId = def.id;
+      }
+    }
+
+    if (dirty) {
+      if (persist) this.progression.save();
+      this.emitChange();
+    }
+    return unlocked;
+  }
+
+  /** Per-NPC overhead marker priority: Ready `?` (Gold) > Active Talk `!`/`?` (Gold) > New Side/Daily `!` > Active `?` (Silver) */
+  getNpcMarkerState(role: QuestNpcRole): NpcMarkerState {
+    let hasClaim = false;
+    let hasTalk = false;
     let hasAvailable = false;
-    let hasActive = false;
+    let hasProgress = false;
 
     for (const def of QUEST_CATALOG) {
       const st = this.getQuestState(def.id);
-      if (st.status === 'ready') hasReady = true;
-      else if (st.status === 'available') hasAvailable = true;
-      else if (st.status === 'active') hasActive = true;
+      if (st.status === 'ready' && (def.giverRole === role || (role === 'quest' && def.type === 'main'))) {
+        hasClaim = true;
+      }
+      if (st.status === 'active') {
+        const needsTalkHere = def.objectives.some(
+          (o) => o.kind === 'talk_npc' && o.targetNpcRole === role && (st.progress[o.id] ?? 0) < o.target,
+        );
+        if (needsTalkHere) hasTalk = true;
+        if (def.giverRole === role) hasProgress = true;
+      }
+      if (st.status === 'available' && def.type !== 'main' && def.giverRole === role) {
+        hasAvailable = true;
+      }
     }
 
-    if (hasReady) return 'claim';
+    if (hasClaim) return 'claim';
+    if (hasTalk) return 'talk';
     if (hasAvailable) return 'available';
-    if (hasActive) return 'progress';
+    if (hasProgress) return 'progress';
     return 'none';
+  }
+
+  /** Legacy alias for Elder Kael overhead marker */
+  getElderMarkerState(): NpcMarkerState {
+    return this.getNpcMarkerState('quest');
   }
 
   getReadyQuestCount(): number {
     let count = 0;
-    for (const def of QUEST_CATALOG) {
-      if (this.getQuestState(def.id).status === 'ready') count++;
+    for (const st of this.activeStates.values()) {
+      if (st.status === 'ready') count++;
     }
     return count;
+  }
+
+  /** Map from grid zone key (`"0,0"`, `"0,-1"`, etc.) to active/ready quest titles pinned there */
+  getZoneQuestPins(): Map<string, Array<{ questId: string; title: string; type: QuestType; ready: boolean }>> {
+    const pins = new Map<string, Array<{ questId: string; title: string; type: QuestType; ready: boolean }>>();
+
+    for (const def of QUEST_CATALOG) {
+      const st = this.getQuestState(def.id);
+      if (st.status !== 'active' && st.status !== 'ready') continue;
+
+      const zoneKeys = new Set<string>();
+      if (st.status === 'ready') {
+        zoneKeys.add('0,0'); // Turn-in in Aetheria Town
+      } else {
+        for (const obj of def.objectives) {
+          if ((st.progress[obj.id] ?? 0) < obj.target) {
+            zoneKeys.add(obj.mapZoneKey);
+          }
+        }
+      }
+
+      for (const key of zoneKeys) {
+        const list = pins.get(key) ?? [];
+        list.push({
+          questId: def.id,
+          title: def.title,
+          type: def.type,
+          ready: st.status === 'ready',
+        });
+        pins.set(key, list);
+      }
+    }
+
+    return pins;
   }
 
   getTrackedQuest(): { def: QuestDefinition; state: QuestRuntimeState } | null {
@@ -253,20 +753,26 @@ export class QuestSystem {
         return { def, state: st };
       }
     }
-    // Auto-fallback: pick first ready quest, then first active quest
+    // Priority fallback: Ready Main -> Active Main -> Ready any -> Active any
+    const priorityOrder = (def: QuestDefinition, status: QuestStatus) => {
+      const typeScore = def.type === 'main' ? 0 : def.type === 'side' ? 10 : 20;
+      const readyScore = status === 'ready' ? 0 : 1;
+      return typeScore + readyScore;
+    };
+
+    let best: { def: QuestDefinition; state: QuestRuntimeState; score: number } | null = null;
     for (const def of QUEST_CATALOG) {
       const st = this.getQuestState(def.id);
-      if (st.status === 'ready') {
-        this.trackedQuestId = def.id;
-        return { def, state: st };
+      if (st.status !== 'active' && st.status !== 'ready') continue;
+      const score = priorityOrder(def, st.status);
+      if (!best || score < best.score) {
+        best = { def, state: st, score };
       }
     }
-    for (const def of QUEST_CATALOG) {
-      const st = this.getQuestState(def.id);
-      if (st.status === 'active') {
-        this.trackedQuestId = def.id;
-        return { def, state: st };
-      }
+
+    if (best) {
+      this.trackedQuestId = best.def.id;
+      return { def: best.def, state: best.state };
     }
     return null;
   }
@@ -282,18 +788,36 @@ export class QuestSystem {
     return true;
   }
 
+  /** Manually accept a Side or Daily quest from an NPC (Main quests auto-unlock) */
   acceptQuest(questId: string): { ok: boolean; message: string } {
     const def = this.getQuestDef(questId);
     if (!def) return { ok: false, message: 'Quest not found.' };
     const st = this.getQuestState(questId);
+
+    if (st.status === 'completed') {
+      return { ok: false, message: 'This quest is one-time only and already completed.' };
+    }
+    if (st.status === 'completed_today') {
+      return { ok: false, message: 'Completed Today (Resets Tomorrow).' };
+    }
+    if (st.status === 'locked') {
+      return { ok: false, message: `Requires Level ${def.unlockLevel}.` };
+    }
     if (st.status !== 'available') {
-      return { ok: false, message: 'Quest is already active or completed.' };
+      return { ok: false, message: 'Quest is already active.' };
     }
 
-    st.status = 'active';
+    const progress: Record<string, number> = {};
+    const curZoneKey = `${this.progression.currentZone.x},${this.progression.currentZone.y}`;
     for (const obj of def.objectives) {
-      st.progress[obj.id] = 0;
+      progress[obj.id] = obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey ? obj.target : 0;
     }
+
+    const allDone = def.objectives.every((o) => (progress[o.id] ?? 0) >= o.target);
+    this.activeStates.set(def.id, {
+      status: allDone ? 'ready' : 'active',
+      progress,
+    });
 
     if (!this.trackedQuestId || !this.getTrackedQuest()) {
       this.trackedQuestId = def.id;
@@ -310,11 +834,12 @@ export class QuestSystem {
     const def = this.getQuestDef(questId);
     if (!def) return { ok: false, message: 'Quest not found.' };
     const st = this.getQuestState(questId);
+
     if (st.status !== 'ready') {
       return { ok: false, message: 'Quest objectives are not yet complete.' };
     }
 
-    // Verify bag capacity for reward items first
+    // Verify bag space for item rewards
     for (const spec of def.rewardItems) {
       const itemDef = resolveRewardItemDef(spec, ch.role);
       if (itemDef && !this.progression.canFitItem(itemDef.id, spec.quantity)) {
@@ -344,18 +869,24 @@ export class QuestSystem {
       }
     }
 
-    st.completions++;
-    if (def.repeatable) {
-      st.status = 'available';
-      for (const obj of def.objectives) st.progress[obj.id] = 0;
+    // Finalize strict category completion rules
+    this.activeStates.delete(questId);
+    this.completions.set(questId, (this.completions.get(questId) ?? 0) + 1);
+
+    if (def.type === 'daily') {
+      this.dailyCompletedDate[questId] = this.getTodayKey();
     } else {
-      st.status = 'completed';
+      // Main & Side are strictly one-time only
+      this.completedQuestIds.add(questId);
     }
 
     if (this.trackedQuestId === questId) {
       this.trackedQuestId = null;
-      this.getTrackedQuest(); // Auto-select next active quest if any
     }
+
+    // Check if completing this quest or leveling up unlocks new Main Quests
+    const newlyUnlockedMain = this.syncAutoUnlockMainQuests(ch.level, false);
+    this.getTrackedQuest();
 
     this.progression.save();
     this.emitChange();
@@ -366,61 +897,101 @@ export class QuestSystem {
       message: `Quest Completed: ${def.title}! (${rewardSummary})`,
       rewardSummary,
       levelUp,
+      newlyUnlockedMain,
     };
   }
 
-  /** Hook called by CombatSystem / main when an enemy is slain */
-  onEnemyKilled(isBoss: boolean): QuestUpdateNotice[] {
-    return this.advanceObjectives(isBoss ? 'kill_boss' : 'kill_goblin', 1);
+  /** Hook: Player speaks with an NPC (`quest` Elder Kael, `merchant` Elara, `blacksmith` Doran) */
+  onTalkToNpc(role: QuestNpcRole): QuestUpdateNotice[] {
+    return this.advanceMatchingObjectives((obj) => obj.kind === 'talk_npc' && obj.targetNpcRole === role, 1);
   }
 
-  /** Hook called by LootSystem when the player picks up a monster material */
+  /** Hook: Player enters a world grid zone (`"0,0"`, `"0,-1"`, `"1,0"`, `"0,1"`, `"-1,0"`) */
+  onEnterZone(zoneKey: string): QuestUpdateNotice[] {
+    return this.advanceMatchingObjectives(
+      (obj) => obj.kind === 'visit_zone' && obj.targetZoneKey === zoneKey,
+      1,
+    );
+  }
+
+  /** Hook: Enemy slain in `zoneKey` */
+  onEnemyKilled(isBoss: boolean, zoneKey: string): QuestUpdateNotice[] {
+    return this.advanceMatchingObjectives((obj) => {
+      if (obj.kind !== 'kill') return false;
+      if (obj.requireBoss && !isBoss) return false;
+      if (obj.targetZoneKey && obj.targetZoneKey !== zoneKey) return false;
+      return true;
+    }, 1);
+  }
+
+  /** Hook: Monster material picked up */
   onMaterialCollected(itemId: string, quantity = 1): QuestUpdateNotice[] {
     const def = getItemDef(itemId);
     if (!def || def.category !== 'material') return [];
-    return this.advanceObjectives('collect_material', Math.max(1, quantity));
+    return this.advanceMatchingObjectives((obj) => obj.kind === 'collect', Math.max(1, quantity));
   }
 
-  /** Hook called by BlacksmithModal when an enhancement succeeds */
+  /** Hook: Gear enhanced at Blacksmith Doran */
   onGearEnhanced(newLevel: number): QuestUpdateNotice[] {
     if (newLevel < 1) return [];
-    return this.advanceObjectives('enhance_gear', 1);
+    return this.advanceMatchingObjectives(
+      (obj) => obj.kind === 'enhance' && newLevel >= (obj.minEnhanceLevel ?? 1),
+      1,
+    );
   }
 
-  private advanceObjectives(kind: QuestObjectiveKind, delta: number): QuestUpdateNotice[] {
+  /** Check if an NPC has an active `talk_npc` objective or ready quest or available side quest */
+  getRelevantQuestsForNpc(role: QuestNpcRole): Array<{ def: QuestDefinition; state: QuestRuntimeState }> {
+    return this.getAllQuests().filter(({ def, state }) => {
+      if (role === 'quest') {
+        // Elder Kael shows all non-locked quests (Main, Side, Daily) so he's the central Quest Hub
+        return state.status !== 'locked';
+      }
+      const isGiver = def.giverRole === role;
+      const hasTalk = def.objectives.some((o) => o.kind === 'talk_npc' && o.targetNpcRole === role);
+      return (isGiver || hasTalk) && state.status !== 'locked';
+    });
+  }
+
+  private advanceMatchingObjectives(
+    predicate: (obj: QuestObjectiveDef) => boolean,
+    delta: number,
+  ): QuestUpdateNotice[] {
     const notices: QuestUpdateNotice[] = [];
     let dirty = false;
 
     for (const def of QUEST_CATALOG) {
-      const st = this.getQuestState(def.id);
-      if (st.status !== 'active') continue;
+      const active = this.activeStates.get(def.id);
+      if (!active || active.status !== 'active') continue;
 
       let updatedObj: QuestObjectiveDef | null = null;
       for (const obj of def.objectives) {
-        if (obj.kind !== kind) continue;
-        const cur = st.progress[obj.id] ?? 0;
+        if (!predicate(obj)) continue;
+        const cur = active.progress[obj.id] ?? 0;
         if (cur >= obj.target) continue;
-        st.progress[obj.id] = Math.min(obj.target, cur + delta);
+        active.progress[obj.id] = Math.min(obj.target, cur + delta);
         updatedObj = obj;
         dirty = true;
       }
 
       if (updatedObj) {
-        const allDone = def.objectives.every((o) => (st.progress[o.id] ?? 0) >= o.target);
+        const allDone = def.objectives.every((o) => (active.progress[o.id] ?? 0) >= o.target);
         if (allDone) {
-          st.status = 'ready';
+          active.status = 'ready';
           notices.push({
             questId: def.id,
             questTitle: def.title,
+            questType: def.type,
             becameReady: true,
-            summary: `Quest Ready: ${def.title} — Return to Elder Kael!`,
+            summary: `Quest Ready: ${def.title} — Claim your reward!`,
           });
         } else {
           notices.push({
             questId: def.id,
             questTitle: def.title,
+            questType: def.type,
             becameReady: false,
-            summary: `${def.title}: ${updatedObj.label} (${st.progress[updatedObj.id]}/${updatedObj.target})`,
+            summary: `${def.title}: ${updatedObj.label} (${active.progress[updatedObj.id]}/${updatedObj.target})`,
           });
         }
       }
@@ -433,49 +1004,80 @@ export class QuestSystem {
     return notices;
   }
 
-  serialize(): SerializedQuestSystem {
-    const statesObj: Record<string, QuestRuntimeState> = {};
-    for (const def of QUEST_CATALOG) {
-      const st = this.getQuestState(def.id);
-      statesObj[def.id] = {
-        status: st.status,
-        progress: { ...st.progress },
-        completions: st.completions,
-      };
+  serialize(): SerializedQuestSystemV2 {
+    const activeObj: SerializedQuestSystemV2['activeStates'] = {};
+    for (const [id, st] of this.activeStates.entries()) {
+      activeObj[id] = { status: st.status, progress: { ...st.progress } };
+    }
+    const compObj: Record<string, number> = {};
+    for (const [id, c] of this.completions.entries()) {
+      if (c > 0) compObj[id] = c;
     }
     return {
+      version: 2,
       trackedQuestId: this.trackedQuestId,
-      states: statesObj,
+      completedQuestIds: [...this.completedQuestIds],
+      dailyCompletedDate: { ...this.dailyCompletedDate },
+      activeStates: activeObj,
+      completions: compObj,
     };
   }
 
   deserialize(raw: unknown): void {
-    this.initDefaultStates();
+    this.completedQuestIds.clear();
+    this.dailyCompletedDate = {};
+    this.activeStates.clear();
+    this.completions.clear();
+    this.trackedQuestId = null;
+
     if (!raw || typeof raw !== 'object') return;
-    const data = raw as Partial<SerializedQuestSystem>;
-    if (data.states && typeof data.states === 'object') {
-      for (const def of QUEST_CATALOG) {
-        const saved = data.states[def.id];
-        if (!saved || typeof saved !== 'object') continue;
-        const validStatuses: QuestStatus[] = ['available', 'active', 'ready', 'completed'];
-        const status: QuestStatus = validStatuses.includes(saved.status)
-          ? saved.status
-          : 'available';
-        const progress: Record<string, number> = {};
-        for (const obj of def.objectives) {
-          const val = saved.progress?.[obj.id];
-          progress[obj.id] =
-            typeof val === 'number' && Number.isFinite(val)
-              ? Math.max(0, Math.min(obj.target, Math.floor(val)))
-              : 0;
+    const data = raw as Partial<SerializedQuestSystemV2>;
+
+    // Backward-compatible: ignore old v1 quest IDs gracefully and start fresh Main auto-unlocks
+    if (data.version !== 2) return;
+
+    if (Array.isArray(data.completedQuestIds)) {
+      for (const id of data.completedQuestIds) {
+        if (typeof id === 'string' && this.getQuestDef(id)) {
+          this.completedQuestIds.add(id);
         }
-        const completions =
-          typeof saved.completions === 'number' && Number.isFinite(saved.completions)
-            ? Math.max(0, Math.floor(saved.completions))
-            : 0;
-        this.states.set(def.id, { status, progress, completions });
       }
     }
+
+    if (data.dailyCompletedDate && typeof data.dailyCompletedDate === 'object') {
+      for (const [id, dateStr] of Object.entries(data.dailyCompletedDate)) {
+        if (typeof dateStr === 'string' && this.getQuestDef(id)) {
+          this.dailyCompletedDate[id] = dateStr;
+        }
+      }
+    }
+
+    if (data.completions && typeof data.completions === 'object') {
+      for (const [id, count] of Object.entries(data.completions)) {
+        if (typeof count === 'number' && Number.isFinite(count) && count > 0) {
+          this.completions.set(id, Math.floor(count));
+        }
+      }
+    }
+
+    if (data.activeStates && typeof data.activeStates === 'object') {
+      for (const [id, st] of Object.entries(data.activeStates)) {
+        const def = this.getQuestDef(id);
+        if (!def || !st || typeof st !== 'object') continue;
+        if (this.completedQuestIds.has(id)) continue;
+        const status = st.status === 'ready' ? 'ready' : 'active';
+        const progress: Record<string, number> = {};
+        for (const obj of def.objectives) {
+          const v = st.progress?.[obj.id];
+          progress[obj.id] =
+            typeof v === 'number' && Number.isFinite(v)
+              ? Math.max(0, Math.min(obj.target, Math.floor(v)))
+              : 0;
+        }
+        this.activeStates.set(id, { status, progress });
+      }
+    }
+
     if (typeof data.trackedQuestId === 'string' && this.getQuestDef(data.trackedQuestId)) {
       this.trackedQuestId = data.trackedQuestId;
     } else {

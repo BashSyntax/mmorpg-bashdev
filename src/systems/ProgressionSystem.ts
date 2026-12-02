@@ -30,7 +30,7 @@ import {
 export type { JobType };
 
 export const SAVE_STORAGE_KEY = 'aetheria_mmorpg_save_v1';
-export const MAX_LEVEL = 30;
+export const MAX_LEVEL = 40;
 export const DEF_MITIGATION_K = 50;
 export const BAG_CAPACITY = 40;
 export const LOCKED_EXPANSION_SLOTS = 5;
@@ -291,6 +291,7 @@ export interface ActionResult {
 interface SerializedSingleCharSave {
   version: 2;
   gold: number;
+  currentZone?: { x: number; y: number };
   character: {
     name: string;
     role: PlayerClass;
@@ -369,6 +370,7 @@ export function applyDefenseMitigation(rawDamage: number, targetDef: number): nu
 export class ProgressionSystem {
   public gold = 0;
   public bagCapacity = BAG_CAPACITY;
+  public currentZone: { x: number; y: number } = { x: 0, y: 0 };
   public character: PlayerProgressionState | null = null;
   public inventory: InventorySlot[] = [];
 
@@ -391,6 +393,12 @@ export class ProgressionSystem {
   /** Raw quest payload read during `load()` for QuestSystem hydration */
   getLoadedQuestsData(): unknown {
     return this.loadedQuestsData;
+  }
+
+  /** Persist player's active world grid tile `(gridX, gridY)` */
+  setCurrentZone(x: number, y: number): void {
+    this.currentZone = { x: Math.round(x), y: Math.round(y) };
+    this.save();
   }
 
   get hasCharacter(): boolean {
@@ -445,6 +453,7 @@ export class ProgressionSystem {
     }
 
     this.gold = 100;
+    this.currentZone = { x: 0, y: 0 };
     this.loadedQuestsData = null;
     this.character = {
       name,
@@ -1541,6 +1550,7 @@ export class ProgressionSystem {
       const payload: SerializedSingleCharSave = {
         version: 2,
         gold: this.gold,
+        currentZone: { x: this.currentZone.x, y: this.currentZone.y },
         character: {
           name: ch.name,
           role: ch.role,
@@ -1613,6 +1623,21 @@ export class ProgressionSystem {
         typeof parsed.gold === 'number' && Number.isFinite(parsed.gold)
           ? Math.max(0, Math.round(parsed.gold))
           : 0;
+
+      if (
+        parsed.currentZone &&
+        typeof parsed.currentZone.x === 'number' &&
+        typeof parsed.currentZone.y === 'number' &&
+        Number.isFinite(parsed.currentZone.x) &&
+        Number.isFinite(parsed.currentZone.y)
+      ) {
+        this.currentZone = {
+          x: Math.round(parsed.currentZone.x),
+          y: Math.round(parsed.currentZone.y),
+        };
+      } else {
+        this.currentZone = { x: 0, y: 0 };
+      }
 
       const loadedEquipment = createEmptyEquipment();
       const loadedLocks = createEmptyEquipmentLocks();
@@ -1709,6 +1734,7 @@ export class ProgressionSystem {
       }
     }
     this.gold = 0;
+    this.currentZone = { x: 0, y: 0 };
     this.character = null;
     this.inventory = [];
     this.loadedQuestsData = null;

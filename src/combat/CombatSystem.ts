@@ -6,7 +6,7 @@ import type { Entity } from '../entities/Entity';
 import type { Player, PlayerActionRequest } from '../entities/Player';
 import type { Enemy, EnemyAttackEvent } from '../entities/Enemy';
 import type { StatusType } from './StatusEffects';
-import type { ArenaWorld } from '../world/ArenaWorld';
+import type { WorldManager } from '../world/WorldManager';
 import { applyDefenseMitigation } from '../systems/ProgressionSystem';
 
 export interface FloatingNumberEvent {
@@ -156,7 +156,7 @@ export class CombatSystem {
     return best;
   }
 
-  handlePlayerAction(action: PlayerActionRequest, enemies: Enemy[], world?: ArenaWorld): void {
+  handlePlayerAction(action: PlayerActionRequest, enemies: Enemy[], world?: WorldManager): void {
     const actor = action.actor;
 
     if (action.type === 'no-mp') {
@@ -1093,7 +1093,7 @@ export class CombatSystem {
     actor: Player,
     direction: THREE.Vector3,
     enemies: Enemy[],
-    world?: ArenaWorld,
+    world?: WorldManager,
   ): void {
     const startPos = actor.position.clone();
     this.audio.playDash();

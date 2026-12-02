@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OUTLINES, PALETTE, type Ramp4 } from '../assets/Palette';
 import { createPixelCanvas, PixelPainter } from '../assets/PixelCanvas';
 import type { GameAssets } from '../assets/PixelArtGenerator';
-import type { ArenaWorld } from '../world/ArenaWorld';
+import type { WorldManager } from '../world/WorldManager';
 
 export type NPCRole = 'merchant' | 'blacksmith' | 'quest';
 
@@ -459,14 +459,13 @@ export class WorldNPC {
 }
 
 /**
- * Spawns the 3 interactive Sanctuary Hub NPCs in the safe southern starter clearing:
- * - Merchant Elara (West)
- * - Elder Kael (South-Center)
- * - Blacksmith Doran (East)
+ * Spawns the 3 interactive Town NPCs in front of their respective Aetheria Town `(0, 0)` buildings:
+ * - Merchant Elara (SW Market Stalls)
+ * - Elder Kael (NW Guild Hall)
+ * - Blacksmith Doran (NE Blacksmith Forge)
  */
 export function createSanctuaryNPCs(
   scene: THREE.Scene,
-  world: ArenaWorld,
   assets: GameAssets,
 ): WorldNPC[] {
   const defs: NPCDefinition[] = [
@@ -476,7 +475,7 @@ export function createSanctuaryNPCs(
       name: 'Merchant Elara',
       shortName: 'Elara',
       badgeText: '🪙 Shop',
-      position: new THREE.Vector3(-4.4, 0.08, 7.8),
+      position: new THREE.Vector3(-7.2, 0.08, 4.2),
       interactRadius: 3.1,
       auraColor: 0x52e5b2,
     },
@@ -486,7 +485,7 @@ export function createSanctuaryNPCs(
       name: 'Elder Kael',
       shortName: 'Elder Kael',
       badgeText: 'Quests',
-      position: new THREE.Vector3(0.0, 0.08, 9.8),
+      position: new THREE.Vector3(-7.2, 0.08, -4.4),
       interactRadius: 3.1,
       auraColor: 0xffd75e,
     },
@@ -496,7 +495,7 @@ export function createSanctuaryNPCs(
       name: 'Blacksmith Doran',
       shortName: 'Doran',
       badgeText: '⚒️ Enhance',
-      position: new THREE.Vector3(4.4, 0.08, 7.8),
+      position: new THREE.Vector3(7.2, 0.08, -4.4),
       interactRadius: 3.1,
       auraColor: 0xff9b42,
     },
@@ -506,8 +505,18 @@ export function createSanctuaryNPCs(
   for (const def of defs) {
     const npc = new WorldNPC(def, assets);
     scene.add(npc.group);
-    world.obstacles.push({ x: def.position.x, z: def.position.z, radius: 0.56 });
     npcs.push(npc);
   }
   return npcs;
+}
+
+/** Register Town NPC circle collisions & visibility for the current zone */
+export function syncNPCsForZone(npcs: WorldNPC[], world: WorldManager): void {
+  const inTown = world.currentZone.isSafeZone;
+  for (const npc of npcs) {
+    npc.group.visible = inTown;
+    if (inTown) {
+      world.obstacles.push({ x: npc.position.x, z: npc.position.z, radius: 0.56 });
+    }
+  }
 }

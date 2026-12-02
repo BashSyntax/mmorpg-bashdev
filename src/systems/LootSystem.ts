@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { VfxAssets } from '../assets/VfxTexturePainter';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
-import type { ArenaWorld } from '../world/ArenaWorld';
+import type { WorldManager } from '../world/WorldManager';
 import { getItemDef, type ItemRarity } from './Items';
 import type { ProgressionSystem } from './ProgressionSystem';
 
@@ -193,26 +193,44 @@ export class LootSystem {
         quantity: 1,
       });
     } else {
-      // Goblin Raider: Gold + reliable forging material + chance for Health/Mana Potion & Gear
-      payloads.push({ kind: 'gold', amount: randInt(20, 36) });
+      // Scale Gold, Potion tier, Material tier, and Gear rarity by monster zoneTier (1..4)
+      const tier = enemy.zoneTier;
+      const goldMin = 18 * tier;
+      const goldMax = 34 * tier;
+      payloads.push({ kind: 'gold', amount: randInt(goldMin, goldMax) });
 
-      // Guaranteed monster material drop (Iron Ingot / Bone Fang / Glowing Blue Herb)
-      payloads.push({ kind: 'item', itemId: pickRandom(GOBLIN_MATERIAL_WEIGHTED), quantity: 1 });
+      // Guaranteed monster material drop (higher tiers bias toward Bone Fang & Glowing Blue Herb)
+      const matPool =
+        tier >= 3
+          ? (['iron_ingot', 'beast_fang', 'mana_herb', 'mana_herb'] as const)
+          : tier === 2
+            ? (['iron_ingot', 'beast_fang', 'beast_fang', 'mana_herb'] as const)
+            : GOBLIN_MATERIAL_WEIGHTED;
+      payloads.push({ kind: 'item', itemId: pickRandom(matPool), quantity: tier >= 3 ? 2 : 1 });
 
       if (Math.random() < 0.65) {
+        const useGreater = tier >= 3 && Math.random() < 0.55;
         payloads.push({
           kind: 'item',
-          itemId: Math.random() < 0.55 ? 'health_potion' : 'mana_potion',
+          itemId: useGreater
+            ? Math.random() < 0.55
+              ? 'greater_health_potion'
+              : 'greater_mana_potion'
+            : Math.random() < 0.55
+              ? 'health_potion'
+              : 'mana_potion',
           quantity: 1,
         });
       }
 
-      if (Math.random() < 0.48) {
-        payloads.push({
-          kind: 'item',
-          itemId: pickRandom(GOBLIN_GEAR_POOL),
-          quantity: 1,
-        });
+      if (Math.random() < 0.48 + tier * 0.06) {
+        if (tier >= 4 && Math.random() < 0.22) {
+          payloads.push({ kind: 'item', itemId: pickRandom(BOSS_LEGEND_POOL), quantity: 1 });
+        } else if (tier >= 3 || (tier === 2 && Math.random() < 0.45)) {
+          payloads.push({ kind: 'item', itemId: pickRandom(BOSS_GEAR_POOL), quantity: 1 });
+        } else {
+          payloads.push({ kind: 'item', itemId: pickRandom(GOBLIN_GEAR_POOL), quantity: 1 });
+        }
       }
     }
 
@@ -333,7 +351,7 @@ export class LootSystem {
     });
   }
 
-  update(dt: number, player: Player, camera: THREE.Camera, world: ArenaWorld): void {
+  update(dt: number, player: Player, camera: THREE.Camera, world: WorldManager): void {
     const magnetRadius = 3.6;
     const pickupRadius = 0.78;
     const maxLifetime = 75;

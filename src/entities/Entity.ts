@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CharacterAtlasSet, GameAssets } from '../assets/PixelArtGenerator';
 import { SpriteAnimator } from '../core/SpriteAnimator';
 import { StatusController } from '../combat/StatusEffects';
-import type { ArenaWorld } from '../world/ArenaWorld';
+import type { WorldManager } from '../world/WorldManager';
 import { Direction8, resolveDirection8 } from './Direction8';
 
 export type Team = 'party' | 'enemy';
@@ -157,7 +157,7 @@ export class Entity {
     this.sprite.setEmissiveGlow(0x000000, 1.0);
   }
 
-  protected updateBase(dt: number, camera: THREE.Camera, world: ArenaWorld): void {
+  protected updateBase(dt: number, camera: THREE.Camera, world: WorldManager): void {
     this.animTime += dt;
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.hurtAnimTimer > 0) this.hurtAnimTimer = Math.max(0, this.hurtAnimTimer - dt);

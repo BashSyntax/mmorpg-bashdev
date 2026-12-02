@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CharacterAtlasSet, GameAssets } from '../assets/PixelArtGenerator';
 import type { InputManager } from '../core/Input';
-import type { ArenaWorld } from '../world/ArenaWorld';
+import type { WorldManager } from '../world/WorldManager';
 import {
   Direction8,
   direction8ToWorldVector,
@@ -162,7 +162,7 @@ export interface PlayerUpdateContext {
   dt: number;
   input: InputManager;
   camera: THREE.Camera;
-  world: ArenaWorld;
+  world: WorldManager;
   enemies: Enemy[];
   hasBrokenEnemyNearby: boolean;
   uiOpen: boolean;
@@ -261,8 +261,8 @@ export class Player extends Entity {
     this.customName = state.name;
     this.applyProgressionState(state, true);
 
-    // Spawn at Safe Town entrance (South Courtyard) facing North
-    this.position.set(0, 0.08, 7.2);
+    // Spawn cleanly in Aetheria Town Central Plaza (Alun-Alun) facing North
+    this.position.set(0, 0.08, 3.2);
     this.facingDir.set(0, 0, -1);
     this.direction8 = Direction8.N;
 
@@ -386,7 +386,7 @@ export class Player extends Entity {
     this.mp = this.maxMp;
     this.combatCooldownTimer = 0;
     this.status.clearAll();
-    this.position.set(0, 0.08, 7.2);
+    this.position.set(0, 0.08, 3.2);
     this.facingDir.set(0, 0, -1);
     this.direction8 = Direction8.N;
     this.velocity.set(0, 0, 0);

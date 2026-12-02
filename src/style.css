@@ -7892,3 +7892,744 @@ body,
     margin-bottom: 7px;
   }
 }
+
+
+/* ==========================================================================
+   GRID WORLD MULTI-ZONE PORTALS, TOP-RIGHT MINIMAP, 3×3 WORLD MAP MODAL,
+   AND OVERHAULED MAIN / SIDE / DAILY QUEST CATEGORIES
+   ========================================================================== */
+
+/* 1. Zone Transition Curtain & JRPG Zone Entry Banner */
+.hud-zone-fade {
+  position: fixed;
+  inset: 0;
+  background: #0d0806;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 45;
+  transition: opacity 0.2s ease;
+}
+
+.hud-zone-fade.is-fading {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.hud-zone-banner {
+  position: fixed;
+  top: 20%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 32px;
+  background: linear-gradient(90deg, transparent, rgba(24, 14, 9, 0.92) 18%, rgba(24, 14, 9, 0.92) 82%, transparent);
+  border-top: 1.5px solid rgba(216, 169, 86, 0.72);
+  border-bottom: 1.5px solid rgba(216, 169, 86, 0.72);
+  pointer-events: none;
+  z-index: 30;
+  text-align: center;
+}
+
+.hud-zone-banner.banner-show {
+  animation: zoneBannerAnim 2.6s ease-out forwards;
+}
+
+@keyframes zoneBannerAnim {
+  0% { opacity: 0; transform: translateX(-50%) translateY(8px) scale(0.96); }
+  12% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  80% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(1); }
+}
+
+.zone-banner-ornament {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: #e6b85c;
+}
+
+.zone-banner-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #fff5d6;
+  text-shadow: 0 2px 12px rgba(255, 210, 96, 0.55), 0 2px 2px #000;
+}
+
+.zone-banner-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #e8c776;
+}
+
+/* Town Recall 3s Cast Bar */
+.hud-recall-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 162px;
+  transform: translateX(-50%);
+  width: min(260px, 70vw);
+  padding: 7px 12px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(44, 27, 18, 0.94), rgba(22, 13, 8, 0.96));
+  border: 1.5px solid #ffd85c;
+  box-shadow: 0 0 0 1.5px #140b07, 0 8px 20px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: none;
+  z-index: 28;
+}
+
+.hud-recall-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  color: #fff3c4;
+  text-align: center;
+}
+
+.hud-recall-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(14, 8, 5, 0.9);
+  border: 1px solid rgba(216, 169, 86, 0.45);
+  overflow: hidden;
+}
+
+.hud-recall-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #52d9ff, #ffe278);
+  transition: width 0.08s linear;
+}
+
+/* 2. World-Projected Directional Portal Signs */
+.portal-world-sign {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(36, 22, 14, 0.92), rgba(18, 11, 7, 0.95));
+  border: 1.5px solid #62d9ff;
+  box-shadow: 0 0 12px rgba(98, 217, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+  will-change: transform;
+  z-index: 5;
+}
+
+.portal-world-sign.portal-town {
+  border-color: #ffe06b;
+  box-shadow: 0 0 12px rgba(255, 224, 107, 0.38), 0 4px 12px rgba(0, 0, 0, 0.72);
+}
+
+.portal-sign-main {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff5d6;
+  white-space: nowrap;
+}
+
+.portal-sign-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  color: #9be8ff;
+  white-space: nowrap;
+}
+
+.portal-world-sign.portal-town .portal-sign-sub {
+  color: #ffe285;
+}
+
+/* 3. Top-Right Square Minimap (Docked Cleanly Under ☰ Menu, Zero Overlap) */
+.hud-minimap-slot {
+  pointer-events: auto;
+}
+
+.hud-minimap-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.hud-minimap-frame {
+  position: relative;
+  width: 136px;
+  height: 136px;
+  padding: 0;
+  border-radius: 5px;
+  background: #1a120c;
+  border: 2px solid #d8a956;
+  box-shadow:
+    0 0 0 1.5px #140b07,
+    inset 0 0 0 1px rgba(255, 232, 160, 0.25),
+    0 8px 20px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.14s ease, transform 0.1s ease;
+}
+
+.hud-minimap-frame:hover {
+  border-color: #fff0a8;
+  transform: scale(1.02);
+}
+
+.hud-minimap-frame:active {
+  transform: scale(0.97);
+}
+
+.hud-minimap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.minimap-compass-n {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  border-radius: 2px;
+  background: rgba(16, 9, 5, 0.78);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #ffe278;
+  pointer-events: none;
+}
+
+.minimap-expand-icon {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  background: rgba(24, 14, 8, 0.88);
+  border: 1px solid rgba(216, 169, 86, 0.65);
+  color: #ffe8a3;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.hud-minimap-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: 136px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(38, 23, 14, 0.9), rgba(20, 12, 8, 0.94));
+  border: 1px solid rgba(216, 169, 86, 0.55);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+
+.minimap-zone-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fff3d2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.minimap-zone-lvl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+.minimap-zone-lvl.lvl-safe { color: #ffe278; }
+.minimap-zone-lvl.lvl-hunt { color: #7ee8ff; }
+.minimap-zone-lvl.lvl-boss { color: #ff7b89; }
+
+/* Mobile Landscape Compact Minimap (104×104px, Zero Overlap with Skill Arc & Menu) */
+@media (max-width: 920px), (max-height: 540px) {
+  .hud-minimap-frame {
+    width: 104px;
+    height: 104px;
+  }
+  .hud-minimap-meta {
+    width: 104px;
+    padding: 2px 4px;
+  }
+  .minimap-zone-name {
+    font-size: 9px;
+  }
+  .minimap-zone-lvl {
+    font-size: 8px;
+  }
+  .zone-banner-name {
+    font-size: 18px;
+  }
+  .hud-recall-bar {
+    bottom: 118px;
+  }
+}
+
+@media (max-height: 410px) {
+  .hud-minimap-frame {
+    width: 96px;
+    height: 96px;
+  }
+  .hud-minimap-meta {
+    width: 96px;
+  }
+}
+
+/* 4. Expandable 3×3 Square Grid World Map Modal (`M`) */
+.wmap-body {
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.9fr);
+}
+
+.wmap-grid-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-right: 1.5px solid rgba(216, 169, 86, 0.38);
+  background: radial-gradient(circle at 50% 48%, rgba(88, 56, 26, 0.3), rgba(18, 11, 7, 0.72) 74%);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.wmap-compass-rose {
+  font-family: Georgia, serif;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #e6be6a;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 169, 86, 0.4);
+  background: rgba(20, 12, 7, 0.78);
+}
+
+.wmap-grid-3x3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: min(420px, 100%);
+}
+
+.wmap-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(48, 30, 19, 0.9), rgba(24, 14, 9, 0.96));
+  border: 2px solid color-mix(in srgb, var(--zone-accent, #d8a956) 65%, #3a2414);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.55);
+  color: #fff3d2;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.wmap-tile:hover {
+  transform: translateY(-2px);
+  border-color: #fff0a8;
+}
+
+.wmap-tile.is-selected {
+  border-color: #fff2b2;
+  box-shadow: 0 0 0 2px #140b07, 0 0 18px rgba(255, 224, 107, 0.45);
+}
+
+.wmap-tile.is-current {
+  border: 2.5px solid #ffd700;
+  animation: questTrackerPulse 1.8s ease-in-out infinite;
+}
+
+.wmap-tile.theme-town {
+  background: radial-gradient(circle at 50% 40%, rgba(168, 118, 38, 0.42), rgba(34, 21, 12, 0.96));
+}
+.wmap-tile.theme-meadow {
+  background: radial-gradient(circle at 50% 40%, rgba(46, 132, 72, 0.42), rgba(18, 32, 22, 0.96));
+}
+.wmap-tile.theme-woods {
+  background: radial-gradient(circle at 50% 40%, rgba(36, 114, 132, 0.42), rgba(16, 28, 32, 0.96));
+}
+.wmap-tile.theme-crimson {
+  background: radial-gradient(circle at 50% 40%, rgba(158, 42, 42, 0.45), rgba(34, 14, 14, 0.96));
+}
+.wmap-tile.theme-highlands {
+  background: radial-gradient(circle at 50% 40%, rgba(114, 68, 178, 0.42), rgba(24, 18, 38, 0.96));
+}
+
+.wmap-tile.is-locked {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(24, 18, 14, 0.85) 0px,
+    rgba(24, 18, 14, 0.85) 6px,
+    rgba(32, 24, 19, 0.85) 6px,
+    rgba(32, 24, 19, 0.85) 12px
+  );
+  border: 1.5px dashed rgba(186, 152, 98, 0.28);
+  opacity: 0.72;
+}
+
+.wmap-cloud-fog {
+  font-size: 20px;
+  opacity: 0.6;
+}
+
+.wmap-locked-name {
+  font-family: Georgia, serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #a6957c;
+}
+
+.wmap-locked-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  color: #7d6f5c;
+  text-transform: uppercase;
+}
+
+.wmap-tile-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.wmap-tile-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fff4d8;
+  line-height: 1.15;
+}
+
+.wmap-tile-lvl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  color: var(--zone-accent, #ffe285);
+}
+
+.wmap-you-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffe278, #c48820);
+  color: #1c1006;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 900;
+}
+
+.wmap-quest-pin {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(24, 14, 6, 0.94);
+  border: 1.5px solid #ffd84a;
+  color: #ffd84a;
+  font-family: Georgia, serif;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wmap-quest-pin.is-ready {
+  background: #ffd700;
+  color: #1b1006;
+  box-shadow: 0 0 8px #ffd700;
+}
+
+.wmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 10.5px;
+  color: #ccb286;
+}
+
+.wmap-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lg-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.lg-dot.lg-you { background: #ffd700; box-shadow: 0 0 6px #ffd700; }
+.lg-dot.lg-quest { background: #52e5ff; }
+.lg-dot.lg-boss { background: #c855ff; }
+
+.wmap-inspector-col {
+  padding: 14px 16px;
+}
+
+.wmap-insp-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 9px;
+}
+
+.wmap-insp-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wmap-insp-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 19px;
+  font-weight: 800;
+  color: #fff2d1;
+}
+
+.wmap-coord-pill {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(18, 10, 6, 0.85);
+  border: 1px solid rgba(216, 169, 86, 0.45);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #e6c98e;
+}
+
+.wmap-bullet-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #f2e4c8;
+}
+
+.wmap-bullet-list li::before {
+  content: '◆ ';
+  color: #d8a956;
+  font-size: 9px;
+}
+
+.wmap-quest-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #fff2d1;
+  margin-top: 4px;
+}
+
+.wmap-insp-footer {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* 5. Overhauled Quest Modal Categories (MAIN / SIDE / DAILY) & NPC Dialogue */
+.quest-modal-header {
+  padding-right: 56px;
+}
+
+.quest-service-btn {
+  padding: 6px 12px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.quest-cat-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: rgba(22, 13, 8, 0.72);
+  border-bottom: 1px solid rgba(216, 169, 86, 0.3);
+  flex-shrink: 0;
+}
+
+.quest-cat-tab {
+  padding: 5px 12px;
+  border-radius: 4px;
+  background: rgba(44, 27, 17, 0.76);
+  border: 1px solid rgba(216, 169, 86, 0.3);
+  color: #cbb084;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.quest-cat-tab:hover {
+  border-color: #f0ca78;
+  color: #fff2d1;
+}
+
+.quest-cat-tab.is-active {
+  background: linear-gradient(180deg, #754b20, #462a10);
+  border-color: #ffe285;
+  color: #fff6d6;
+}
+
+.quest-cat-tab.tab-daily.is-active {
+  background: linear-gradient(180deg, #1b5c78, #10364a);
+  border-color: #62e4ff;
+  color: #d6f8ff;
+}
+
+.q-type-tag {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+}
+
+.q-type-tag.tag-main {
+  background: rgba(154, 102, 20, 0.85);
+  border: 1px solid #ffe278;
+  color: #fff6cc;
+}
+
+.q-type-tag.tag-side {
+  background: rgba(112, 64, 32, 0.82);
+  border: 1px solid #e0a666;
+  color: #ffe3c4;
+}
+
+.q-type-tag.tag-daily {
+  background: rgba(20, 96, 128, 0.88);
+  border: 1px solid #5ee2ff;
+  color: #ccf6ff;
+}
+
+.q-marker.marker-daily {
+  color: #5ee2ff;
+  text-shadow: 0 0 8px rgba(94, 226, 255, 0.65);
+}
+
+.q-marker.marker-locked {
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.q-dialogue-box {
+  padding: 8px 11px;
+  margin-bottom: 9px;
+  border-left: 3px solid #ffd85c;
+  border-radius: 0 4px 4px 0;
+  background: rgba(68, 42, 20, 0.45);
+  font-style: italic;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ffefc8;
+}
+
+.q-dialogue-box b {
+  font-style: normal;
+  color: #ffe278;
+}
+
+.q-obj-zone {
+  font-style: normal;
+  font-size: 10.5px;
+  color: #9edcff;
+}
+
+.q-npc-req-pill {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 4px;
+  text-align: center;
+  background: rgba(34, 21, 13, 0.85);
+  border: 1px solid rgba(216, 169, 86, 0.42);
+  color: #e6cfa0;
+  font-size: 11.5px;
+}
+
+.q-completed-pill.is-daily-done {
+  background: rgba(20, 74, 96, 0.72);
+  border-color: #5ee2ff;
+  color: #ccf6ff;
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  .wmap-grid-stage {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .wmap-grid-3x3 {
+    gap: 6px;
+    width: min(260px, 100%);
+  }
+  .wmap-tile {
+    padding: 4px;
+  }
+  .wmap-tile-icon {
+    font-size: 16px;
+  }
+  .wmap-tile-name {
+    font-size: 9.5px;
+  }
+  .wmap-tile-lvl {
+    font-size: 8px;
+  }
+  .wmap-legend {
+    font-size: 9px;
+    gap: 8px;
+  }
+  .wmap-inspector-col {
+    padding: 9px 11px;
+  }
+  .quest-cat-bar {
+    padding: 5px 10px;
+  }
+  .quest-cat-tab {
+    padding: 4px 9px;
+    font-size: 10px;
+  }
+}
