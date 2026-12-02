@@ -12,11 +12,14 @@ import path from 'node:path';
 interface SheetJob {
   filePath: string;
   stripSquareFrame: boolean;
+  /** Optional override for enclosed flat-white cutout threshold (e.g. karambit/strap holes) */
+  minCutoutArea?: number;
 }
 
 const SHEETS: readonly SheetJob[] = [
   { filePath: 'public/icons/items.png', stripSquareFrame: false },
   { filePath: 'public/icons/equip.png', stripSquareFrame: true },
+  { filePath: 'public/icons/equip-2.png', stripSquareFrame: false, minCutoutArea: 45 },
 ];
 
 function isOuterBgPixel(r: number, g: number, b: number, a: number): boolean {
@@ -136,9 +139,9 @@ async function cleanIconSheet(job: SheetJob): Promise<void> {
         if (ly + 1 < ch) trySeed(lx, ly + 1);
       }
 
-      // 3. Remove large flat pure-white enclosed background cutouts (ring/bowstring/key/cord holes)
-      //    High area threshold (0.9% of cell, >=150px) ensures steel armor & glass specular highlights are NEVER touched!
-      const minCutoutArea = Math.max(150, Math.floor(cw * ch * 0.009));
+      // 3. Remove flat pure-white enclosed background cutouts (ring/bowstring/key/karambit/strap holes)
+      //    Area threshold ensures steel armor, cleric vestment & glass specular highlights are NEVER touched!
+      const minCutoutArea = job.minCutoutArea ?? Math.max(150, Math.floor(cw * ch * 0.009));
       const holeVisited = new Uint8Array(cw * ch);
       const compQueue = new Int32Array(cw * ch);
 
@@ -251,7 +254,12 @@ async function cleanIconSheet(job: SheetJob): Promise<void> {
 }
 
 (async () => {
-  for (const job of SHEETS) {
+  const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+  const onlyName = onlyArg ? onlyArg.slice('--only='.length) : null;
+  const jobs = onlyName
+    ? SHEETS.filter((j) => path.basename(j.filePath, '.png') === onlyName || j.filePath.includes(onlyName))
+    : SHEETS;
+  for (const job of jobs) {
     await cleanIconSheet(job);
   }
 })();

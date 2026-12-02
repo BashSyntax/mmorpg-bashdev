@@ -19,6 +19,7 @@ interface ClonedMotionTexture {
   texture: THREE.Texture;
   cols: number;
   rows: number;
+  aspect: number;
 }
 
 /**
@@ -35,6 +36,7 @@ export class SpriteAnimator {
   public readonly material: THREE.MeshStandardMaterial;
   private readonly depthMaterial: THREE.MeshDepthMaterial;
   private readonly motionTextures: Record<MotionName, ClonedMotionTexture>;
+  private readonly baseAspect: number;
 
   private currentState: MotionName = 'idle';
   private currentDirection: Direction8 = Direction8.S;
@@ -62,9 +64,11 @@ export class SpriteAnimator {
       tex.wrapS = THREE.ClampToEdgeWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.repeat.set(1 / sheet.cols, 1 / sheet.rows);
-      cloned[motion] = { texture: tex, cols: sheet.cols, rows: sheet.rows };
+      const aspect = sheet.frameHeight > 0 ? sheet.frameWidth / sheet.frameHeight : 1;
+      cloned[motion] = { texture: tex, cols: sheet.cols, rows: sheet.rows, aspect };
     }
     this.motionTextures = cloned;
+    this.baseAspect = Math.max(0.01, worldWidth / Math.max(0.01, worldHeight));
 
     const initialTex = this.motionTextures.idle.texture;
 
@@ -74,8 +78,9 @@ export class SpriteAnimator {
 
     this.material = new THREE.MeshStandardMaterial({
       map: initialTex,
+      color: new THREE.Color(0xffffff),
       alphaTest: 0.5,
-      transparent: false,
+      transparent: true,
       side: THREE.DoubleSide,
       fog: false,
       roughness: 1.0,
@@ -119,7 +124,8 @@ export class SpriteAnimator {
       this.fps = nextFps;
       this.loop = nextLoop;
 
-      const activeTex = this.motionTextures[state].texture;
+      const activeMotion = this.motionTextures[state];
+      const activeTex = activeMotion.texture;
       if (this.material.map !== activeTex) {
         this.material.map = activeTex;
         this.material.needsUpdate = true;
@@ -128,6 +134,8 @@ export class SpriteAnimator {
         this.depthMaterial.map = activeTex;
         this.depthMaterial.needsUpdate = true;
       }
+      // Match exact cell aspect ratio per motion (e.g. pendekar idle 1024x1536 vs walk/attack 887x1774)
+      this.mesh.scale.x = activeMotion.aspect / this.baseAspect;
       this.applyActiveUV();
     } else {
       this.fps = nextFps;

@@ -6,6 +6,7 @@ import type { Entity } from '../entities/Entity';
 import type { Player, PlayerActionRequest } from '../entities/Player';
 import type { Enemy, EnemyAttackEvent } from '../entities/Enemy';
 import type { StatusType } from './StatusEffects';
+import type { ArenaWorld } from '../world/ArenaWorld';
 import { applyDefenseMitigation } from '../systems/ProgressionSystem';
 
 export interface FloatingNumberEvent {
@@ -48,7 +49,24 @@ interface Projectile {
   splashRadius?: number;
   bonusCritChance?: number;
   hitEnemyIds: Set<string>;
-  statusEffect?: { type: StatusType; chance: number; duration: number };
+  statusEffect?: { type: StatusType; chance: number; duration: number; tickDamage?: number };
+}
+
+interface ScheduledEffect {
+  delay: number;
+  callback: (enemies: Enemy[]) => void;
+}
+
+interface ActiveSanctuaryZone {
+  caster: Player;
+  center: THREE.Vector3;
+  radius: number;
+  remaining: number;
+  maxDuration: number;
+  tickTimer: number;
+  group: THREE.Group;
+  domeMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
 }
 
 interface TransientVFX {
@@ -75,6 +93,8 @@ export class CombatSystem {
   private projectiles: Projectile[] = [];
   private vfxList: TransientVFX[] = [];
   private particles: PixelParticle[] = [];
+  private scheduledEffects: ScheduledEffect[] = [];
+  private sanctuaryZones: ActiveSanctuaryZone[] = [];
 
   private comboHits = 0;
   private comboExpireTimer = 0;
@@ -104,14 +124,25 @@ export class CombatSystem {
       v.disposableTextures?.forEach((t) => t.dispose());
     }
     for (const b of this.particles) this.vfxGroup.remove(b.mesh);
+    for (const z of this.sanctuaryZones) {
+      this.vfxGroup.remove(z.group);
+      z.group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          (obj.material as THREE.Material).dispose();
+        }
+      });
+    }
     this.projectiles = [];
     this.vfxList = [];
     this.particles = [];
+    this.scheduledEffects = [];
+    this.sanctuaryZones = [];
     this.engine.setBreakSpotlight(false);
   }
 
   findBrokenFinisherTarget(actor: Player, enemies: Enemy[], maxRange = 8.4): Enemy | null {
-    const effectiveRange = (actor.role === 'warrior' ? maxRange : Math.max(maxRange, 10.5)) * actor.attackRangeMult;
+    const effectiveRange = (actor.isMeleeRole ? maxRange : Math.max(maxRange, 10.5)) * actor.attackRangeMult;
     let best: Enemy | null = null;
     let bestDist = effectiveRange;
     for (const enemy of enemies) {
@@ -125,7 +156,7 @@ export class CombatSystem {
     return best;
   }
 
-  handlePlayerAction(action: PlayerActionRequest, enemies: Enemy[]): void {
+  handlePlayerAction(action: PlayerActionRequest, enemies: Enemy[], world?: ArenaWorld): void {
     const actor = action.actor;
 
     if (action.type === 'no-mp') {
@@ -239,7 +270,7 @@ export class CombatSystem {
         mesh,
         velocity: dir.multiplyScalar(25.5),
         life: 1.35 * actor.attackRangeMult,
-        damage: Math.round(actor.atk * 1.05),
+        damage: Math.round(actor.effectiveAtk * 1.05),
         breakDamage: 14,
         radius: 0.38,
         color: 0xb3ff66,
@@ -247,6 +278,129 @@ export class CombatSystem {
         hitEnemyIds: new Set<string>(),
         statusEffect: { type: 'poison', chance: 0.42, duration: 5.0 },
       });
+      return;
+    }
+
+    if (action.type === 'silat-melee') {
+      const step = action.comboStep;
+      const isFinisherHit = step === 2;
+      this.audio.playSwing(step + 1);
+
+      this.spawnPixelSlashArc(
+        actor.position.clone().add(new THREE.Vector3(0, 1.02, 0)),
+        action.direction,
+        isFinisherHit ? 3.5 : 2.7,
+        this.vfx.silatSlashSheet,
+        isFinisherHit ? 0xffd15c : 0xff9d42,
+        isFinisherHit ? 0.24 : 0.17,
+      );
+
+      const range = (isFinisherHit ? 3.0 : 2.5) * actor.attackRangeMult;
+      const comboMult = step === 0 ? 1.0 : step === 1 ? 1.24 : 1.95;
+      const baseDmg = Math.round(actor.effectiveAtk * comboMult);
+      const breakDmg = step === 0 ? 13 : step === 1 ? 18 : 28;
+      let hitAny = false;
+
+      for (const enemy of enemies) {
+        if (!enemy.alive) continue;
+        const toEnemy = _tmpV.subVectors(enemy.position, actor.position);
+        toEnemy.y = 0;
+        const dist = toEnemy.length();
+        if (dist <= range + enemy.radius) {
+          const forwardDot = dist > 0.01 ? toEnemy.normalize().dot(action.direction) : 1;
+          if (forwardDot > -0.25 || dist < 1.3 + enemy.radius) {
+            hitAny = true;
+            this.applyHitToEnemy(actor, enemy, baseDmg, breakDmg, action.direction, {
+              knockback: isFinisherHit ? 9.0 : 4.2,
+              heavy: isFinisherHit,
+              isFinish: false,
+            });
+          }
+        }
+      }
+
+      if (hitAny && isFinisherHit) {
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+        this.engine.addScreenShake(0.26, 10);
+      } else if (hitAny) {
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.02);
+        this.engine.addScreenShake(0.1, 12);
+      }
+      return;
+    }
+
+    if (action.type === 'support-bolt') {
+      const dir = action.direction.clone().setY(0).normalize();
+      this.audio.playMagic();
+      this.spawnRotatingMagicCircle(action.origin.clone().setY(0.165), 2.3, this.vfx.breakSeal, 0xffe985, 0.34);
+      this.spawnPixelSlashArc(action.origin, dir, 2.0, this.vfx.supportSlashSheet, 0xfff5c0, 0.18);
+
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffe97a });
+      const mesh = new THREE.Mesh(this.orbGeo, mat);
+      mesh.scale.setScalar(1.05);
+      mesh.position.copy(action.origin);
+      this.vfxGroup.add(mesh);
+
+      this.projectiles.push({
+        actor,
+        mesh,
+        velocity: dir.multiplyScalar(19.5),
+        life: 1.4 * actor.attackRangeMult,
+        damage: Math.round(actor.effectiveAtk * 1.1),
+        breakDamage: 16,
+        radius: 0.44,
+        color: 0xffe97a,
+        piercing: false,
+        hitEnemyIds: new Set<string>(),
+      });
+      return;
+    }
+
+    if (action.type === 'assassin-melee') {
+      const step = action.comboStep;
+      const isFinisherHit = step === 2;
+      this.audio.playSwing(step + 2);
+
+      this.spawnPixelSlashArc(
+        actor.position.clone().add(new THREE.Vector3(0, 0.98, 0)),
+        action.direction,
+        isFinisherHit ? 3.2 : 2.4,
+        this.vfx.assassinSlashSheet,
+        isFinisherHit ? 0xd99bff : 0x9c6bff,
+        isFinisherHit ? 0.21 : 0.15,
+      );
+
+      const range = (isFinisherHit ? 2.85 : 2.35) * actor.attackRangeMult;
+      const comboMult = step === 0 ? 0.96 : step === 1 ? 1.18 : 1.85;
+      const baseDmg = Math.round(actor.effectiveAtk * comboMult);
+      const breakDmg = step === 0 ? 11 : step === 1 ? 15 : 24;
+      let hitAny = false;
+
+      for (const enemy of enemies) {
+        if (!enemy.alive) continue;
+        const toEnemy = _tmpV.subVectors(enemy.position, actor.position);
+        toEnemy.y = 0;
+        const dist = toEnemy.length();
+        if (dist <= range + enemy.radius) {
+          const forwardDot = dist > 0.01 ? toEnemy.normalize().dot(action.direction) : 1;
+          if (forwardDot > -0.25 || dist < 1.25 + enemy.radius) {
+            hitAny = true;
+            this.applyHitToEnemy(actor, enemy, baseDmg, breakDmg, action.direction, {
+              knockback: isFinisherHit ? 6.5 : 3.2,
+              heavy: isFinisherHit,
+              isFinish: false,
+            });
+          }
+        }
+      }
+
+      if (hitAny && isFinisherHit) {
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.036);
+        this.engine.addScreenShake(0.2, 11);
+      } else if (hitAny) {
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.016);
+        this.engine.addScreenShake(0.08, 12);
+      }
       return;
     }
 
@@ -290,6 +444,36 @@ export class CombatSystem {
           break;
         case 'eagle_eye':
           this.executeEagleEye(actor, action.origin, action.direction);
+          break;
+        // SILAT (PENDEKAR)
+        case 'jurus_harimau':
+          this.executeJurusHarimau(actor, action.direction, enemies);
+          break;
+        case 'tendangan_sapuan':
+          this.executeTendanganSapuan(actor, enemies);
+          break;
+        case 'pukulan_tenaga_dalam':
+          this.executePukulanTenagaDalam(actor, action.direction);
+          break;
+        // SUPPORT (CLERIC)
+        case 'holy_smite':
+          this.executeHolySmite(actor, action.targetPos, enemies);
+          break;
+        case 'sacred_heal':
+          this.executeSacredHeal(actor, [actor]);
+          break;
+        case 'divine_sanctuary':
+          this.executeDivineSanctuary(actor);
+          break;
+        // ASSASSIN (ROGUE)
+        case 'shadow_step':
+          this.executeShadowStep(actor, action.direction, enemies, world);
+          break;
+        case 'venom_fan':
+          this.executeVenomFan(actor, action.origin, action.direction);
+          break;
+        case 'phantom_execution':
+          this.executePhantomExecution(actor, enemies);
           break;
       }
     }
@@ -574,7 +758,7 @@ export class CombatSystem {
       mesh,
       velocity: dir.multiplyScalar(37.0),
       life: 1.8 * actor.attackRangeMult,
-      damage: Math.round(actor.atk * 4.35),
+      damage: Math.round(actor.effectiveAtk * 4.35),
       breakDamage: 60,
       radius: 0.68,
       color: 0xffe86e,
@@ -584,6 +768,519 @@ export class CombatSystem {
     });
   }
 
+  /* ============================================================================
+   * SILAT (PENDEKAR) ACTIVE SKILLS
+   * ==========================================================================*/
+
+  /** Silat Active 1: Jurus Harimau (forward lunge + rapid 3-hit escalating claw/palm combo) */
+  private executeJurusHarimau(actor: Player, direction: THREE.Vector3, _enemies: Enemy[]): void {
+    const dir = direction.clone().setY(0).normalize();
+    const hits = [
+      { delay: 0.0, mult: 0.9, breakDmg: 14, lunge: 8.0, size: 3.1, tint: 0xff9b3d, knockback: 4.5, heavy: false },
+      { delay: 0.11, mult: 1.15, breakDmg: 18, lunge: 5.5, size: 3.6, tint: 0xffbf3d, knockback: 5.5, heavy: false },
+      { delay: 0.22, mult: 1.75, breakDmg: 28, lunge: 6.5, size: 4.5, tint: 0xffe978, knockback: 10.5, heavy: true },
+    ];
+
+    for (let idx = 0; idx < hits.length; idx++) {
+      const h = hits[idx];
+      this.scheduledEffects.push({
+        delay: h.delay,
+        callback: (liveEnemies) => {
+          if (!actor.alive) return;
+          this.audio.playSwing(idx + 1);
+          actor.knockback.addScaledVector(dir, h.lunge);
+          const slashOrigin = actor.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+          this.spawnPixelSlashArc(
+            slashOrigin,
+            dir,
+            h.size,
+            this.vfx.silatSlashSheet,
+            h.tint,
+            h.heavy ? 0.28 : 0.18,
+          );
+          this.spawnPixelSparks(
+            slashOrigin.clone().addScaledVector(dir, 1.1),
+            h.tint,
+            h.heavy ? 16 : 8,
+            h.heavy ? 8.5 : 5.5,
+          );
+          if (h.heavy) {
+            this.engine.addScreenShake(0.28, 10);
+            this.hitStopTimer = Math.max(this.hitStopTimer, 0.042);
+            this.spawnDustPuffs(actor.position.clone().setY(0.35), 6, 4.8);
+          }
+
+          const range = (h.heavy ? 3.5 : 3.0) * actor.attackRangeMult;
+          const dmg = Math.round(actor.effectiveAtk * h.mult);
+          for (const enemy of liveEnemies) {
+            if (!enemy.alive) continue;
+            const toEnemy = _tmpV.subVectors(enemy.position, actor.position).setY(0);
+            const dist = toEnemy.length();
+            if (dist <= range + enemy.radius) {
+              const dot = dist > 0.01 ? toEnemy.normalize().dot(dir) : 1;
+              if (dot > -0.2 || dist < 1.5 + enemy.radius) {
+                this.applyHitToEnemy(actor, enemy, dmg, h.breakDmg, dir, {
+                  knockback: h.knockback,
+                  heavy: h.heavy,
+                  isFinish: false,
+                  bonusCritChance: h.heavy ? 0.2 : 0.05,
+                });
+              }
+            }
+          }
+        },
+      });
+    }
+  }
+
+  /** Silat Active 2: Tendangan Sapuan (360° low sweeping kick AoE + Stun 1.5s + dust/wind ring) */
+  private executeTendanganSapuan(actor: Player, enemies: Enemy[]): void {
+    this.audio.playSwing(2);
+    this.audio.playHit(true);
+    this.engine.addScreenShake(0.32, 9.0);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.04);
+
+    const center = actor.position.clone();
+    this.spawnWindRingVFX(center.clone().setY(0.24), 4.6, 0xffe49e, 0.48);
+    this.spawnRotatingMagicCircle(center.clone().setY(0.165), 8.2, this.vfx.arcaneCircle, 0xffb347, 0.45);
+    for (let i = 0; i < 2; i++) {
+      const sweepDir = actor.facingDir.clone().applyAxisAngle(_upAxis, i * Math.PI);
+      this.spawnPixelSlashArc(
+        center.clone().add(new THREE.Vector3(0, 0.45, 0)),
+        sweepDir,
+        4.4,
+        this.vfx.silatSlashSheet,
+        0xffd27a,
+        0.3,
+      );
+    }
+    this.spawnDustPuffs(center.clone().setY(0.32), 14, 7.2);
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 0.55, 0)), 0xffc864, 18, 8.0);
+
+    const radius = 4.3 * actor.attackRangeMult;
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const dist = enemy.position.distanceTo(center);
+      if (dist <= radius + enemy.radius) {
+        const push = enemy.position.clone().sub(center).setY(0);
+        if (push.lengthSq() > 0.001) push.normalize();
+        else push.copy(actor.facingDir);
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.55), 42, push, {
+          knockback: 7.2,
+          heavy: true,
+          isFinish: false,
+          statusEffect: { type: 'stun', chance: 1.0, duration: 1.5 },
+        });
+      }
+    }
+  }
+
+  /** Silat Active 3 / Ultimate: Pukulan Tenaga Dalam (brief palm charge -> piercing energy beam) */
+  private executePukulanTenagaDalam(actor: Player, direction: THREE.Vector3): void {
+    const dir = direction.clone().setY(0).normalize();
+    this.audio.playMagic();
+    // Brief golden/cyan palm charge
+    this.spawnRotatingMagicCircle(actor.position.clone().setY(0.175), 4.2, this.vfx.finishSeal, 0x78f0ff, 0.36);
+    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe46b, 16, 6.0);
+    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0x6beeff, 14, 5.5);
+
+    this.scheduledEffects.push({
+      delay: 0.2,
+      callback: (liveEnemies) => {
+        if (!actor.alive) return;
+        this.audio.playFinish();
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.06);
+        this.engine.addScreenShake(0.72, 6.8);
+        this.engine.triggerCinematicPulse(0.18);
+
+        const beamOrigin = actor.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+        const beamLength = 12.0 * actor.attackRangeMult;
+        const beamHalfWidth = 1.65;
+        this.spawnTenagaDalamBeamVFX(beamOrigin, dir, beamLength);
+        this.spawnDustPuffs(actor.position.clone().setY(0.35), 10, 6.8);
+
+        for (const enemy of liveEnemies) {
+          if (!enemy.alive) continue;
+          const rel = _tmpV.subVectors(enemy.position, actor.position).setY(0);
+          const forwardProj = rel.dot(dir);
+          if (forwardProj < -0.5 || forwardProj > beamLength + enemy.radius) continue;
+          const perpDistSq = rel.lengthSq() - forwardProj * forwardProj;
+          const maxW = beamHalfWidth + enemy.radius;
+          if (perpDistSq <= maxW * maxW) {
+            this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 4.75), 68, dir, {
+              knockback: 15.0,
+              heavy: true,
+              isFinish: false,
+              bonusCritChance: 0.25,
+            });
+          }
+        }
+      },
+    });
+  }
+
+  /* ============================================================================
+   * SUPPORT (CLERIC) ACTIVE SKILLS
+   * ==========================================================================*/
+
+  /** Support Active 1: Holy Smite (crisp golden pillar of light onto nearest enemy in range) */
+  private executeHolySmite(actor: Player, targetPos: THREE.Vector3, enemies: Enemy[]): void {
+    // Pick nearest living enemy within range (12.5 units) or fall back to targetPos
+    let chosenEnemy: Enemy | null = null;
+    let bestDist = 12.5 * actor.attackRangeMult;
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const d = actor.position.distanceTo(enemy.position);
+      if (d <= bestDist + enemy.radius) {
+        bestDist = d;
+        chosenEnemy = enemy;
+      }
+    }
+
+    const smitePos = chosenEnemy ? chosenEnemy.position.clone() : targetPos.clone();
+    this.audio.playMagic();
+    this.audio.playHit(true);
+    this.engine.addScreenShake(0.24, 9.5);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.032);
+
+    this.spawnHolyPillarVFX(smitePos, 0.72, 9.5, 0xffe97a, 0.46);
+    this.spawnRotatingMagicCircle(smitePos.clone().setY(0.175), 4.0, this.vfx.finishSeal, 0xffe97a, 0.48);
+    this.spawnPixelSparks(smitePos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xfff3ad, 20, 8.2);
+
+    const splashRadius = 2.0 * actor.attackRangeMult;
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const d = enemy.position.distanceTo(smitePos);
+      if (enemy === chosenEnemy || d <= splashRadius + enemy.radius) {
+        const isPrimary = enemy === chosenEnemy || d <= 1.25 + enemy.radius;
+        const push = enemy.position.clone().sub(smitePos).setY(0);
+        if (push.lengthSq() > 0.001) push.normalize();
+        else push.copy(actor.facingDir);
+        this.applyHitToEnemy(
+          actor,
+          enemy,
+          Math.round(actor.effectiveAtk * (isPrimary ? 2.35 : 1.55)),
+          isPrimary ? 34 : 20,
+          push,
+          {
+            knockback: isPrimary ? 6.0 : 4.0,
+            heavy: isPrimary,
+            isFinish: false,
+          },
+        );
+      }
+    }
+  }
+
+  /** Support Active 2: Sacred Heal (golden magic circle restoring % Max HP to self & future nearby allies) */
+  private executeSacredHeal(actor: Player, allies: Player[]): void {
+    const center = actor.position.clone();
+    const healRadius = 6.0;
+    const healMult = 0.42 * (1 + actor.healingPowerPct);
+
+    this.audio.playPotion(false);
+    this.audio.playLevelUp();
+    this.spawnRotatingMagicCircle(center.clone().setY(0.175), 7.6, this.vfx.finishSeal, 0xffe97a, 0.92);
+    this.spawnRotatingMagicCircle(center.clone().setY(0.18), 5.2, this.vfx.arcaneCircle, 0x78ffb8, 0.85);
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xffe97a, 22, 6.8);
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x6bff9c, 16, 5.5);
+
+    // Structured for multiplayer expansion: heals caster and any allied players inside healRadius
+    for (const ally of allies) {
+      if (!ally.alive) continue;
+      if (ally !== actor && ally.position.distanceTo(center) > healRadius) continue;
+      const rawHeal = Math.max(25, Math.round(ally.maxHp * healMult));
+      const before = ally.hp;
+      ally.hp = Math.min(ally.maxHp, ally.hp + rawHeal);
+      const actualHeal = Math.max(1, Math.round(ally.hp - before));
+      this.callbacks.onFloatingText({
+        worldPos: ally.position.clone().add(new THREE.Vector3(0, ally.height + 0.38, 0)),
+        text: actualHeal > 0 ? `+${rawHeal} HP` : 'FULL HP!',
+        style: 'heal-hp',
+      });
+    }
+  }
+
+  /** Support Active 3 / Ultimate: Divine Sanctuary (8s radiant dome: Holy Shield, +20% ATK/DEF, holy DoT ticks) */
+  private executeDivineSanctuary(actor: Player): void {
+    const duration = 8.0;
+    const radius = 5.4;
+    const center = actor.position.clone();
+
+    this.audio.playFinish();
+    this.audio.playLevelUp();
+    this.engine.addScreenShake(0.36, 8.0);
+    this.engine.triggerCinematicPulse(0.16);
+
+    const shieldVal = Math.round(actor.maxHp * 0.38 * (1 + actor.healingPowerPct));
+    actor.grantHolyShield(shieldVal, duration);
+    actor.sanctuaryBuffTimer = Math.max(actor.sanctuaryBuffTimer, duration);
+
+    this.callbacks.onFloatingText({
+      worldPos: actor.position.clone().add(new THREE.Vector3(0, actor.height + 0.5, 0)),
+      text: `HOLY SHIELD +${shieldVal}`,
+      style: 'heal-hp',
+    });
+
+    // Build 3D translucent golden Sanctuary Dome + rotating floor seal
+    const group = new THREE.Group();
+    group.position.set(center.x, 0.14, center.z);
+
+    const domeGeo = new THREE.SphereGeometry(radius, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0xffe478,
+      transparent: true,
+      opacity: 0.2,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+    group.add(domeMesh);
+
+    const rimGeo = new THREE.RingGeometry(radius - 0.18, radius + 0.08, 36);
+    const rimMat = new THREE.MeshBasicMaterial({
+      color: 0xfff0a3,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+    rimMesh.rotation.x = -Math.PI / 2;
+    rimMesh.position.y = 0.05;
+    group.add(rimMesh);
+
+    const ringGeo = new THREE.PlaneGeometry(radius * 2.0, radius * 2.0);
+    const ringMat = new THREE.MeshBasicMaterial({
+      map: this.vfx.finishSeal,
+      color: 0xffe97a,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.04;
+    group.add(ringMesh);
+
+    this.vfxGroup.add(group);
+    this.spawnHolyPillarVFX(center, 1.35, 10.5, 0xffe97a, 0.6);
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xffe97a, 28, 9.0);
+
+    this.sanctuaryZones.push({
+      caster: actor,
+      center,
+      radius,
+      remaining: duration,
+      maxDuration: duration,
+      tickTimer: 0.4,
+      group,
+      domeMat,
+      ringMesh,
+    });
+  }
+
+  /* ============================================================================
+   * ASSASSIN (ROGUE) ACTIVE SKILLS
+   * ==========================================================================*/
+
+  /** Assassin Active 1: Shadow Step (instant smoke-blink behind nearest enemy + guaranteed Crit slash) */
+  private executeShadowStep(
+    actor: Player,
+    direction: THREE.Vector3,
+    enemies: Enemy[],
+    world?: ArenaWorld,
+  ): void {
+    const startPos = actor.position.clone();
+    this.audio.playDash();
+    this.spawnSmokePuffVFX(startPos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0x4b2a88);
+
+    // Find nearest living enemy within blink range
+    let target: Enemy | null = null;
+    let bestDist = 11.0 * actor.attackRangeMult;
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      const d = actor.position.distanceTo(enemy.position);
+      if (d <= bestDist + enemy.radius) {
+        bestDist = d;
+        target = enemy;
+      }
+    }
+
+    let slashDir = direction.clone().setY(0).normalize();
+    if (target) {
+      // Teleport cleanly behind the target's facing direction
+      const enemyForward = target.facingDir.clone().setY(0);
+      if (enemyForward.lengthSq() < 0.001) {
+        enemyForward.subVectors(actor.position, target.position).setY(0);
+      }
+      enemyForward.normalize();
+      const standDist = target.radius + actor.radius + 0.55;
+      actor.position.copy(target.position).addScaledVector(enemyForward, -standDist);
+      actor.position.y = 0.09;
+      world?.resolveCollision(actor.position, actor.radius);
+
+      slashDir.subVectors(target.position, actor.position).setY(0);
+      if (slashDir.lengthSq() > 0.001) slashDir.normalize();
+      else slashDir.copy(enemyForward);
+      actor.setFacingDirection(slashDir, this.engine.camera);
+    } else {
+      actor.position.addScaledVector(slashDir, 4.4);
+      actor.position.y = 0.09;
+      world?.resolveCollision(actor.position, actor.radius);
+    }
+
+    actor.invulnTimer = Math.max(actor.invulnTimer, 0.32);
+    this.audio.playSwing(2);
+    this.engine.addScreenShake(0.28, 10.5);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.042);
+
+    const strikeCenter = target
+      ? target.position.clone().add(new THREE.Vector3(0, 1.05, 0))
+      : actor.position.clone().add(new THREE.Vector3(0, 1.05, 0));
+
+    this.spawnSmokePuffVFX(actor.position.clone().add(new THREE.Vector3(0, 0.9, 0)), 0x8f52ff);
+    this.spawnPixelSlashArc(strikeCenter, slashDir, 4.0, this.vfx.assassinSlashSheet, 0xd896ff, 0.28);
+    this.spawnPixelSparks(strikeCenter, 0xc77dff, 18, 8.8);
+
+    const range = 3.0 * actor.attackRangeMult;
+    for (const enemy of enemies) {
+      if (!enemy.alive) continue;
+      if (enemy === target || enemy.position.distanceTo(actor.position) <= range + enemy.radius) {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.2), 34, slashDir, {
+          knockback: 5.5,
+          heavy: true,
+          isFinish: false,
+          guaranteedCrit: true,
+        });
+      }
+    }
+  }
+
+  /** Assassin Active 2: Venom Fan (forward fan of 5 poisoned daggers + 5s Poison/Bleed DoT) */
+  private executeVenomFan(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
+    const baseDir = direction.clone().setY(0).normalize();
+    this.audio.playArrow();
+    this.audio.playSwing(1);
+    this.engine.addScreenShake(0.2, 10.5);
+    this.spawnPixelSparks(origin, 0x7eff6b, 14, 6.5);
+    this.spawnPixelSparks(origin, 0xb85cff, 10, 5.5);
+
+    const angles = [-0.46, -0.23, 0, 0.23, 0.46];
+    const poisonTickDmg = Math.max(22, Math.round(actor.effectiveAtk * 0.52));
+
+    for (const ang of angles) {
+      const dir = baseDir.clone().applyAxisAngle(_upAxis, ang).normalize();
+      const mat = new THREE.MeshBasicMaterial({ color: ang === 0 ? 0xc77dff : 0x6dff7e });
+      const mesh = new THREE.Mesh(this.arrowGeo, mat);
+      mesh.scale.set(1.2, 1.2, 1.25);
+      mesh.position.copy(origin);
+      mesh.rotation.y = Math.atan2(dir.x, dir.z);
+      this.vfxGroup.add(mesh);
+
+      this.projectiles.push({
+        actor,
+        mesh,
+        velocity: dir.multiplyScalar(25.0),
+        life: 0.65 * actor.attackRangeMult,
+        damage: Math.round(actor.effectiveAtk * 1.45),
+        breakDamage: 14,
+        radius: 0.44,
+        color: 0x8dff72,
+        piercing: true,
+        hitEnemyIds: new Set<string>(),
+        statusEffect: { type: 'poison', chance: 1.0, duration: 5.0, tickDamage: poisonTickDmg },
+      });
+    }
+  }
+
+  /** Assassin Active 3 / Ultimate: Phantom Execution (vanishes into shadow silhouettes + rapid multi-hit execute) */
+  private executePhantomExecution(actor: Player, _enemies: Enemy[]): void {
+    actor.invulnTimer = Math.max(actor.invulnTimer, 0.72);
+    actor.phantomVanishTimer = 0.65;
+    this.audio.playFinish();
+    this.engine.triggerCinematicPulse(0.2);
+    this.spawnSmokePuffVFX(actor.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x4b2a88);
+
+    const slashes = 5;
+    const radius = 6.2 * actor.attackRangeMult;
+
+    for (let s = 0; s < slashes; s++) {
+      const isLast = s === slashes - 1;
+      this.scheduledEffects.push({
+        delay: s * 0.11,
+        callback: (liveEnemies) => {
+          if (!actor.alive) return;
+          this.audio.playSwing(isLast ? 2 : s % 2);
+          this.engine.addScreenShake(isLast ? 0.58 : 0.22, isLast ? 7.5 : 11);
+          if (isLast) {
+            this.hitStopTimer = Math.max(this.hitStopTimer, 0.055);
+          }
+
+          const center = actor.position.clone();
+          const randAngle = (s / slashes) * Math.PI * 2 + 0.35;
+          const dashDir = new THREE.Vector3(Math.cos(randAngle), 0, Math.sin(randAngle));
+          this.spawnPixelSlashArc(
+            center.clone().add(new THREE.Vector3(0, 1.05, 0)),
+            dashDir,
+            isLast ? 5.8 : 4.2,
+            this.vfx.assassinSlashSheet,
+            isLast ? 0xf2b5ff : 0x9952ff,
+            isLast ? 0.36 : 0.22,
+          );
+          this.spawnShadowSilhouetteVFX(
+            center.clone().addScaledVector(dashDir, 1.8),
+            isLast ? 0xc77dff : 0x5c2be0,
+          );
+
+          for (const enemy of liveEnemies) {
+            if (!enemy.alive) continue;
+            if (enemy.position.distanceTo(center) <= radius + enemy.radius) {
+              const hitDir = enemy.position.clone().sub(center).setY(0);
+              if (hitDir.lengthSq() > 0.001) hitDir.normalize();
+              else hitDir.copy(dashDir);
+
+              this.spawnPixelSlashArc(
+                enemy.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
+                hitDir,
+                isLast ? 3.8 : 2.8,
+                this.vfx.assassinSlashSheet,
+                isLast ? 0xff94e8 : 0xb46bff,
+                0.22,
+              );
+              this.spawnPixelSparks(
+                enemy.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
+                isLast ? 0xff70d9 : 0x9e5cff,
+                isLast ? 14 : 7,
+                isLast ? 9.5 : 6.0,
+              );
+
+              this.applyHitToEnemy(
+                actor,
+                enemy,
+                Math.round(actor.effectiveAtk * (isLast ? 1.55 : 0.85)),
+                isLast ? 26 : 10,
+                hitDir,
+                {
+                  knockback: isLast ? 9.5 : 2.5,
+                  heavy: isLast,
+                  isFinish: false,
+                  bonusCritChance: isLast ? 0.45 : 0.2,
+                  executeThreshold: 0.4,
+                  executeBonusMult: 1.5,
+                },
+              );
+            }
+          }
+        },
+      });
+    }
+  }
+
   /** Dramatic FINISH! execution against a BREAK! enemy */
   private executeFinishAttack(actor: Player, target: Enemy, enemies: Enemy[]): void {
     const toTarget = _tmpV.subVectors(target.position, actor.position).setY(0);
@@ -591,7 +1288,7 @@ export class CombatSystem {
     if (dist > 0.1) {
       toTarget.normalize();
       actor.setFacingDirection(toTarget, this.engine.camera);
-      if (actor.role === 'warrior') {
+      if (actor.isMeleeRole) {
         const standDist = target.radius + actor.radius + 0.65;
         if (dist > standDist) {
           actor.position.copy(target.position).addScaledVector(toTarget, -standDist);
@@ -617,7 +1314,7 @@ export class CombatSystem {
     this.spawnPixelSparks(impactCenter, 0x7eeeff, 18, 9.5);
     this.spawnDustPuffs(target.position.clone().add(new THREE.Vector3(0, 0.4, 0)), 10, 7.5);
 
-    this.applyHitToEnemy(actor, target, Math.round(actor.atk * 7.8), 0, actor.facingDir, {
+    this.applyHitToEnemy(actor, target, Math.round(actor.effectiveAtk * 7.8), 0, actor.facingDir, {
       knockback: 14,
       heavy: true,
       isFinish: true,
@@ -628,7 +1325,7 @@ export class CombatSystem {
       const d = enemy.position.distanceTo(target.position);
       if (d <= 4.8) {
         const dir = enemy.position.clone().sub(target.position).normalize();
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 3.6), 42, dir, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 3.6), 42, dir, {
           knockback: 11,
           heavy: true,
           isFinish: true,
@@ -660,10 +1357,46 @@ export class CombatSystem {
     if (!player.alive || player.invulnTimer > 0) return;
     const dist = player.position.distanceTo(evt.origin);
     if (dist <= evt.radius + player.radius) {
-      const mitigatedDamage = applyDefenseMitigation(evt.damage, player.def);
-      player.hp = Math.max(0, player.hp - mitigatedDamage);
+      // 1. Evasion / Dodge check (Silat innate + Langkah Kilat passive)
+      if (player.dodgeChance > 0 && Math.random() < player.dodgeChance) {
+        player.invulnTimer = 0.3;
+        this.audio.playDash();
+        this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x78f0ff, 8, 5.5);
+        this.callbacks.onFloatingText({
+          worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.2, 0)),
+          text: 'DODGE!',
+          style: 'status',
+        });
+        return;
+      }
+
+      const mitigatedDamage = applyDefenseMitigation(evt.damage, player.effectiveDef);
       player.markInCombat();
       player.invulnTimer = 0.55;
+
+      // 2. Holy Shield absorption (Support Divine Sanctuary & Guardian Grace)
+      let remainingDamage = mitigatedDamage;
+      if (player.holyShieldAmount > 0 && player.holyShieldTimer > 0) {
+        const absorbed = Math.min(player.holyShieldAmount, remainingDamage);
+        player.holyShieldAmount -= absorbed;
+        remainingDamage -= absorbed;
+        if (player.holyShieldAmount <= 0) {
+          player.holyShieldTimer = 0;
+        }
+        this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe97a, 10, 6.0);
+        if (remainingDamage <= 0) {
+          this.audio.playSwitch();
+          this.callbacks.onFloatingText({
+            worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.95, 0)),
+            text: `SHIELD (${absorbed})`,
+            style: 'heal-hp',
+          });
+          return;
+        }
+      }
+
+      player.timeSinceLastHit = 0;
+      player.hp = Math.max(0, player.hp - remainingDamage);
       player.sprite.triggerHitFlash(0.16);
       player.triggerHurtRecoil(0.24);
 
@@ -678,9 +1411,29 @@ export class CombatSystem {
 
       this.callbacks.onFloatingText({
         worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.9, 0)),
-        text: `-${mitigatedDamage}`,
+        text: `-${remainingDamage}`,
         style: 'enemy-hit',
       });
+
+      // 3. Support Passive 2: Guardian Grace auto-triggers 4s Holy Shield below 30% HP (30s CD)
+      if (
+        player.hp > 0 &&
+        player.hasGuardianGrace &&
+        player.guardianGraceCooldown <= 0 &&
+        player.hp / Math.max(1, player.maxHp) < 0.3
+      ) {
+        player.guardianGraceCooldown = 30.0;
+        const graceShield = Math.round(player.maxHp * 0.32 * (1 + player.healingPowerPct));
+        player.grantHolyShield(graceShield, 4.0);
+        this.audio.playLevelUp();
+        this.spawnRotatingMagicCircle(player.position.clone().setY(0.18), 4.6, this.vfx.finishSeal, 0xffe97a, 0.72);
+        this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffe97a, 20, 7.5);
+        this.callbacks.onFloatingText({
+          worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.5, 0)),
+          text: 'GUARDIAN GRACE!',
+          style: 'heal-hp',
+        });
+      }
 
       if (player.hp <= 0) {
         player.markDefeated();
@@ -699,15 +1452,34 @@ export class CombatSystem {
       heavy: boolean;
       isFinish: boolean;
       bonusCritChance?: number;
-      statusEffect?: { type: StatusType; chance: number; duration: number };
+      guaranteedCrit?: boolean;
+      bonusCritDamage?: number;
+      executeThreshold?: number;
+      executeBonusMult?: number;
+      statusEffect?: { type: StatusType; chance: number; duration: number; tickDamage?: number };
     },
   ): void {
     const wasBroken = enemy.isBroken;
     const wasAsleep = enemy.status.has('sleep');
-    const critChance = 0.14 + actor.critRateBonus + (opts.bonusCritChance ?? 0);
-    const isCrit = Math.random() < critChance || opts.isFinish || wasAsleep;
-    let finalDamage = baseDamage * (isCrit && !opts.isFinish ? 1.4 : 1.0);
+    const postDashBonus = actor.postDashEmpowered ? actor.postDashCritDmgBonus : 0;
+    if (actor.postDashEmpowered) {
+      actor.postDashEmpowered = false;
+      actor.postDashEmpowerTimer = 0;
+    }
+
+    const critChance = 0.14 + actor.critRateBonus + (opts.bonusCritChance ?? 0) + (postDashBonus > 0 ? 0.2 : 0);
+    const isCrit = Boolean(opts.guaranteedCrit) || Math.random() < critChance || opts.isFinish || wasAsleep;
+    const critMult = 1.4 + actor.critDamageBonus + postDashBonus + (opts.bonusCritDamage ?? 0);
+    let finalDamage = baseDamage * (isCrit && !opts.isFinish ? critMult : 1.0);
     if (wasBroken) finalDamage *= 1.5;
+
+    const isExecute =
+      typeof opts.executeThreshold === 'number' &&
+      enemy.maxHp > 0 &&
+      enemy.hp / enemy.maxHp <= opts.executeThreshold;
+    if (isExecute) {
+      finalDamage *= opts.executeBonusMult ?? 1.5;
+    }
     finalDamage = Math.round(finalDamage * (0.94 + Math.random() * 0.12));
 
     if (wasAsleep && opts.heavy) {
@@ -733,19 +1505,23 @@ export class CombatSystem {
     const sparkPos = enemy.position.clone().add(new THREE.Vector3(0, enemy.height * 0.55, 0));
     this.spawnPixelSparks(
       sparkPos,
-      wasBroken || opts.isFinish ? 0xffe057 : 0x99f2ff,
+      wasBroken || opts.isFinish || isExecute ? 0xffe057 : 0x99f2ff,
       opts.heavy ? 12 : 6,
       opts.heavy ? 8.5 : 5.5,
     );
 
     this.callbacks.onFloatingText({
       worldPos: enemy.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, enemy.height * 0.92, 0)),
-      text: opts.isFinish ? `${finalDamage}!` : isCrit ? `${finalDamage}!` : `${finalDamage}`,
-      style: opts.isFinish ? 'finish' : wasBroken ? 'break-bonus' : isCrit ? 'crit' : 'normal',
+      text: opts.isFinish || isExecute ? `${finalDamage}!` : isCrit ? `${finalDamage}!` : `${finalDamage}`,
+      style: opts.isFinish || isExecute ? 'finish' : wasBroken ? 'break-bonus' : isCrit ? 'crit' : 'normal',
     });
 
     if (opts.statusEffect && enemy.alive && Math.random() < opts.statusEffect.chance) {
-      const freshlyApplied = enemy.status.apply(opts.statusEffect.type, opts.statusEffect.duration);
+      const freshlyApplied = enemy.status.apply(
+        opts.statusEffect.type,
+        opts.statusEffect.duration,
+        opts.statusEffect.tickDamage,
+      );
       if (freshlyApplied) {
         const label =
           opts.statusEffect.type === 'freeze'
@@ -848,12 +1624,66 @@ export class CombatSystem {
     }
   }
 
-  update(dt: number, enemies: Enemy[]): void {
+  update(dt: number, enemies: Enemy[], player?: Player | null): void {
     if (this.comboExpireTimer > 0) {
       this.comboExpireTimer -= dt;
       if (this.comboExpireTimer <= 0 && this.comboHits > 0) {
         this.comboHits = 0;
         this.callbacks.onComboUpdate(0);
+      }
+    }
+
+    // 1. Tick scheduled multi-hit combos & charge releases (Jurus Harimau, Pukulan Tenaga Dalam, Phantom Execution)
+    for (let i = this.scheduledEffects.length - 1; i >= 0; i--) {
+      const fx = this.scheduledEffects[i];
+      fx.delay -= dt;
+      if (fx.delay <= 0) {
+        this.scheduledEffects.splice(i, 1);
+        fx.callback(enemies);
+      }
+    }
+
+    // 2. Tick persistent Divine Sanctuary domes (Holy Shield / +20% ATK & DEF buff / periodic holy damage ticks)
+    for (let i = this.sanctuaryZones.length - 1; i >= 0; i--) {
+      const z = this.sanctuaryZones[i];
+      z.remaining -= dt;
+      z.tickTimer -= dt;
+      const frac = Math.max(0, z.remaining / z.maxDuration);
+      z.ringMesh.rotation.z += dt * 0.9;
+      z.domeMat.opacity = (0.14 + Math.sin(z.remaining * 5.0) * 0.04) * Math.min(1, frac * 4);
+
+      if (player && player.alive && player.position.distanceTo(z.center) <= z.radius + player.radius) {
+        player.sanctuaryBuffTimer = Math.max(player.sanctuaryBuffTimer, 0.5);
+      }
+
+      if (z.tickTimer <= 0 && z.remaining > 0) {
+        z.tickTimer = 1.0;
+        const tickDmg = Math.max(12, Math.round(z.caster.effectiveAtk * 0.85));
+        for (const enemy of enemies) {
+          if (!enemy.alive) continue;
+          if (enemy.position.distanceTo(z.center) <= z.radius + enemy.radius) {
+            const push = enemy.position.clone().sub(z.center).setY(0);
+            if (push.lengthSq() > 0.001) push.normalize();
+            else push.set(0, 0, 1);
+            this.spawnPixelSparks(enemy.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xffe97a, 6, 4.5);
+            this.applyHitToEnemy(z.caster, enemy, tickDmg, 10, push, {
+              knockback: 2.0,
+              heavy: false,
+              isFinish: false,
+            });
+          }
+        }
+      }
+
+      if (z.remaining <= 0) {
+        this.vfxGroup.remove(z.group);
+        z.group.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+            (obj.material as THREE.Material).dispose();
+          }
+        });
+        this.sanctuaryZones.splice(i, 1);
       }
     }
 
@@ -1264,6 +2094,182 @@ export class CombatSystem {
         baseScale: 0.9 + Math.random() * 0.65,
       });
     }
+  }
+
+  /** Silat Tendangan Sapuan: expanding 360° wind/dust sweeping ring */
+  private spawnWindRingVFX(origin: THREE.Vector3, maxRadius: number, colorHex: number, duration: number): void {
+    const ringGeo = new THREE.RingGeometry(0.45, 1.0, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(ringGeo, ringMat);
+    mesh.position.copy(origin);
+    mesh.rotation.x = -Math.PI / 2;
+    this.vfxGroup.add(mesh);
+
+    this.vfxList.push({
+      mesh,
+      life: duration,
+      maxLife: duration,
+      updateFn: (t) => {
+        const s = 0.6 + t * maxRadius;
+        mesh.scale.setScalar(s);
+        mesh.rotation.z = t * Math.PI * 2.5;
+        ringMat.opacity = (1 - t) * 0.85;
+      },
+    });
+  }
+
+  /** Silat Pukulan Tenaga Dalam: piercing golden/cyan energy shockwave beam */
+  private spawnTenagaDalamBeamVFX(origin: THREE.Vector3, direction: THREE.Vector3, length: number): void {
+    const group = new THREE.Group();
+    const angleY = Math.atan2(direction.x, direction.z);
+    group.position.copy(origin);
+    group.rotation.y = angleY;
+
+    const outerGeo = new THREE.CylinderGeometry(0.48, 0.88, length, 14, 1, true);
+    outerGeo.rotateX(Math.PI / 2);
+    outerGeo.translate(0, 0, length * 0.5);
+    const outerMat = new THREE.MeshBasicMaterial({
+      map: this.vfx.finishPillarTex,
+      color: 0x6beeff,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const outerMesh = new THREE.Mesh(outerGeo, outerMat);
+    group.add(outerMesh);
+
+    const coreGeo = new THREE.CylinderGeometry(0.24, 0.42, length, 12, 1, true);
+    coreGeo.rotateX(Math.PI / 2);
+    coreGeo.translate(0, 0, length * 0.5);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffe97a,
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    group.add(coreMesh);
+
+    this.vfxGroup.add(group);
+
+    for (let i = 1; i <= 5; i++) {
+      const samplePos = origin.clone().addScaledVector(direction, (length * i) / 5);
+      this.spawnPixelSparks(samplePos, i % 2 === 0 ? 0x6beeff : 0xffe46b, 6, 7.5);
+    }
+
+    this.vfxList.push({
+      mesh: group,
+      life: 0.52,
+      maxLife: 0.52,
+      updateFn: (t) => {
+        const pulse = t < 0.2 ? 0.65 + (t / 0.2) * 0.65 : 1.3 - (t - 0.2) * 0.8;
+        outerMesh.scale.set(pulse, pulse, 1);
+        coreMesh.scale.set(pulse * 0.85, pulse * 0.85, 1);
+        outerMat.opacity = (1 - t) * 0.88;
+        coreMat.opacity = (1 - t) * 0.96;
+      },
+    });
+  }
+
+  /** Support Holy Smite / Sanctuary: crisp pillar of golden light */
+  private spawnHolyPillarVFX(
+    targetPos: THREE.Vector3,
+    radius: number,
+    height: number,
+    colorHex: number,
+    duration: number,
+  ): void {
+    const geo = new THREE.CylinderGeometry(radius * 0.72, radius * 1.15, height, 14, 1, true);
+    const mat = new THREE.MeshBasicMaterial({
+      map: this.vfx.finishPillarTex,
+      color: colorHex,
+      transparent: true,
+      opacity: 0.94,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const pillar = new THREE.Mesh(geo, mat);
+    pillar.position.set(targetPos.x, height * 0.5, targetPos.z);
+    this.vfxGroup.add(pillar);
+
+    this.vfxList.push({
+      mesh: pillar,
+      life: duration,
+      maxLife: duration,
+      updateFn: (t) => {
+        const expand = t < 0.25 ? 0.5 + (t / 0.25) * 0.65 : 1.15 + (t - 0.25) * 0.45;
+        pillar.scale.set(expand, 1, expand);
+        pillar.rotation.y = t * 4.2;
+        mat.opacity = (1 - t) * 0.94;
+      },
+    });
+  }
+
+  /** Assassin Shadow Step / Phantom Execution: violet-indigo smoke puff */
+  private spawnSmokePuffVFX(origin: THREE.Vector3, colorHex: number): void {
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.vfx.dustPuffSprite,
+        color: colorHex,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      mesh.position.copy(origin);
+      this.vfxGroup.add(mesh);
+
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 2.0 + Math.random() * 4.5;
+      const life = 0.28 + Math.random() * 0.22;
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 0.8 + Math.random() * 2.4, Math.sin(angle) * spd),
+        life,
+        maxLife: life,
+        gravity: 2.5,
+        baseScale: 1.05 + Math.random() * 0.75,
+      });
+    }
+  }
+
+  /** Assassin Phantom Execution: dark translucent shadow silhouette afterimage */
+  private spawnShadowSilhouetteVFX(pos: THREE.Vector3, colorHex: number): void {
+    const geo = new THREE.PlaneGeometry(1.15, 2.0);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos.x, 1.05, pos.z);
+    mesh.lookAt(this.engine.camera.position.x, 1.05, this.engine.camera.position.z);
+    this.vfxGroup.add(mesh);
+
+    this.vfxList.push({
+      mesh,
+      life: 0.26,
+      maxLife: 0.26,
+      updateFn: (t) => {
+        mesh.scale.set(1 + t * 0.35, 1 + t * 0.12, 1);
+        mat.opacity = (1 - t) * 0.62;
+      },
+    });
   }
 }
 

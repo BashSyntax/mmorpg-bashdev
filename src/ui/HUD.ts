@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GameAssets } from '../assets/PixelArtGenerator';
 import type { Engine } from '../core/Engine';
 import type { Player } from '../entities/Player';
 import type { Enemy } from '../entities/Enemy';
@@ -7,7 +8,7 @@ import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
-import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
+import { getSkillDef, getSkillsForClass, type PlayerClass } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 
 const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
@@ -68,7 +69,8 @@ export class HUD {
 
   // Top-Left Player Frame
   private readonly playerFrame: HTMLDivElement;
-  private readonly avatarEl: HTMLDivElement;
+  private readonly avatarCanvas: HTMLCanvasElement;
+  private lastAvatarRole: PlayerClass | null = null;
   private readonly playerNameEl: HTMLSpanElement;
   private readonly playerClassEl: HTMLSpanElement;
   private readonly playerLvlEl: HTMLSpanElement;
@@ -140,6 +142,7 @@ export class HUD {
   constructor(
     container: HTMLElement,
     private readonly engine: Engine,
+    private readonly assets: GameAssets,
     callbacks: HUDCallbacks,
   ) {
     this.root = container;
@@ -154,7 +157,7 @@ export class HUD {
         <div class="hud-zone-left">
           <div class="player-frame" id="hud-player-frame" title="Open Character &amp; Equipment (C)">
             <div class="player-avatar-box">
-              <div class="pixel-icon player-avatar-icon" id="hud-player-avatar"></div>
+              <canvas class="player-avatar-canvas" id="hud-player-avatar" width="54" height="54"></canvas>
               <span class="player-lvl-pill" id="hud-player-lvl">LV.1</span>
             </div>
             <div class="player-vitals-col">
@@ -375,7 +378,7 @@ export class HUD {
     this.enemyBarsLayer = this.root.querySelector('#hud-enemy-bars')!;
 
     this.playerFrame = this.root.querySelector('#hud-player-frame')!;
-    this.avatarEl = this.root.querySelector('#hud-player-avatar')!;
+    this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
     this.playerNameEl = this.root.querySelector('#hud-player-name')!;
     this.playerClassEl = this.root.querySelector('#hud-player-class')!;
     this.playerLvlEl = this.root.querySelector('#hud-player-lvl')!;
@@ -660,6 +663,26 @@ export class HUD {
     this.minionBars.clear();
   }
 
+  /** Draws the crisp front-facing (Row 0 South, Col 0) pixel-art sprite portrait for the active job */
+  private renderPlayerPortrait(role: PlayerClass): void {
+    const ctx = this.avatarCanvas.getContext('2d');
+    if (!ctx) return;
+    const atlas = this.assets.sprites[role].idle;
+    const img = atlas.texture.image as CanvasImageSource | undefined;
+    if (!img) return;
+
+    ctx.clearRect(0, 0, this.avatarCanvas.width, this.avatarCanvas.height);
+    const destH = this.avatarCanvas.height - 4;
+    const aspect = atlas.frameWidth / Math.max(1, atlas.frameHeight);
+    const destW = Math.round(destH * aspect);
+    const dx = Math.round((this.avatarCanvas.width - destW) / 2);
+    const dy = 2;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, atlas.frameWidth, atlas.frameHeight, dx, dy, destW, destH);
+    this.lastAvatarRole = role;
+  }
+
   update(
     dt: number,
     player: Player | null,
@@ -677,8 +700,10 @@ export class HUD {
     }
 
     if (player) {
-      // 1. Top-Left Classic MMORPG Player Frame
-      applyIconToElement(this.avatarEl, `class_${player.role}`);
+      // 1. Top-Left Classic MMORPG Player Frame (crisp front-facing character sprite portrait)
+      if (this.lastAvatarRole !== player.role) {
+        this.renderPlayerPortrait(player.role);
+      }
       this.playerNameEl.textContent = player.customName;
       this.playerClassEl.textContent = player.spec.classLabel.toUpperCase();
       this.playerClassEl.className = `player-class-tag role-${player.role}`;
@@ -687,7 +712,11 @@ export class HUD {
       const hpPct = Math.max(0, Math.min(100, (player.hp / Math.max(1, player.maxHp)) * 100));
       const mpPct = Math.max(0, Math.min(100, (player.mp / Math.max(1, player.maxMp)) * 100));
       this.playerHpFill.style.width = `${hpPct}%`;
-      this.playerHpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+      const shieldSuffix =
+        player.holyShieldAmount > 0 && player.holyShieldTimer > 0
+          ? ` (+${Math.ceil(player.holyShieldAmount)})`
+          : '';
+      this.playerHpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp}${shieldSuffix}`;
       this.playerMpFill.style.width = `${mpPct}%`;
       this.playerMpText.textContent = `${Math.floor(player.mp)} / ${player.maxMp} MP`;
       this.playerFrame.classList.toggle(
@@ -734,8 +763,15 @@ export class HUD {
       const equippedWeaponId = progression.character?.equipment.weapon ?? null;
       const equippedWeapon = equippedWeaponId ? getItemDef(equippedWeaponId) : null;
       applyIconToElement(this.slotBasicIcon, equippedWeapon?.iconId ?? `basic_${player.role}`);
-      this.slotBasicName.textContent =
-        player.role === 'warrior' ? 'SLASH' : player.role === 'mage' ? 'BOLT' : 'SHOT';
+      const basicLabels: Record<string, string> = {
+        warrior: 'SLASH',
+        mage: 'BOLT',
+        archer: 'SHOT',
+        silat: 'STRIKE',
+        support: 'LIGHT',
+        assassin: 'DAGGER',
+      };
+      this.slotBasicName.textContent = basicLabels[player.role] ?? 'ATTACK';
 
       for (const idx of [0, 1, 2] as const) {
         const ui = this.skillSlots[idx];

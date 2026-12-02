@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { loadGameAssets, type GameAssets } from './assets/PixelArtGenerator';
+import { EXPECTED_SPRITE_SHEETS, loadGameAssets, type GameAssets } from './assets/PixelArtGenerator';
 import { Engine } from './core/Engine';
 import { InputManager } from './core/Input';
 import { AudioSynth } from './core/AudioSynth';
@@ -13,6 +13,7 @@ import { EquipmentModal, type ModalTabId } from './ui/EquipmentModal';
 import { InventoryModal } from './ui/InventoryModal';
 import { SkillsModal } from './ui/SkillsModal';
 import { CharacterSelectScreen } from './ui/CharacterSelectScreen';
+import { preloadIconSheets } from './ui/IconMapper';
 import { TouchControls } from './ui/TouchControls';
 import { LoadingScreen } from './ui/LoadingScreen';
 import {
@@ -89,7 +90,7 @@ class HD2DActionRPG {
     this.world.applyDayNight(this.dayNight.state);
 
     // Classic Single-Character HUD
-    this.hud = new HUD(hudRoot, this.engine, {
+    this.hud = new HUD(hudRoot, this.engine, this.assets, {
       onRestart: () => this.reviveAndRespawn(),
       onToggleMute: () => this.audio.toggleMute(),
       onAdvanceTime: () => this.advanceTimePhase(),
@@ -717,7 +718,7 @@ class HD2DActionRPG {
           uiOpen,
         });
         for (const act of actions) {
-          this.combat.handlePlayerAction(act, this.enemies);
+          this.combat.handlePlayerAction(act, this.enemies, this.world);
         }
 
         // 2. Update Enemies & Status Ticks (targeting only the single player!)
@@ -733,7 +734,7 @@ class HD2DActionRPG {
         this.combat.processEntityStatusTicks(this.player, simDt, this.engine.camera);
 
         // 3. Update Combat VFX, Loot Drops & Auto-Respawn Spawner
-        this.combat.update(simDt, this.enemies);
+        this.combat.update(simDt, this.enemies, this.player);
         this.loot.update(simDt, this.player, this.engine.camera, this.world);
         this.spawner.update(simDt, this.enemies);
 
@@ -802,19 +803,22 @@ async function bootstrap(): Promise<void> {
   const settings = new SettingsManager(true);
   const progression = new ProgressionSystem(true);
 
-  loadingScreen.setProgress(25, 'Loading Character Sprites (0/15)...');
+  loadingScreen.setProgress(25, `Loading Character Sprites (0/${EXPECTED_SPRITE_SHEETS})...`);
   await nextFrame();
 
-  // Milestone 2 (25% -> 90%): Preload PNG sprite sheets via THREE.LoadingManager
-  const assets = await loadGameAssets({
-    onSpriteProgress: (loaded, total) => {
-      const pct = 25 + Math.round((loaded / Math.max(1, total)) * 60);
-      loadingScreen.setProgress(pct, `Loading Character Sprites (${loaded}/${total})...`);
-    },
-    onProceduralStart: () => {
-      loadingScreen.setProgress(86, 'Generating HD-2D World Textures...');
-    },
-  });
+  // Milestone 2 (25% -> 90%): Preload PNG sprite sheets & 4x4 icon atlases (including skills-2.png)
+  const [assets] = await Promise.all([
+    loadGameAssets({
+      onSpriteProgress: (loaded, total) => {
+        const pct = 25 + Math.round((loaded / Math.max(1, total)) * 60);
+        loadingScreen.setProgress(pct, `Loading Character Sprites (${loaded}/${total})...`);
+      },
+      onProceduralStart: () => {
+        loadingScreen.setProgress(86, 'Generating HD-2D World Textures...');
+      },
+    }),
+    preloadIconSheets(),
+  ]);
 
   loadingScreen.setProgress(90, 'Preparing World & Entities...');
   await nextFrame();

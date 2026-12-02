@@ -1,5 +1,26 @@
-export type PlayerClass = 'warrior' | 'mage' | 'archer';
+export type JobType = 'warrior' | 'mage' | 'archer' | 'silat' | 'support' | 'assassin';
+export type PlayerClass = JobType;
 export type SkillKind = 'active' | 'passive';
+
+export const ALL_PLAYER_CLASSES: readonly JobType[] = [
+  'warrior',
+  'mage',
+  'archer',
+  'silat',
+  'support',
+  'assassin',
+];
+
+export function isPlayerClass(value: unknown): value is JobType {
+  return (
+    value === 'warrior' ||
+    value === 'mage' ||
+    value === 'archer' ||
+    value === 'silat' ||
+    value === 'support' ||
+    value === 'assassin'
+  );
+}
 
 export interface PassiveEffects {
   maxHpPct?: number;
@@ -12,7 +33,14 @@ export interface PassiveEffects {
   attackSpeedPct?: number;
   dashCooldownRedPct?: number;
   critRateBonus?: number;
+  critDamageBonus?: number;
   attackRangePct?: number;
+  dodgeChanceBonus?: number;
+  knockbackResistPct?: number;
+  outOfHitHpRegenPct?: number;
+  postDashCritDmgBonus?: number;
+  healingPowerPct?: number;
+  guardianGrace?: boolean;
 }
 
 export interface SkillDefinition {
@@ -224,6 +252,201 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     iconId: 'eagle_eye_focus',
     description: 'Deadly precision grants +10% Crit Rate and +10% Attack Range.',
     passiveEffects: { critRateBonus: 0.1, attackRangePct: 0.1 },
+  },
+
+  // === SILAT (PENDEKAR — MELEE COMBO & COUNTER) SKILLS ===
+  jurus_harimau: {
+    id: 'jurus_harimau',
+    role: 'silat',
+    name: 'Jurus Harimau',
+    shortName: 'HARIMAU',
+    kind: 'active',
+    unlockLevel: 1,
+    mpCost: 14,
+    cooldown: 4.0,
+    iconId: 'jurus_harimau',
+    description: 'Forward martial lunge unleashing a rapid 3-hit tiger claw/palm combo with escalating 3rd-strike impact.',
+  },
+  tendangan_sapuan: {
+    id: 'tendangan_sapuan',
+    role: 'silat',
+    name: 'Tendangan Sapuan',
+    shortName: 'SAPUAN',
+    kind: 'active',
+    unlockLevel: 3,
+    mpCost: 24,
+    cooldown: 9.0,
+    iconId: 'tendangan_sapuan',
+    description: '360° low sweeping kick AoE dealing area damage, knockback, and 1.5s Stun inside a dust wind ring.',
+  },
+  pukulan_tenaga_dalam: {
+    id: 'pukulan_tenaga_dalam',
+    role: 'silat',
+    name: 'Pukulan Tenaga Dalam',
+    shortName: 'TENAGA',
+    kind: 'active',
+    isUltimate: true,
+    unlockLevel: 8,
+    mpCost: 38,
+    cooldown: 22.0,
+    iconId: 'pukulan_tenaga_dalam',
+    description: 'Ultimate golden-cyan inner-energy palm blast firing a piercing line shockwave with heavy damage and knockback.',
+  },
+  kuda_kuda_kokoh: {
+    id: 'kuda_kuda_kokoh',
+    role: 'silat',
+    name: 'Kuda-Kuda Kokoh',
+    shortName: 'KUDA-KUDA',
+    kind: 'passive',
+    unlockLevel: 5,
+    mpCost: 0,
+    cooldown: 0,
+    iconId: 'kuda_kuda_kokoh',
+    description: 'Unshakable martial stance granting +15% DEF, reduced incoming knockback, and steady out-of-hit HP regeneration.',
+    passiveEffects: { defPct: 0.15, knockbackResistPct: 0.55, outOfHitHpRegenPct: 0.025 },
+  },
+  langkah_kilat: {
+    id: 'langkah_kilat',
+    role: 'silat',
+    name: 'Langkah Kilat',
+    shortName: 'KILAT',
+    kind: 'passive',
+    unlockLevel: 12,
+    mpCost: 0,
+    cooldown: 0,
+    iconId: 'langkah_kilat',
+    description: 'Lightning footwork: +12% Attack Speed, +10% Evasion/Dodge chance, and +25% Crit Damage on next attack after Dash.',
+    passiveEffects: { attackSpeedPct: 0.12, dodgeChanceBonus: 0.1, postDashCritDmgBonus: 0.25 },
+  },
+
+  // === SUPPORT (CLERIC — HEALER & BUFFER) SKILLS ===
+  holy_smite: {
+    id: 'holy_smite',
+    role: 'support',
+    name: 'Holy Smite',
+    shortName: 'SMITE',
+    kind: 'active',
+    unlockLevel: 1,
+    mpCost: 14,
+    cooldown: 3.5,
+    iconId: 'holy_smite',
+    description: 'Calls down a crisp pillar of golden radiance onto the nearest enemy in range for reliable holy damage.',
+  },
+  sacred_heal: {
+    id: 'sacred_heal',
+    role: 'support',
+    name: 'Sacred Heal',
+    shortName: 'HEAL',
+    kind: 'active',
+    unlockLevel: 3,
+    mpCost: 26,
+    cooldown: 10.0,
+    iconId: 'sacred_heal',
+    description: 'Summons a glowing golden magic circle restoring a large percentage of Max HP to self (and nearby allies).',
+  },
+  divine_sanctuary: {
+    id: 'divine_sanctuary',
+    role: 'support',
+    name: 'Divine Sanctuary',
+    shortName: 'SANCTUARY',
+    kind: 'active',
+    isUltimate: true,
+    unlockLevel: 8,
+    mpCost: 42,
+    cooldown: 25.0,
+    iconId: 'divine_sanctuary',
+    description: 'Ultimate 8s radiant dome granting a damage-absorbing Holy Shield, +20% ATK & DEF, and periodic holy damage to foes inside.',
+  },
+  blessing_of_light: {
+    id: 'blessing_of_light',
+    role: 'support',
+    name: 'Blessing of Light',
+    shortName: 'BLESSING',
+    kind: 'passive',
+    unlockLevel: 5,
+    mpCost: 0,
+    cooldown: 0,
+    iconId: 'blessing_of_light',
+    description: 'Radiant devotion granting +20% Healing Power and +15% Max MP.',
+    passiveEffects: { healingPowerPct: 0.2, maxMpPct: 0.15 },
+  },
+  guardian_grace: {
+    id: 'guardian_grace',
+    role: 'support',
+    name: 'Guardian Grace',
+    shortName: 'GRACE',
+    kind: 'passive',
+    unlockLevel: 12,
+    mpCost: 0,
+    cooldown: 0,
+    iconId: 'guardian_grace',
+    description: 'Automatically triggers a protective 4s Holy Shield when HP drops below 30% (30s cooldown).',
+    passiveEffects: { guardianGrace: true },
+  },
+
+  // === ASSASSIN (ROGUE — HIGH-BURST MELEE DPS) SKILLS ===
+  shadow_step: {
+    id: 'shadow_step',
+    role: 'assassin',
+    name: 'Shadow Step',
+    shortName: 'SHADOW',
+    kind: 'active',
+    unlockLevel: 1,
+    mpCost: 15,
+    cooldown: 5.0,
+    iconId: 'shadow_step',
+    description: 'Instant smoke-blink behind the nearest enemy in range followed by a guaranteed Critical Strike backstab.',
+  },
+  venom_fan: {
+    id: 'venom_fan',
+    role: 'assassin',
+    name: 'Venom Fan',
+    shortName: 'VENOM',
+    kind: 'active',
+    unlockLevel: 3,
+    mpCost: 22,
+    cooldown: 9.0,
+    iconId: 'venom_fan',
+    description: 'Throws a forward fan of poisoned daggers dealing AoE cone damage and applying a 5s Poison/Bleed DoT.',
+  },
+  phantom_execution: {
+    id: 'phantom_execution',
+    role: 'assassin',
+    name: 'Phantom Execution',
+    shortName: 'EXECUTE',
+    kind: 'active',
+    isUltimate: true,
+    unlockLevel: 8,
+    mpCost: 40,
+    cooldown: 24.0,
+    iconId: 'phantom_execution',
+    description: 'Ultimate shadow flurry vanishing into silhouettes to unleash rapid multi-hit slashes with bonus execute damage below 40% HP.',
+  },
+  lethal_precision: {
+    id: 'lethal_precision',
+    role: 'assassin',
+    name: 'Lethal Precision',
+    shortName: 'LETHAL',
+    kind: 'passive',
+    unlockLevel: 5,
+    mpCost: 0,
+    cooldown: 0,
+    iconId: 'lethal_precision',
+    description: 'Mastery of vital strikes granting +15% Crit Rate and +25% Crit Damage.',
+    passiveEffects: { critRateBonus: 0.15, critDamageBonus: 0.25 },
+  },
+  shadow_agility: {
+    id: 'shadow_agility',
+    role: 'assassin',
+    name: 'Shadow Agility',
+    shortName: 'AGILITY',
+    kind: 'passive',
+    unlockLevel: 12,
+    mpCost: 0,
+    cooldown: 0,
+    iconId: 'shadow_agility',
+    description: 'Phantom swiftness granting +12% Movement Speed and -25% Dash Cooldown.',
+    passiveEffects: { moveSpeedPct: 0.12, dashCooldownRedPct: 0.25 },
   },
 };
 

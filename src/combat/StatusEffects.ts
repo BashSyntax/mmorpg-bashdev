@@ -7,6 +7,7 @@ export interface ActiveStatus {
   type: StatusType;
   remaining: number;
   tickTimer: number;
+  tickDamage: number;
   iconMesh: THREE.Mesh;
   iconTex: THREE.CanvasTexture;
 }
@@ -49,10 +50,11 @@ export class StatusController {
     this.iceShellMesh.visible = false;
   }
 
-  apply(type: StatusType, duration: number): boolean {
+  apply(type: StatusType, duration: number, tickDamage = 20): boolean {
     const existing = this.active.get(type);
     if (existing) {
       existing.remaining = Math.max(existing.remaining, duration);
+      existing.tickDamage = Math.max(existing.tickDamage, tickDamage);
       return false;
     }
 
@@ -81,6 +83,7 @@ export class StatusController {
       type,
       remaining: duration,
       tickTimer: 0.9,
+      tickDamage,
       iconMesh,
       iconTex,
     });
@@ -140,7 +143,7 @@ export class StatusController {
         st.tickTimer -= dt;
         if (st.tickTimer <= 0) {
           st.tickTimer = 1.0;
-          events.push({ type: 'poison', damage: 20 });
+          events.push({ type: 'poison', damage: st.tickDamage });
         }
       }
       if (type === 'sleep') {

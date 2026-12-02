@@ -14,9 +14,13 @@ import {
   getDefaultPassiveLoadout,
   getSkillDef,
   getSkillsForClass,
+  isPlayerClass,
+  type JobType,
   type PlayerClass,
   type SkillDefinition,
 } from './SkillsSystem';
+
+export type { JobType };
 
 export const SAVE_STORAGE_KEY = 'aetheria_mmorpg_save_v1';
 export const MAX_LEVEL = 30;
@@ -38,6 +42,11 @@ export interface JobGrowthCurve {
   mpPerLevel: number;
   atkPerLevel: number;
   defPerLevel: number;
+  /** Optional innate class combat traits */
+  baseCritBonus?: number;
+  baseAttackSpeedPct?: number;
+  baseMoveSpeedPct?: number;
+  baseDodgeChance?: number;
 }
 
 export const JOB_CURVES: Record<PlayerClass, JobGrowthCurve> = {
@@ -79,6 +88,51 @@ export const JOB_CURVES: Record<PlayerClass, JobGrowthCurve> = {
     mpPerLevel: 14,
     atkPerLevel: 6,
     defPerLevel: 3,
+  },
+  silat: {
+    classLabel: 'Silat',
+    defaultName: 'Bima',
+    tagline: 'Indonesian Pendekar mastering rapid melee combos, sweeping stuns, evasion, and Tenaga Dalam.',
+    baseMaxHp: 300,
+    baseMaxMp: 100,
+    baseAtk: 32,
+    baseDef: 17,
+    hpPerLevel: 38,
+    mpPerLevel: 12,
+    atkPerLevel: 6,
+    defPerLevel: 3,
+    baseCritBonus: 0.06,
+    baseAttackSpeedPct: 0.12,
+    baseDodgeChance: 0.08,
+  },
+  support: {
+    classLabel: 'Support',
+    defaultName: 'Seraphina',
+    tagline: 'Radiant Cleric with high MP, solid DEF, Holy Smite, Sacred Heal, and protective sanctuaries.',
+    baseMaxHp: 285,
+    baseMaxMp: 155,
+    baseAtk: 28,
+    baseDef: 18,
+    hpPerLevel: 35,
+    mpPerLevel: 24,
+    atkPerLevel: 5,
+    defPerLevel: 4,
+  },
+  assassin: {
+    classLabel: 'Assassin',
+    defaultName: 'Kael',
+    tagline: 'High-burst Rogue with blinding speed, guaranteed backstab crits, venom fans, and executions.',
+    baseMaxHp: 230,
+    baseMaxMp: 115,
+    baseAtk: 37,
+    baseDef: 10,
+    hpPerLevel: 26,
+    mpPerLevel: 15,
+    atkPerLevel: 7,
+    defPerLevel: 2,
+    baseCritBonus: 0.12,
+    baseAttackSpeedPct: 0.18,
+    baseMoveSpeedPct: 0.08,
   },
 };
 
@@ -130,9 +184,16 @@ export interface PlayerProgressionState {
   attackSpeedMult: number;
   dashCdMult: number;
   critRateBonus: number;
+  critDamageBonus: number;
   attackRangeMult: number;
   lifestealPct: number;
   extraMpRegen: number;
+  dodgeChance: number;
+  knockbackResistPct: number;
+  outOfHitHpRegenPct: number;
+  postDashCritDmgBonus: number;
+  healingPowerPct: number;
+  hasGuardianGrace: boolean;
   equipment: EquippedGear;
   equipmentLocked: EquippedGearLocks;
   activeSlots: [string | null, string | null, string | null];
@@ -228,7 +289,10 @@ const JOB_RANK: Record<JobRequirement, number> = {
   warrior: 1,
   mage: 2,
   archer: 3,
-  any: 4,
+  silat: 4,
+  support: 5,
+  assassin: 6,
+  any: 7,
 };
 
 export function computeExpToNextLevel(level: number): number {
@@ -315,6 +379,15 @@ export class ProgressionSystem {
     const name = trimmed.length > 0 ? trimmed : JOB_CURVES[role].defaultName;
     const base = computeBaseStatsForLevel(role, 1);
 
+    const starterEquipment = createEmptyEquipment();
+    if (role === 'silat') {
+      starterEquipment.weapon = 'iron_karambit';
+    } else if (role === 'support') {
+      starterEquipment.weapon = 'acolyte_prayer_book';
+    } else if (role === 'assassin') {
+      starterEquipment.weapon = 'iron_knuckle_claws';
+    }
+
     this.gold = 0;
     this.character = {
       name,
@@ -336,10 +409,17 @@ export class ProgressionSystem {
       attackSpeedMult: 1,
       dashCdMult: 1,
       critRateBonus: 0,
+      critDamageBonus: 0,
       attackRangeMult: 1,
       lifestealPct: 0,
       extraMpRegen: 0,
-      equipment: createEmptyEquipment(),
+      dodgeChance: 0,
+      knockbackResistPct: 0,
+      outOfHitHpRegenPct: 0,
+      postDashCritDmgBonus: 0,
+      healingPowerPct: 0,
+      hasGuardianGrace: false,
+      equipment: starterEquipment,
       equipmentLocked: createEmptyEquipmentLocks(),
       activeSlots: getDefaultActiveLoadout(role, 1),
       passiveSlots: getDefaultPassiveLoadout(role, 1),
@@ -363,6 +443,7 @@ export class ProgressionSystem {
     if (!ch) return;
 
     const base = computeBaseStatsForLevel(ch.role, ch.level);
+    const curve = JOB_CURVES[ch.role];
 
     let flatAtk = 0;
     let flatDef = 0;
@@ -384,13 +465,20 @@ export class ProgressionSystem {
     let mpPct = 0;
     let atkPct = 0;
     let defPct = 0;
-    let moveSpeedPct = 0;
-    let attackSpeedPct = 0;
+    let moveSpeedPct = curve.baseMoveSpeedPct ?? 0;
+    let attackSpeedPct = curve.baseAttackSpeedPct ?? 0;
     let dashCooldownRedPct = 0;
-    let critRateBonus = 0;
+    let critRateBonus = curve.baseCritBonus ?? 0;
+    let critDamageBonus = 0;
     let attackRangePct = 0;
     let lifestealPct = 0;
     let extraMpRegen = 0;
+    let dodgeChance = curve.baseDodgeChance ?? 0;
+    let knockbackResistPct = 0;
+    let outOfHitHpRegenPct = 0;
+    let postDashCritDmgBonus = 0;
+    let healingPowerPct = 0;
+    let hasGuardianGrace = false;
 
     const seenPassives = new Set<string>();
     for (const skillId of ch.passiveSlots) {
@@ -410,9 +498,16 @@ export class ProgressionSystem {
       attackSpeedPct += ef.attackSpeedPct ?? 0;
       dashCooldownRedPct += ef.dashCooldownRedPct ?? 0;
       critRateBonus += ef.critRateBonus ?? 0;
+      critDamageBonus += ef.critDamageBonus ?? 0;
       attackRangePct += ef.attackRangePct ?? 0;
       lifestealPct += ef.lifestealPct ?? 0;
       extraMpRegen += ef.mpRegenPerSec ?? 0;
+      dodgeChance += ef.dodgeChanceBonus ?? 0;
+      knockbackResistPct += ef.knockbackResistPct ?? 0;
+      outOfHitHpRegenPct += ef.outOfHitHpRegenPct ?? 0;
+      postDashCritDmgBonus += ef.postDashCritDmgBonus ?? 0;
+      healingPowerPct += ef.healingPowerPct ?? 0;
+      if (ef.guardianGrace) hasGuardianGrace = true;
     }
 
     ch.maxHp = Math.round((base.maxHp + flatHp) * (1 + hpPct));
@@ -429,9 +524,16 @@ export class ProgressionSystem {
     ch.attackSpeedMult = 1 + attackSpeedPct;
     ch.dashCdMult = Math.max(0.4, 1 - dashCooldownRedPct);
     ch.critRateBonus = critRateBonus;
+    ch.critDamageBonus = critDamageBonus;
     ch.attackRangeMult = 1 + attackRangePct;
     ch.lifestealPct = lifestealPct;
     ch.extraMpRegen = extraMpRegen;
+    ch.dodgeChance = Math.min(0.65, dodgeChance);
+    ch.knockbackResistPct = Math.min(0.85, knockbackResistPct);
+    ch.outOfHitHpRegenPct = outOfHitHpRegenPct;
+    ch.postDashCritDmgBonus = postDashCritDmgBonus;
+    ch.healingPowerPct = healingPowerPct;
+    ch.hasGuardianGrace = hasGuardianGrace;
 
     ch.expToNextLevel = computeExpToNextLevel(ch.level);
 
@@ -1112,7 +1214,7 @@ export class ProgressionSystem {
       if (parsed.version !== 2 || !parsed.character) return false;
 
       const sc = parsed.character;
-      if (sc.role !== 'warrior' && sc.role !== 'mage' && sc.role !== 'archer') return false;
+      if (!isPlayerClass(sc.role)) return false;
 
       const level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(sc.level || 1)));
       const base = computeBaseStatsForLevel(sc.role, level);
@@ -1183,9 +1285,16 @@ export class ProgressionSystem {
         attackSpeedMult: 1,
         dashCdMult: 1,
         critRateBonus: 0,
+        critDamageBonus: 0,
         attackRangeMult: 1,
         lifestealPct: 0,
         extraMpRegen: 0,
+        dodgeChance: 0,
+        knockbackResistPct: 0,
+        outOfHitHpRegenPct: 0,
+        postDashCritDmgBonus: 0,
+        healingPowerPct: 0,
+        hasGuardianGrace: false,
         equipment: loadedEquipment,
         equipmentLocked: loadedLocks,
         activeSlots,

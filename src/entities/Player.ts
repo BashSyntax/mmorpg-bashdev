@@ -46,6 +46,27 @@ export type PlayerActionRequest =
       direction8: Direction8;
     }
   | {
+      type: 'silat-melee';
+      actor: Player;
+      comboStep: number;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'support-bolt';
+      actor: Player;
+      origin: THREE.Vector3;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'assassin-melee';
+      actor: Player;
+      comboStep: number;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
       type: 'class-skill';
       actor: Player;
       slotIndex: 0 | 1 | 2;
@@ -94,13 +115,46 @@ export const PLAYER_CLASS_SPECS: Record<PlayerClass, PlayerClassVisualSpec> = {
   archer: {
     role: 'archer',
     classLabel: 'Archer',
-    worldHeight: 2.18,
+    worldHeight: 2.24,
     pngYOffset: -0.045,
     radius: 0.5,
     baseMoveSpeed: 7.1,
     dashSpeed: 17.8,
     ringColor: 0x9bff6b,
     dashGlowColor: 0x2c8c4a,
+  },
+  silat: {
+    role: 'silat',
+    classLabel: 'Silat',
+    worldHeight: 2.28,
+    pngYOffset: -0.045,
+    radius: 0.54,
+    baseMoveSpeed: 7.0,
+    dashSpeed: 18.2,
+    ringColor: 0xff9b3d,
+    dashGlowColor: 0xc94a1f,
+  },
+  support: {
+    role: 'support',
+    classLabel: 'Support',
+    worldHeight: 2.3,
+    pngYOffset: -0.045,
+    radius: 0.5,
+    baseMoveSpeed: 6.4,
+    dashSpeed: 16.4,
+    ringColor: 0xffe985,
+    dashGlowColor: 0xd9a82b,
+  },
+  assassin: {
+    role: 'assassin',
+    classLabel: 'Assassin',
+    worldHeight: 2.26,
+    pngYOffset: -0.095,
+    radius: 0.48,
+    baseMoveSpeed: 7.5,
+    dashSpeed: 19.2,
+    ringColor: 0xb46bff,
+    dashGlowColor: 0x5f2bc9,
   },
 };
 
@@ -137,9 +191,27 @@ export class Player extends Entity {
   public attackSpeedMult = 1;
   public dashCdMult = 1;
   public critRateBonus = 0;
+  public critDamageBonus = 0;
   public attackRangeMult = 1;
   public lifestealPct = 0;
   public extraMpRegen = 0;
+  public dodgeChance = 0;
+  public knockbackResistPct = 0;
+  public outOfHitHpRegenPct = 0;
+  public postDashCritDmgBonus = 0;
+  public healingPowerPct = 0;
+  public hasGuardianGrace = false;
+
+  // Dynamic Combat Buffs & Passive Timers
+  public holyShieldAmount = 0;
+  public holyShieldMax = 0;
+  public holyShieldTimer = 0;
+  public sanctuaryBuffTimer = 0;
+  public guardianGraceCooldown = 0;
+  public postDashEmpowered = false;
+  public postDashEmpowerTimer = 0;
+  public timeSinceLastHit = 10;
+  public phantomVanishTimer = 0;
 
   // Active Skill Loadout (Slots 0=[K], 1=[L], 2=[U]) & Passive Slots
   public activeSlots: [string | null, string | null, string | null] = [null, null, null];
@@ -159,15 +231,11 @@ export class Player extends Entity {
   private actionAnimTimer = 0;
   private attackFacingLockTimer = 0;
   private readonly selectionRing: THREE.Mesh;
+  private readonly holyShieldMesh: THREE.Mesh;
 
   constructor(state: PlayerProgressionState, assets: GameAssets) {
     const spec = PLAYER_CLASS_SPECS[state.role];
-    const atlasSet: CharacterAtlasSet =
-      state.role === 'warrior'
-        ? assets.sprites.warrior
-        : state.role === 'mage'
-          ? assets.sprites.mage
-          : assets.sprites.archer;
+    const atlasSet: CharacterAtlasSet = assets.sprites[state.role];
 
     const cellAspect =
       atlasSet.idle.frameHeight > 0 ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight : 1;
@@ -214,6 +282,34 @@ export class Player extends Entity {
     this.selectionRing.rotation.x = -Math.PI / 2;
     this.selectionRing.position.y = 0.085;
     this.group.add(this.selectionRing);
+
+    // Translucent radiant Holy Shield protective aura (Support Divine Sanctuary / Guardian Grace)
+    const shieldGeo = new THREE.SphereGeometry(spec.radius * 2.1, 18, 12);
+    const shieldMat = new THREE.MeshBasicMaterial({
+      color: 0xffe478,
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      wireframe: false,
+    });
+    this.holyShieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
+    this.holyShieldMesh.position.y = spec.worldHeight * 0.48;
+    this.holyShieldMesh.visible = false;
+    this.group.add(this.holyShieldMesh);
+  }
+
+  get isMeleeRole(): boolean {
+    return this.role === 'warrior' || this.role === 'silat' || this.role === 'assassin';
+  }
+
+  get effectiveAtk(): number {
+    return this.sanctuaryBuffTimer > 0 ? Math.round(this.atk * 1.2) : this.atk;
+  }
+
+  get effectiveDef(): number {
+    return this.sanctuaryBuffTimer > 0 ? Math.round(this.def * 1.2) : this.def;
   }
 
   get moveSpeed(): number {
@@ -226,6 +322,18 @@ export class Player extends Entity {
 
   get isOutOfCombat(): boolean {
     return this.combatCooldownTimer <= 0;
+  }
+
+  grantHolyShield(amount: number, duration: number): void {
+    const val = Math.max(1, Math.round(amount));
+    this.holyShieldAmount = Math.max(this.holyShieldAmount, val);
+    this.holyShieldMax = Math.max(this.holyShieldMax, this.holyShieldAmount);
+    this.holyShieldTimer = Math.max(this.holyShieldTimer, duration);
+  }
+
+  override applyKnockback(direction: THREE.Vector3, force: number): void {
+    const resistMult = Math.max(0.15, 1 - this.knockbackResistPct);
+    super.applyKnockback(direction, force * resistMult);
   }
 
   applyProgressionState(state: PlayerProgressionState, syncVitals = true): void {
@@ -241,9 +349,16 @@ export class Player extends Entity {
     this.attackSpeedMult = state.attackSpeedMult;
     this.dashCdMult = state.dashCdMult;
     this.critRateBonus = state.critRateBonus;
+    this.critDamageBonus = state.critDamageBonus;
     this.attackRangeMult = state.attackRangeMult;
     this.lifestealPct = state.lifestealPct;
     this.extraMpRegen = state.extraMpRegen;
+    this.dodgeChance = state.dodgeChance;
+    this.knockbackResistPct = state.knockbackResistPct;
+    this.outOfHitHpRegenPct = state.outOfHitHpRegenPct;
+    this.postDashCritDmgBonus = state.postDashCritDmgBonus;
+    this.healingPowerPct = state.healingPowerPct;
+    this.hasGuardianGrace = state.hasGuardianGrace;
     this.activeSlots = [...state.activeSlots];
     this.passiveSlots = [...state.passiveSlots];
 
@@ -288,6 +403,16 @@ export class Player extends Entity {
     this.hurtAnimTimer = 0;
     this.actionAnimTimer = 0;
     this.attackFacingLockTimer = 0;
+    this.holyShieldAmount = 0;
+    this.holyShieldMax = 0;
+    this.holyShieldTimer = 0;
+    this.sanctuaryBuffTimer = 0;
+    this.guardianGraceCooldown = 0;
+    this.postDashEmpowered = false;
+    this.postDashEmpowerTimer = 0;
+    this.timeSinceLastHit = 10;
+    this.phantomVanishTimer = 0;
+    this.holyShieldMesh.visible = false;
     this.group.visible = true;
     this.selectionRing.visible = true;
     this.sprite.setEmissiveGlow(0x000000, 1.0);
@@ -303,7 +428,7 @@ export class Player extends Entity {
   }
 
   private getProjectileOrigin(aimDir: THREE.Vector3): THREE.Vector3 {
-    const heightOffset = this.role === 'mage' ? 1.08 : 1.02;
+    const heightOffset = this.role === 'mage' || this.role === 'support' ? 1.08 : 1.02;
     return this.position
       .clone()
       .add(new THREE.Vector3(0, heightOffset, 0))
@@ -354,7 +479,7 @@ export class Player extends Entity {
 
     const dir8 = resolveDirection8(rawDir, camera, this.direction8);
     const alignedWorld =
-      this.role === 'warrior'
+      this.isMeleeRole
         ? direction8ToWorldVector(dir8, camera, new THREE.Vector3())
         : rawDir.clone().normalize();
     this.facingDir.copy(alignedWorld);
@@ -393,17 +518,54 @@ export class Player extends Entity {
     if (this.combatCooldownTimer > 0) {
       this.combatCooldownTimer = Math.max(0, this.combatCooldownTimer - dt);
     }
+    if (this.guardianGraceCooldown > 0) {
+      this.guardianGraceCooldown = Math.max(0, this.guardianGraceCooldown - dt);
+    }
+    if (this.sanctuaryBuffTimer > 0) {
+      this.sanctuaryBuffTimer = Math.max(0, this.sanctuaryBuffTimer - dt);
+    }
+    if (this.phantomVanishTimer > 0) {
+      this.phantomVanishTimer = Math.max(0, this.phantomVanishTimer - dt);
+    }
+    if (this.postDashEmpowerTimer > 0) {
+      this.postDashEmpowerTimer -= dt;
+      if (this.postDashEmpowerTimer <= 0) {
+        this.postDashEmpowered = false;
+      }
+    }
+    this.timeSinceLastHit += dt;
 
-    // Passive regeneration (out-of-combat HP/MP + Mana Flow passive MP regen always active!)
+    // Holy Shield expiration & pulsing 3D golden dome visual
+    if (this.holyShieldTimer > 0 && this.holyShieldAmount > 0) {
+      this.holyShieldTimer = Math.max(0, this.holyShieldTimer - dt);
+      if (this.holyShieldTimer <= 0) {
+        this.holyShieldAmount = 0;
+        this.holyShieldMax = 0;
+      }
+    }
+    const shieldActive = this.holyShieldAmount > 0 && this.holyShieldTimer > 0;
+    this.holyShieldMesh.visible = shieldActive;
+    if (shieldActive) {
+      const spulse = 1 + Math.sin(this.animTime * 6.5) * 0.04;
+      this.holyShieldMesh.scale.setScalar(spulse);
+      this.holyShieldMesh.rotation.y = this.animTime * 0.9;
+    }
+
+    // Passive regeneration (out-of-combat HP/MP + Kuda-Kuda Kokoh out-of-hit HP regen + Mana Flow MP regen)
     if (this.combatCooldownTimer <= 0) {
       if (this.hp < this.maxHp) {
-        this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
+        this.hp = Math.min(this.maxHp, this.hp + this.maxHp * (0.08 + this.outOfHitHpRegenPct) * dt);
       }
       if (this.mp < this.maxMp) {
         this.mp = Math.min(this.maxMp, this.mp + (this.maxMp * 0.14 + this.extraMpRegen) * dt);
       }
-    } else if (this.mp < this.maxMp) {
-      this.mp = Math.min(this.maxMp, this.mp + (2.5 + this.extraMpRegen) * dt);
+    } else {
+      if (this.outOfHitHpRegenPct > 0 && this.timeSinceLastHit >= 2.5 && this.hp < this.maxHp) {
+        this.hp = Math.min(this.maxHp, this.hp + this.maxHp * this.outOfHitHpRegenPct * dt);
+      }
+      if (this.mp < this.maxMp) {
+        this.mp = Math.min(this.maxMp, this.mp + (2.5 + this.extraMpRegen) * dt);
+      }
     }
 
     // Update ground selection ring pulse
@@ -443,6 +605,10 @@ export class Player extends Entity {
       this.dashTimer = 0.2;
       this.dashCooldown = this.dashMaxCooldown;
       this.invulnTimer = 0.28;
+      if (this.postDashCritDmgBonus > 0) {
+        this.postDashEmpowered = true;
+        this.postDashEmpowerTimer = 4.0;
+      }
       actions.push({
         type: 'dash',
         actor: this,
@@ -480,7 +646,8 @@ export class Player extends Entity {
         }
 
         this.markInCombat();
-        const lockDist = (this.role === 'warrior' ? 7.8 : 12.2) * this.attackRangeMult;
+        const isLongRangeSkill = !this.isMeleeRole || sk.id === 'shadow_step' || sk.id === 'pukulan_tenaga_dalam' || sk.id === 'venom_fan';
+        const lockDist = (isLongRangeSkill ? 12.2 : 7.8) * this.attackRangeMult;
         const { worldDir, dir8, target } = this.resolveLockedAttackDirection(
           moveMag > 0.05 ? moveWorld : _zeroVec,
           enemies,
@@ -495,7 +662,7 @@ export class Player extends Entity {
 
         const targetPos = target
           ? target.position.clone()
-          : this.position.clone().addScaledVector(worldDir, this.role === 'warrior' ? 2.8 : 5.8);
+          : this.position.clone().addScaledVector(worldDir, this.isMeleeRole ? 3.2 : 5.8);
 
         actions.push({
           type: 'class-skill',
@@ -515,7 +682,7 @@ export class Player extends Entity {
     // Basic Attack (`J` / LMB / Touch Hold-to-Combo)
     if (!castedSkill && input.consumeAttack() && this.attackCooldown <= 0 && !this.status.isIncapacitated()) {
       this.markInCombat();
-      const lockDist = (this.role === 'warrior' ? 4.9 : 12.2) * this.attackRangeMult;
+      const lockDist = (this.isMeleeRole ? 4.9 : 12.2) * this.attackRangeMult;
       const { worldDir, dir8 } = this.resolveLockedAttackDirection(
         moveMag > 0.05 ? moveWorld : _zeroVec,
         enemies,
@@ -540,6 +707,38 @@ export class Player extends Entity {
           direction: worldDir,
           direction8: dir8,
         });
+      } else if (this.role === 'silat') {
+        const step = this.comboStep;
+        this.comboStep = (this.comboStep + 1) % 3;
+        this.comboResetTimer = 0.75;
+        this.attackCooldown = (step === 2 ? 0.28 : 0.17) / this.attackSpeedMult;
+        this.actionAnimTimer = step === 2 ? 0.28 : 0.2;
+        this.attackFacingLockTimer = step === 2 ? 0.24 : 0.16;
+        this.sprite.play('attack', { fps: step === 2 ? 15 : 18, loop: false, restart: true });
+        this.knockback.addScaledVector(worldDir, step === 2 ? 6.5 : 4.2);
+        actions.push({
+          type: 'silat-melee',
+          actor: this,
+          comboStep: step,
+          direction: worldDir,
+          direction8: dir8,
+        });
+      } else if (this.role === 'assassin') {
+        const step = this.comboStep;
+        this.comboStep = (this.comboStep + 1) % 3;
+        this.comboResetTimer = 0.7;
+        this.attackCooldown = (step === 2 ? 0.24 : 0.15) / this.attackSpeedMult;
+        this.actionAnimTimer = step === 2 ? 0.24 : 0.17;
+        this.attackFacingLockTimer = step === 2 ? 0.2 : 0.14;
+        this.sprite.play('attack', { fps: step === 2 ? 17 : 20, loop: false, restart: true });
+        this.knockback.addScaledVector(worldDir, step === 2 ? 6.0 : 3.8);
+        actions.push({
+          type: 'assassin-melee',
+          actor: this,
+          comboStep: step,
+          direction: worldDir,
+          direction8: dir8,
+        });
       } else if (this.role === 'mage') {
         this.attackCooldown = 0.33 / this.attackSpeedMult;
         this.actionAnimTimer = 0.26;
@@ -547,6 +746,18 @@ export class Player extends Entity {
         this.sprite.play('attack', { fps: 14, loop: false, restart: true });
         actions.push({
           type: 'mage-bolt',
+          actor: this,
+          origin: this.getProjectileOrigin(worldDir),
+          direction: worldDir,
+          direction8: dir8,
+        });
+      } else if (this.role === 'support') {
+        this.attackCooldown = 0.3 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.25;
+        this.attackFacingLockTimer = 0.2;
+        this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+        actions.push({
+          type: 'support-bolt',
           actor: this,
           origin: this.getProjectileOrigin(worldDir),
           direction: worldDir,
@@ -574,11 +785,23 @@ export class Player extends Entity {
       this.velocity.copy(this.dashDir).multiplyScalar(this.spec.dashSpeed);
       this.sprite.setEmissiveGlow(this.spec.dashGlowColor, 0.8);
     } else if (moveMag > 0.05) {
-      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      if (this.phantomVanishTimer > 0) {
+        this.sprite.setEmissiveGlow(0x5b28c4, 1.1);
+      } else if (this.postDashEmpowered) {
+        this.sprite.setEmissiveGlow(0x9e5b14, 0.55);
+      } else {
+        this.sprite.setEmissiveGlow(0x000000, 1.0);
+      }
       const attackSlow = this.actionAnimTimer > 0 ? 0.45 : 1.0;
       this.velocity.copy(moveWorld).multiplyScalar(this.moveSpeed * moveMag * speedMult * attackSlow);
     } else {
-      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      if (this.phantomVanishTimer > 0) {
+        this.sprite.setEmissiveGlow(0x5b28c4, 1.1);
+      } else if (this.postDashEmpowered) {
+        this.sprite.setEmissiveGlow(0x9e5b14, 0.55);
+      } else {
+        this.sprite.setEmissiveGlow(0x000000, 1.0);
+      }
       this.velocity.set(0, 0, 0);
     }
 
@@ -602,6 +825,8 @@ export class Player extends Entity {
   override dispose(): void {
     this.selectionRing.geometry.dispose();
     (this.selectionRing.material as THREE.Material).dispose();
+    this.holyShieldMesh.geometry.dispose();
+    (this.holyShieldMesh.material as THREE.Material).dispose();
     super.dispose();
   }
 }

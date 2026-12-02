@@ -51,6 +51,9 @@ const JOB_LABELS: Record<JobRequirement, string> = {
   warrior: 'Warrior',
   mage: 'Mage',
   archer: 'Archer',
+  silat: 'Silat',
+  support: 'Support',
+  assassin: 'Assassin',
   any: 'Universal',
 };
 
@@ -309,12 +312,7 @@ export class EquipmentModal {
     const ctx = this.spriteCanvas.getContext('2d');
     if (!ctx) return;
 
-    const atlas =
-      ch.role === 'warrior'
-        ? this.assets.sprites.warrior.idle
-        : ch.role === 'mage'
-          ? this.assets.sprites.mage.idle
-          : this.assets.sprites.archer.idle;
+    const atlas = this.assets.sprites[ch.role].idle;
 
     const img = atlas.texture.image as CanvasImageSource | undefined;
     ctx.clearRect(0, 0, this.spriteCanvas.width, this.spriteCanvas.height);
@@ -363,7 +361,7 @@ export class EquipmentModal {
     // 3. Render Bottom Total Stats Strip
     const fmtBonus = (val: number) =>
       val > 0 ? `<span class="eq-stat-bonus">(+${val})</span>` : '';
-    const critPct = Math.round((0.12 + ch.critRateBonus) * 100);
+    const critPct = Math.round((0.14 + ch.critRateBonus) * 100);
     const speedPct = Math.round(ch.moveSpeedMult * 100);
 
     this.statsGridEl.innerHTML = `

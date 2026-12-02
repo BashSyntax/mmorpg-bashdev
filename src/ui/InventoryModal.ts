@@ -73,6 +73,9 @@ const JOB_LABELS: Record<JobRequirement, string> = {
   warrior: 'Warrior',
   mage: 'Mage',
   archer: 'Archer',
+  silat: 'Silat',
+  support: 'Support',
+  assassin: 'Assassin',
   any: 'Universal',
 };
 
@@ -173,6 +176,9 @@ export class InventoryModal {
                 <option value="warrior">Warrior</option>
                 <option value="mage">Mage</option>
                 <option value="archer">Archer</option>
+                <option value="silat">Silat</option>
+                <option value="support">Support</option>
+                <option value="assassin">Assassin</option>
                 <option value="any">Universal</option>
               </select>
             </label>

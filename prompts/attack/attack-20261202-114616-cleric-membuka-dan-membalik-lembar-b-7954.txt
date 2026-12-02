@@ -1,0 +1,34 @@
+Gunakan desain karakter, warna, proporsi tubuh, perlengkapan, dan gaya 32-bit pixel art yang SAMA PERSIS dengan gambar referensi ini untuk membuat sprite sheet animasi SERANGAN (attack).
+
+Detail serangan: cleric membuka dan membalik lembar buku dan dan mengacungkan tangan kanan sembari pegang buku dengan tangan kiri.
+
+Aturan wajib:
+- Layout grid ketat: 4 kolom x 8 baris (total tepat 32 sprite), setiap sel memiliki dimensi yang sama.
+- Ukuran, proporsi tubuh, dan titik pivot karakter harus konsisten, sejajar rapi di tengah setiap sel.
+- 1 baris = 1 arah hadap (POV) yang TERKUNCI SAMA di ke-4 kolomnya (JANGAN memutar arah hadap karakter ke samping/belakang antar frame dalam satu baris, termasuk saat melakukan serangan atau gerakan dinamis).
+- 4 kolom mewakili 4 frame animasi secara berurutan dari kiri ke kanan.
+- Urutan 8 baris dari atas ke bawah wajib mengikuti standar arah hadap persis seperti gambar referensi (S, SW, W, NW, N, NE, E, SE):
+  1. Baris 1: Hadap Depan (South / S).
+  2. Baris 2: Hadap Serong Depan-Kiri (South-West / SW).
+  3. Baris 3: Hadap Kiri (West / W).
+  4. Baris 4: Hadap Serong Belakang-Kiri (North-West / NW).
+  5. Baris 5: Hadap Belakang (North / N).
+  6. Baris 6: Hadap Serong Belakang-Kanan (North-East / NE).
+  7. Baris 7: Hadap Kanan (East / E).
+  8. Baris 8: Hadap Serong Depan-Kanan (South-East / SE).
+- Khusus baris 4, 5, dan 6 (NW, N, NE), karakter wajib tetap memperlihatkan bagian punggung pada seluruh 4 kolom; jika karakter memiliki jubah, tas, sayap, atau perlengkapan punggung, bagian belakangnya harus selalu terlihat jelas.
+- Animasi di 4 kolom:
+  - Kolom 1: ancang-ancang atau persiapan serangan yang sesuai dengan jenis senjata atau gaya serangan pada detail serangan.
+  - Kolom 2: melakukan serangan utama secara tegas disertai efek visual sesuai deskripsi pengguna.
+  - Kolom 3: gerakan lanjutan setelah serangan (follow-through) dengan sisa efek visual yang mulai memudar.
+  - Kolom 4: kembali ke posisi siaga seperti gambar idle referensi.
+- Sesuaikan seluruh gerakan pada 4 kolom secara penuh dengan detail serangan pengguna tanpa menambahkan gerakan yang bertentangan dengan deskripsi.
+- Arah serangan dan efek visual wajib mengikuti arah hadap karakter pada masing-masing baris.
+- Pertahankan anatomi tangan, postur tubuh, serta posisi senjata atau bagian tubuh penyerang secara konsisten.
+- Pertahankan desain karakter, warna, proporsi tubuh, anatomi, dan perlengkapan asli persis seperti gambar idle referensi.
+- Jangan mengubah desain karakter atau menambahkan senjata, pakaian, maupun aksesori yang tidak diminta.
+- Efek serangan dan ayunan senjata tidak boleh keluar dari batas sel masing-masing.
+- Senjata, anggota tubuh, dan efek visual tidak boleh melewati batas sel masing-masing; tidak boleh ada sprite yang terpotong atau bertumpuk.
+- Tidak ada background / background benar-benar transparan dengan alpha channel (format PNG RGBA).
+- Tanpa garis grid, tanpa bayangan lantai, tanpa teks, tanpa watermark, dan tanpa nomor frame.
+- Crisp pixel art dengan pinggiran piksel tajam, tanpa blur atau efek antialiasing berlebihan.

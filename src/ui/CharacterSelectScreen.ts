@@ -3,7 +3,14 @@ import { JOB_CURVES } from '../systems/ProgressionSystem';
 import { getSkillsForClass, type PlayerClass } from '../systems/SkillsSystem';
 import { renderIconHtml } from './IconMapper';
 
-const CLASSES: readonly PlayerClass[] = ['warrior', 'mage', 'archer'];
+const CLASSES: readonly PlayerClass[] = [
+  'warrior',
+  'mage',
+  'archer',
+  'silat',
+  'support',
+  'assassin',
+];
 
 const CLASS_META: Record<PlayerClass, { roleTag: string; summary: string }> = {
   warrior: {
@@ -18,13 +25,25 @@ const CLASS_META: Record<PlayerClass, { roleTag: string; summary: string }> = {
     roleTag: 'Agile • DPS',
     summary: 'Swift marksman with rapid volleys and lethal Eagle Eye crits.',
   },
+  silat: {
+    roleTag: 'Pendekar • Combo',
+    summary: 'Rapid martial combos, sweeping stun kicks, dodge & Tenaga Dalam.',
+  },
+  support: {
+    roleTag: 'Cleric • Healer',
+    summary: 'High-MP healer with Holy Smite, Sacred Heal & Divine Sanctuary.',
+  },
+  assassin: {
+    roleTag: 'Rogue • Burst',
+    summary: 'Blinding burst melee with Shadow Step crits, Venom & Execute.',
+  },
 };
 
 /**
- * Classic JRPG Character Selection & Creation Screen.
- * Uses a strict 3-column CSS Grid (`repeat(3, minmax(0, 1fr))`) so Warrior, Mage,
- * and Archer always display side-by-side at identical dimensions across both
- * Desktop (1280×720) and Mobile Landscape (100dvw × 100dvh) viewports.
+ * Classic JRPG Character Selection & Creation Screen (6 Playable Jobs).
+ * Uses a strict 3 columns × 2 rows CSS Grid (`repeat(3, minmax(0, 1fr))`) so all 6 jobs
+ * display at strictly identical card dimensions across both Desktop and Mobile Landscape
+ * (`100dvw × 100dvh`) viewports with zero clipping or squishing.
  */
 export class CharacterSelectScreen {
   private readonly root: HTMLDivElement;
@@ -51,7 +70,7 @@ export class CharacterSelectScreen {
         <header class="cs-header">
           <div class="cs-ornament">✦ AETHERIA CHRONICLES ✦</div>
           <h1 class="cs-title">CHOOSE YOUR CLASS</h1>
-          <p class="cs-sub">Forge your lone adventurer and master unique class skills.</p>
+          <p class="cs-sub">Forge your lone adventurer from 6 distinct jobs and master unique class skills.</p>
         </header>
 
         <div class="cs-cards-grid" id="cs-cards-grid"></div>
@@ -92,10 +111,10 @@ export class CharacterSelectScreen {
       card.className = `cs-class-card role-${role} ${role === this.selectedClass ? 'selected' : ''}`;
       card.dataset.role = role;
 
-      const hpPct = Math.round((curve.baseMaxHp / 360) * 100);
-      const mpPct = Math.round((curve.baseMaxMp / 160) * 100);
-      const atkPct = Math.round((curve.baseAtk / 40) * 100);
-      const defPct = Math.round((curve.baseDef / 24) * 100);
+      const hpPct = Math.min(100, Math.round((curve.baseMaxHp / 360) * 100));
+      const mpPct = Math.min(100, Math.round((curve.baseMaxMp / 165) * 100));
+      const atkPct = Math.min(100, Math.round((curve.baseAtk / 40) * 100));
+      const defPct = Math.min(100, Math.round((curve.baseDef / 24) * 100));
 
       card.innerHTML = `
         <div class="cs-card-head">
@@ -105,19 +124,21 @@ export class CharacterSelectScreen {
           </div>
           <span class="cs-selected-pip">★</span>
         </div>
-        <div class="cs-sprite-stage">
-          <div class="cs-sprite-box">
-            <canvas class="cs-sprite-canvas" width="96" height="96"></canvas>
-            <div class="cs-pedestal" aria-hidden="true"></div>
+        <div class="cs-card-mid">
+          <div class="cs-sprite-stage">
+            <div class="cs-sprite-box">
+              <canvas class="cs-sprite-canvas" width="96" height="96"></canvas>
+              <div class="cs-pedestal" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="cs-stat-bars">
+            <div class="cs-stat-line"><span>HP</span><div class="cs-bar"><div class="cs-fill fill-hp" style="width:${hpPct}%"></div></div><b>${curve.baseMaxHp}</b></div>
+            <div class="cs-stat-line"><span>MP</span><div class="cs-bar"><div class="cs-fill fill-mp" style="width:${mpPct}%"></div></div><b>${curve.baseMaxMp}</b></div>
+            <div class="cs-stat-line"><span>ATK</span><div class="cs-bar"><div class="cs-fill fill-atk" style="width:${atkPct}%"></div></div><b>${curve.baseAtk}</b></div>
+            <div class="cs-stat-line"><span>DEF</span><div class="cs-bar"><div class="cs-fill fill-def" style="width:${defPct}%"></div></div><b>${curve.baseDef}</b></div>
           </div>
         </div>
         <p class="cs-class-desc">${meta.summary}</p>
-        <div class="cs-stat-bars">
-          <div class="cs-stat-line"><span>HP</span><div class="cs-bar"><div class="cs-fill fill-hp" style="width:${hpPct}%"></div></div><b>${curve.baseMaxHp}</b></div>
-          <div class="cs-stat-line"><span>MP</span><div class="cs-bar"><div class="cs-fill fill-mp" style="width:${mpPct}%"></div></div><b>${curve.baseMaxMp}</b></div>
-          <div class="cs-stat-line"><span>ATK</span><div class="cs-bar"><div class="cs-fill fill-atk" style="width:${atkPct}%"></div></div><b>${curve.baseAtk}</b></div>
-          <div class="cs-stat-line"><span>DEF</span><div class="cs-bar"><div class="cs-fill fill-def" style="width:${defPct}%"></div></div><b>${curve.baseDef}</b></div>
-        </div>
         <div class="cs-skill-preview">
           ${skills.map((s) => `<span class="cs-skill-mini" title="${s.name} (Lv.${s.unlockLevel}): ${s.description}">${renderIconHtml(s.iconId, 'cs-skill-icon')}</span>`).join('')}
         </div>
@@ -197,10 +218,9 @@ export class CharacterSelectScreen {
   }
 
   /**
-   * Draw uniform front-facing (Row 0 South) animated idle frames for all 3 classes.
+   * Draw uniform front-facing (Row 0 South) animated idle frames for all 6 classes.
    * Preserves exact frame aspect ratio matched to vertical height so non-square sheets
-   * (such as Archer's 286×186 cells vs Warrior/Mage's 221×221 cells) render at identical
-   * character proportions without horizontal squishing or shrinking.
+   * render at identical character proportions without horizontal squishing or shrinking.
    */
   private drawAnimatedSprites(): void {
     const col = Math.floor(this.animTime * 4.8) % 4;
@@ -211,13 +231,7 @@ export class CharacterSelectScreen {
       const ctx = canvas.getContext('2d');
       if (!ctx) continue;
 
-      const atlas =
-        role === 'warrior'
-          ? this.assets.sprites.warrior.idle
-          : role === 'mage'
-            ? this.assets.sprites.mage.idle
-            : this.assets.sprites.archer.idle;
-
+      const atlas = this.assets.sprites[role].idle;
       const img = atlas.texture.image as CanvasImageSource | undefined;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!img) continue;

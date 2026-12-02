@@ -18,6 +18,7 @@ import {
   type PBRPixelTileset,
 } from './EnvironmentTexturePainter';
 import { generateVfxAssets, type VfxAssets } from './VfxTexturePainter';
+import type { JobType } from '../systems/SkillsSystem';
 
 export type {
   CharacterAtlasSet,
@@ -28,11 +29,27 @@ export type {
   VfxAssets,
 };
 
+/** Exact `public/sprites/{folder}/` mapping for every playable job */
+export const JOB_SPRITE_FOLDERS: Record<JobType, string> = {
+  warrior: 'warrior',
+  mage: 'mage',
+  archer: 'archer',
+  silat: 'pendekar',
+  support: 'cleric',
+  assassin: 'rogue',
+};
+
+/** 8 character atlases (6 playable jobs + Goblin + Orc Boss) × 3 PNG motions (`idle`, `walk`, `attack`) */
+export const EXPECTED_SPRITE_SHEETS = 24;
+
 export interface GameAssets {
   sprites: {
     warrior: CharacterAtlasSet;
     mage: CharacterAtlasSet;
     archer: CharacterAtlasSet;
+    silat: CharacterAtlasSet;
+    support: CharacterAtlasSet;
+    assassin: CharacterAtlasSet;
     goblin: CharacterAtlasSet;
     minotaur: CharacterAtlasSet;
   };
@@ -48,12 +65,12 @@ export interface AssetLoadCallbacks {
 }
 
 /**
- * Loads 8-POV motion atlases from `public/sprites/{character}/{motion}.png` if present,
- * falling back seamlessly per motion to our 32-bit 64x64 (party/goblins) & 128x128 (Boss)
- * hue-shifted 8-POV atlases, along with 64x64 PBR terrain tilesets, props, and pixel VFX.
+ * Loads native 8-POV motion atlases from `public/sprites/{folder}/{motion}.png`
+ * (`warrior`, `mage`, `archer`, `pendekar`, `cleric`, `rogue`, `goblin`, `boss-orc-horn`)
+ * with 100% original HD colors preserved (zero color-tint fallbacks), along with
+ * 64x64 PBR terrain tilesets, props, and pixel VFX.
  */
 export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<GameAssets> {
-  const EXPECTED_SPRITE_SHEETS = 15; // 5 characters x 3 PNG motions (idle, walk, attack)
   const manager = new THREE.LoadingManager();
   manager.onProgress = (url, itemsLoaded, itemsTotal) => {
     const total = Math.max(EXPECTED_SPRITE_SHEETS, itemsTotal);
@@ -62,10 +79,13 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
   };
 
   const loaderOpts = { manager };
-  const [warrior, mage, archer, goblin, minotaur] = await Promise.all([
-    loadCharacterAtlasSet('warrior', createKnightAtlasSet64, loaderOpts),
-    loadCharacterAtlasSet('mage', createMageAtlasSet64, loaderOpts),
-    loadCharacterAtlasSet('archer', createArcherAtlasSet64, loaderOpts),
+  const [warrior, mage, archer, silat, support, assassin, goblin, minotaur] = await Promise.all([
+    loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.warrior, createKnightAtlasSet64, loaderOpts),
+    loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.mage, createMageAtlasSet64, loaderOpts),
+    loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.archer, createArcherAtlasSet64, loaderOpts),
+    loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.silat, createKnightAtlasSet64, loaderOpts),
+    loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.support, createMageAtlasSet64, loaderOpts),
+    loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.assassin, createArcherAtlasSet64, loaderOpts),
     loadCharacterAtlasSet('goblin', createGoblinAtlasSet64, loaderOpts),
     loadCharacterAtlasSet('boss-orc-horn', createMinotaurAtlasSet128, loaderOpts),
   ]);
@@ -77,6 +97,9 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
       warrior,
       mage,
       archer,
+      silat,
+      support,
+      assassin,
       goblin,
       minotaur,
     },

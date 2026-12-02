@@ -7,6 +7,9 @@ export interface VfxAssets {
   warriorSlashSheet: THREE.CanvasTexture;
   mageSlashSheet: THREE.CanvasTexture;
   bossSlashSheet: THREE.CanvasTexture;
+  silatSlashSheet: THREE.CanvasTexture;
+  supportSlashSheet: THREE.CanvasTexture;
+  assassinSlashSheet: THREE.CanvasTexture;
 
   /** Rotating 64x64 ground-projected pixel-art magic circles & active selection ring */
   arcaneCircle: THREE.CanvasTexture;
@@ -487,6 +490,9 @@ export function generateVfxAssets(): VfxAssets {
     warriorSlashSheet: createSlashSheet('#1e88e5', '#78f0ff', '#fffef2'),
     mageSlashSheet: createSlashSheet('#5c2be0', '#ff9447', '#fff9d6'),
     bossSlashSheet: createSlashSheet('#9e1b32', '#ff643d', '#fff0a8'),
+    silatSlashSheet: createSlashSheet('#e86a17', '#ffbe3d', '#fff8d1'),
+    supportSlashSheet: createSlashSheet('#e0a826', '#ffe985', '#ffffff'),
+    assassinSlashSheet: createSlashSheet('#4e239e', '#b46bff', '#f4dcff'),
     arcaneCircle: createMagicCircle64('#38b6ff', '#7ef5ff', '#ffffff', 6),
     breakSeal: createMagicCircle64('#e0941e', '#ffe066', '#fffef2', 8),
     finishSeal: createMagicCircle64('#ffe066', '#78f0ff', '#ffffff', 8),
