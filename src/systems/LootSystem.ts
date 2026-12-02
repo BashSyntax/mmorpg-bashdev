@@ -3,8 +3,20 @@ import type { VfxAssets } from '../assets/VfxTexturePainter';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
 import type { WorldManager } from '../world/WorldManager';
-import { getItemDef, type ItemRarity } from './Items';
+import { getItemDef, type ItemCategory, type ItemRarity } from './Items';
 import type { ProgressionSystem } from './ProgressionSystem';
+
+export interface WorldLootDropInfo {
+  id: string;
+  x: number;
+  z: number;
+  kind: 'gold' | 'item';
+  itemId?: string;
+  category?: ItemCategory;
+  quantity: number;
+  canPickUp: boolean;
+  age: number;
+}
 
 export interface LootPickupEvent {
   worldPos: THREE.Vector3;
@@ -126,6 +138,92 @@ export class LootSystem {
     return this.drops.length;
   }
 
+  /**
+   * Returns true if the player can actually pick up this drop right now:
+   * - Gold is always pickable.
+   * - Stackable items (Potions / Materials) with an existing stack in bag are always pickable even when bag slots are full.
+   * - Non-stackable Equipment (or new stacks) require at least one free bag slot.
+   */
+  canPickUpDrop(drop: { kind: 'gold' | 'item'; itemId?: string; quantity?: number }): boolean {
+    if (drop.kind === 'gold') return true;
+    if (!drop.itemId) return false;
+    return this.progression.canFitItem(drop.itemId, drop.quantity ?? 1);
+  }
+
+  private canPickUpInternal(drop: WorldLootDrop): boolean {
+    if (drop.payload.kind === 'gold') return true;
+    return this.progression.canFitItem(drop.payload.itemId, drop.payload.quantity);
+  }
+
+  private toDropInfo(drop: WorldLootDrop): WorldLootDropInfo {
+    if (drop.payload.kind === 'gold') {
+      return {
+        id: drop.id,
+        x: drop.group.position.x,
+        z: drop.group.position.z,
+        kind: 'gold',
+        quantity: drop.payload.amount,
+        canPickUp: true,
+        age: drop.age,
+      };
+    }
+    const def = getItemDef(drop.payload.itemId);
+    return {
+      id: drop.id,
+      x: drop.group.position.x,
+      z: drop.group.position.z,
+      kind: 'item',
+      itemId: drop.payload.itemId,
+      category: def?.category,
+      quantity: drop.payload.quantity,
+      canPickUp: this.progression.canFitItem(drop.payload.itemId, drop.payload.quantity),
+      age: drop.age,
+    };
+  }
+
+  /** Check if a specific world drop ID is still active (uncollected) */
+  hasDropById(dropId: string): boolean {
+    return this.drops.some((d) => d.id === dropId);
+  }
+
+  /** Query all active world drops within `radius` of `origin`, sorted by closest distance */
+  getDropsInRadius(origin: { x: number; z: number }, radius = 14.5): WorldLootDropInfo[] {
+    return this.getDropsNearPlayerOrAnchor(origin, null, radius);
+  }
+
+  /**
+   * Query all active world drops within `radius` of either `playerPos` or an optional `anchorPos`
+   * (such as a freshly killed monster's death position), sorted by closest distance to `playerPos`.
+   */
+  getDropsNearPlayerOrAnchor(
+    playerPos: { x: number; z: number },
+    anchorPos: { x: number; z: number } | null = null,
+    radius = 14.5,
+  ): WorldLootDropInfo[] {
+    const rSq = radius * radius;
+    const matched: Array<{ info: WorldLootDropInfo; distSq: number }> = [];
+
+    for (const drop of this.drops) {
+      const px = drop.group.position.x - playerPos.x;
+      const pz = drop.group.position.z - playerPos.z;
+      const pDistSq = px * px + pz * pz;
+
+      let inRange = pDistSq <= rSq;
+      if (!inRange && anchorPos) {
+        const ax = drop.group.position.x - anchorPos.x;
+        const az = drop.group.position.z - anchorPos.z;
+        inRange = ax * ax + az * az <= rSq;
+      }
+
+      if (inRange) {
+        matched.push({ info: this.toDropInfo(drop), distSq: pDistSq });
+      }
+    }
+
+    matched.sort((a, b) => a.distSq - b.distSq);
+    return matched.map((m) => m.info);
+  }
+
   /** Check if any loot drops are within reach for contextual Interact highlight */
   hasDropsNearby(origin: THREE.Vector3, radius = 6.5): boolean {
     const rSq = radius * radius;
@@ -137,27 +235,19 @@ export class LootSystem {
     return false;
   }
 
-  /** Returns the nearest ground loot drop position within `radius` (used by Auto-Quest collect mode) */
+  /** Returns the nearest pickable ground loot drop position within `radius` */
   getNearestDropPos(origin: THREE.Vector3, radius = 18.0): { x: number; z: number } | null {
-    let bestDistSq = radius * radius;
-    let best: { x: number; z: number } | null = null;
-    for (const drop of this.drops) {
-      const dx = drop.group.position.x - origin.x;
-      const dz = drop.group.position.z - origin.z;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        best = { x: drop.group.position.x, z: drop.group.position.z };
-      }
-    }
-    return best;
+    const drops = this.getDropsInRadius(origin, radius);
+    const pickable = drops.find((d) => d.canPickUp);
+    return pickable ? { x: pickable.x, z: pickable.z } : null;
   }
 
-  /** Pull all nearby loot drops toward the player when Interact (`F` / Touch button) is tapped */
+  /** Pull all nearby pickable loot drops toward the player when Interact (`F` / Touch button) is tapped */
   magnetizeNearby(origin: THREE.Vector3, radius = 7.0): number {
     const rSq = radius * radius;
     let count = 0;
     for (const drop of this.drops) {
+      if (!this.canPickUpInternal(drop)) continue;
       const dx = origin.x - drop.group.position.x;
       const dz = origin.z - drop.group.position.z;
       if (dx * dx + dz * dz <= rSq) {
@@ -405,25 +495,31 @@ export class LootSystem {
         world.resolveCollision(drop.group.position, 0.35);
       }
 
-      // 2. Magnetic auto-pickup after brief pop-out delay (0.32s)
+      // 2. Magnetic auto-pickup after brief pop-out delay (0.32s) — only for drops that fit in inventory!
       let collected = false;
       if (player.alive && drop.age > 0.32) {
-        const dx = player.position.x - drop.group.position.x;
-        const dz = player.position.z - drop.group.position.z;
-        const dist = Math.hypot(dx, dz);
+        if (this.canPickUpInternal(drop)) {
+          const dx = player.position.x - drop.group.position.x;
+          const dz = player.position.z - drop.group.position.z;
+          const dist = Math.hypot(dx, dz);
 
-        if (dist <= pickupRadius) {
-          this.collectDrop(drop, player);
-          this.disposeDrop(drop);
-          this.drops.splice(i, 1);
-          collected = true;
-        } else if (dist <= magnetRadius || drop.magnetized) {
-          drop.magnetized = true;
-          const pullSpeed = Math.max(7.5, 16 - dist * 1.8);
-          const inv = 1 / Math.max(0.001, dist);
-          drop.group.position.x += dx * inv * pullSpeed * dt;
-          drop.group.position.z += dz * inv * pullSpeed * dt;
-          drop.yHeight = THREE.MathUtils.lerp(drop.yHeight, 0.55, 1 - Math.exp(-8 * dt));
+          if (dist <= pickupRadius) {
+            if (this.collectDrop(drop, player)) {
+              this.disposeDrop(drop);
+              this.drops.splice(i, 1);
+              collected = true;
+            }
+          } else if (dist <= magnetRadius || drop.magnetized) {
+            drop.magnetized = true;
+            const pullSpeed = Math.max(7.5, 16 - dist * 1.8);
+            const inv = 1 / Math.max(0.001, dist);
+            drop.group.position.x += dx * inv * pullSpeed * dt;
+            drop.group.position.z += dz * inv * pullSpeed * dt;
+            drop.yHeight = THREE.MathUtils.lerp(drop.yHeight, 0.55, 1 - Math.exp(-8 * dt));
+          }
+        } else {
+          // Leave uncollectable drop cleanly on ground instead of destroying or pulling endlessly
+          drop.magnetized = false;
         }
       }
 
@@ -451,7 +547,7 @@ export class LootSystem {
     }
   }
 
-  private collectDrop(drop: WorldLootDrop, collector: Player): void {
+  private collectDrop(drop: WorldLootDrop, collector: Player): boolean {
     const floatPos = collector.position.clone().add(
       new THREE.Vector3((Math.random() - 0.5) * 0.7, collector.height + 0.35 + Math.random() * 0.35, 0),
     );
@@ -464,24 +560,26 @@ export class LootSystem {
         rarity: 'gold',
         isRare: false,
       });
-    } else {
-      const def = getItemDef(drop.payload.itemId);
-      if (def) {
-        this.progression.addItem(def.id, drop.payload.quantity);
-        const label =
-          def.stackable || drop.payload.quantity > 1
-            ? `+${drop.payload.quantity} ${def.name}`
-            : `+${def.name}`;
-        this.onPickup({
-          worldPos: floatPos,
-          text: label,
-          rarity: def.rarity,
-          isRare: def.rarity === 'rare' || def.rarity === 'epic' || def.rarity === 'legend',
-          itemId: def.id,
-          quantity: drop.payload.quantity,
-        });
-      }
+      return true;
     }
+
+    const def = getItemDef(drop.payload.itemId);
+    if (!def) return true;
+    const added = this.progression.addItem(def.id, drop.payload.quantity);
+    if (!added) return false;
+    const label =
+      def.stackable || drop.payload.quantity > 1
+        ? `+${drop.payload.quantity} ${def.name}`
+        : `+${def.name}`;
+    this.onPickup({
+      worldPos: floatPos,
+      text: label,
+      rarity: def.rarity,
+      isRare: def.rarity === 'rare' || def.rarity === 'epic' || def.rarity === 'legend',
+      itemId: def.id,
+      quantity: drop.payload.quantity,
+    });
+    return true;
   }
 
   clearAll(): void {

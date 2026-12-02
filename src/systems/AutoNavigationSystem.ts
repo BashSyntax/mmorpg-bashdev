@@ -19,6 +19,7 @@ import {
 } from './QuestSystem';
 import { getSkillDef } from './SkillsSystem';
 import { ZONE_ROSTERS } from './SpawnerSystem';
+import type { LootSystem, WorldLootDropInfo } from './LootSystem';
 
 export interface NavPoint2D {
   x: number;
@@ -54,6 +55,7 @@ export interface AutoNavStepResult {
   triggerBasicAttack?: boolean;
   triggerSkillSlot?: 0 | 1 | 2 | null;
   arrivedNpcRole?: QuestNpcRole;
+  toastMessage?: string;
   objectiveCompleted?: {
     questId: string;
     questTitle: string;
@@ -571,6 +573,285 @@ export function computeNavPath2D(
   return smoothed;
 }
 
+export const AUTO_LOOT_SCAN_RADIUS = 14.5;
+export const AUTO_LOOT_POST_KILL_DELAY = 0.22;
+export const AUTO_LOOT_DROP_TIMEOUT = 3.0;
+const AUTO_LOOT_FULL_BAG_TOAST_COOLDOWN = 8.0;
+
+export interface PostKillLootStepResult {
+  active: boolean;
+  moveDir: THREE.Vector3 | null;
+  toastMessage?: string;
+}
+
+/**
+ * Shared Post-Kill `LOOTING` Sub-State Controller for both `AutoCombatSystem` (`AUTO`)
+ * and `AutoNavigationSystem` (`AUTO_HUNT`):
+ * - Scans a generous radius (`14.5` units) around both the player and killed monster.
+ * - Handles brief drop-spawn bounce delay (`~220ms`) so newly spawned loot is never missed.
+ * - Collects closest pickable drops first using A* obstacle-avoiding pathfinding.
+ * - Full-inventory safeguard: always picks up Gold & existing stackables, skips full-bag
+ *   equipment drops cleanly, and emits a throttled `"Inventory Full — Skipping Equipment Drops"` toast.
+ * - Per-drop 3s timeout guard skips any unreachable/wedged drop so combat never stalls.
+ */
+export class PostKillLootController {
+  private looting = false;
+  private lootAnchor: NavPoint2D | null = null;
+  private postKillScanTimer = 0;
+  private seenAnyDropSinceKill = false;
+  private activeDropId: string | null = null;
+  private activeDropElapsed = 0;
+  private readonly skippedTimeoutDropIds = new Set<string>();
+  private readonly fullBagSkippedDropIds = new Set<string>();
+  private fullBagToastCooldown = 0;
+
+  private waypoints: NavPoint2D[] = [];
+  private waypointIndex = 0;
+  private activeTargetPoint: NavPoint2D | null = null;
+  private repathTimer = 0;
+  private lastGoalX = Infinity;
+  private lastGoalZ = Infinity;
+  private stuckCheckTimer = 0;
+  private lastProgressX = 0;
+  private lastProgressZ = 0;
+  private readonly outDir = new THREE.Vector3();
+
+  get isLooting(): boolean {
+    return this.looting;
+  }
+
+  get currentDropId(): string | null {
+    return this.activeDropId;
+  }
+
+  get targetPoint(): NavPoint2D | null {
+    return this.activeTargetPoint;
+  }
+
+  get activeWaypoints(): readonly NavPoint2D[] {
+    return this.waypoints;
+  }
+
+  get activeWaypointIndex(): number {
+    return this.waypointIndex;
+  }
+
+  get skippedDropIds(): ReadonlySet<string> {
+    return this.skippedTimeoutDropIds;
+  }
+
+  get fullBagSkippedIds(): ReadonlySet<string> {
+    return this.fullBagSkippedDropIds;
+  }
+
+  beginPostKillLoot(killPos: { x: number; z: number }): void {
+    this.looting = true;
+    this.lootAnchor = { x: killPos.x, z: killPos.z };
+    this.postKillScanTimer = Math.max(this.postKillScanTimer, AUTO_LOOT_POST_KILL_DELAY);
+    this.seenAnyDropSinceKill = false;
+  }
+
+  interrupt(): void {
+    this.looting = false;
+    this.lootAnchor = null;
+    this.postKillScanTimer = 0;
+    this.seenAnyDropSinceKill = false;
+    this.activeDropId = null;
+    this.activeDropElapsed = 0;
+    this.clearPath();
+  }
+
+  resetAll(): void {
+    this.interrupt();
+    this.skippedTimeoutDropIds.clear();
+    this.fullBagSkippedDropIds.clear();
+    this.fullBagToastCooldown = 0;
+  }
+
+  step(
+    dt: number,
+    playerPos: THREE.Vector3,
+    world: WorldManager,
+    loot: LootSystem | null | undefined,
+  ): PostKillLootStepResult {
+    if (this.fullBagToastCooldown > 0) {
+      this.fullBagToastCooldown = Math.max(0, this.fullBagToastCooldown - dt);
+    }
+
+    if (!this.looting || !loot) {
+      this.looting = false;
+      return { active: false, moveDir: null };
+    }
+
+    const nearby = loot.getDropsNearPlayerOrAnchor(
+      playerPos,
+      this.lootAnchor,
+      AUTO_LOOT_SCAN_RADIUS,
+    );
+
+    let toastMessage: string | undefined;
+    const pickable: WorldLootDropInfo[] = [];
+
+    for (const drop of nearby) {
+      if (this.skippedTimeoutDropIds.has(drop.id)) continue;
+
+      if (!drop.canPickUp) {
+        this.fullBagSkippedDropIds.add(drop.id);
+        if (drop.category === 'equipment' && this.fullBagToastCooldown <= 0) {
+          toastMessage = 'Inventory Full — Skipping Equipment Drops';
+          this.fullBagToastCooldown = AUTO_LOOT_FULL_BAG_TOAST_COOLDOWN;
+        }
+        continue;
+      }
+
+      this.fullBagSkippedDropIds.delete(drop.id);
+      pickable.push(drop);
+    }
+
+    if (pickable.length > 0) {
+      this.seenAnyDropSinceKill = true;
+      this.postKillScanTimer = 0;
+
+      let targetDrop = this.activeDropId
+        ? pickable.find((d) => d.id === this.activeDropId) ?? null
+        : null;
+
+      if (!targetDrop) {
+        // `nearby` is already sorted by closest distance to playerPos
+        targetDrop = pickable[0];
+        this.activeDropId = targetDrop.id;
+        this.activeDropElapsed = 0;
+        this.clearPath();
+        this.resetStuckMonitor(playerPos);
+      }
+
+      this.activeDropElapsed += dt;
+
+      // Per-Drop 3s timeout guard: skip unreachable/wedged drops and move on cleanly
+      if (this.activeDropElapsed >= AUTO_LOOT_DROP_TIMEOUT) {
+        this.skippedTimeoutDropIds.add(targetDrop.id);
+        this.activeDropId = null;
+        this.activeDropElapsed = 0;
+        this.clearPath();
+
+        const nextDrop = pickable.find((d) => d.id !== targetDrop!.id);
+        if (!nextDrop) {
+          this.interrupt();
+          return { active: false, moveDir: null, toastMessage };
+        }
+        targetDrop = nextDrop;
+        this.activeDropId = targetDrop.id;
+        this.resetStuckMonitor(playerPos);
+      }
+
+      this.activeTargetPoint = { x: targetDrop.x, z: targetDrop.z };
+      const dist = Math.hypot(targetDrop.x - playerPos.x, targetDrop.z - playerPos.z);
+
+      // Standing right on the drop: hold briefly so LootSystem's pop-out bounce & pickup trigger collects it
+      if (dist <= 0.55) {
+        this.waypoints = [];
+        this.waypointIndex = 0;
+        return { active: true, moveDir: null, toastMessage };
+      }
+
+      const dir = this.stepPathTo(dt, playerPos, targetDrop.x, targetDrop.z, world);
+      return { active: true, moveDir: dir, toastMessage };
+    }
+
+    // No pickable drops found yet: honor brief post-kill bounce/spawn scan window (~220ms) before exiting
+    this.activeDropId = null;
+    this.activeDropElapsed = 0;
+    this.clearPath();
+
+    if (!this.seenAnyDropSinceKill && this.postKillScanTimer > 0) {
+      this.postKillScanTimer = Math.max(0, this.postKillScanTimer - dt);
+      return { active: true, moveDir: null, toastMessage };
+    }
+
+    this.interrupt();
+    return { active: false, moveDir: null, toastMessage };
+  }
+
+  private clearPath(): void {
+    this.waypoints = [];
+    this.waypointIndex = 0;
+    this.activeTargetPoint = null;
+    this.repathTimer = 0;
+    this.lastGoalX = Infinity;
+    this.lastGoalZ = Infinity;
+    this.stuckCheckTimer = 0;
+  }
+
+  private resetStuckMonitor(playerPos: THREE.Vector3): void {
+    this.stuckCheckTimer = 0;
+    this.lastProgressX = playerPos.x;
+    this.lastProgressZ = playerPos.z;
+  }
+
+  private stepPathTo(
+    dt: number,
+    playerPos: THREE.Vector3,
+    goalX: number,
+    goalZ: number,
+    world: WorldManager,
+  ): THREE.Vector3 | null {
+    this.repathTimer -= dt;
+    const goalMoved = Math.hypot(goalX - this.lastGoalX, goalZ - this.lastGoalZ);
+    if (this.repathTimer <= 0 || goalMoved > 1.2 || this.waypoints.length === 0) {
+      this.repathTimer = 0.35;
+      this.lastGoalX = goalX;
+      this.lastGoalZ = goalZ;
+      this.waypoints = computeNavPath2D(
+        playerPos.x,
+        playerPos.z,
+        goalX,
+        goalZ,
+        world.arenaHalfSize,
+        world.obstacles,
+        world.boxObstacles,
+      );
+      this.waypointIndex = 0;
+    }
+
+    while (this.waypointIndex < this.waypoints.length - 1) {
+      const wp = this.waypoints[this.waypointIndex];
+      if (Math.hypot(wp.x - playerPos.x, wp.z - playerPos.z) <= 1.2) {
+        this.waypointIndex++;
+      } else {
+        break;
+      }
+    }
+
+    this.stuckCheckTimer += dt;
+    if (this.stuckCheckTimer >= 0.75) {
+      const moved = Math.hypot(playerPos.x - this.lastProgressX, playerPos.z - this.lastProgressZ);
+      this.lastProgressX = playerPos.x;
+      this.lastProgressZ = playerPos.z;
+      this.stuckCheckTimer = 0;
+      if (moved < 0.4) {
+        this.waypoints = computeNavPath2D(
+          playerPos.x,
+          playerPos.z,
+          goalX,
+          goalZ,
+          world.arenaHalfSize,
+          world.obstacles,
+          world.boxObstacles,
+        );
+        this.waypointIndex = 0;
+      }
+    }
+
+    const activeWp = this.waypoints[this.waypointIndex] ?? { x: goalX, z: goalZ };
+    const dx = activeWp.x - playerPos.x;
+    const dz = activeWp.z - playerPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.1) return null;
+
+    return this.outDir.set(dx / dist, 0, dz / dist);
+  }
+}
+
 /**
  * Full MMORPG Multi-Zone Auto-Walk & Auto-Quest Controller:
  * - Zone-level BFS routes through intermediate maps and portals.
@@ -611,11 +892,17 @@ export class AutoNavigationSystem {
   private lastHuntGoalX = Infinity;
   private lastHuntGoalZ = Infinity;
 
+  private readonly lootCtrl = new PostKillLootController();
+
   private readonly outDir = new THREE.Vector3();
   private readonly outAim = new THREE.Vector3();
 
   get isActive(): boolean {
     return this.active;
+  }
+
+  get isLooting(): boolean {
+    return this.active && this.mode === 'hunt' && this.lootCtrl.isLooting;
   }
 
   get activeMode(): AutoNavMode {
@@ -802,6 +1089,7 @@ export class AutoNavigationSystem {
     world: WorldManager,
     playerPos: THREE.Vector3,
   ): AutoNavZoneEnteredResult {
+    this.lootCtrl.resetAll();
     if (!this.active || !this.targetZoneKey) {
       return { arrived: false };
     }
@@ -861,6 +1149,13 @@ export class AutoNavigationSystem {
     };
   }
 
+  /** Trigger immediate post-kill LOOTING sub-state during Auto-Hunt (`kill` & `collect` quests) */
+  onEnemyKilled(enemy: Enemy): void {
+    if (this.active && this.mode === 'hunt' && this.inHuntEngagement) {
+      this.lootCtrl.beginPostKillLoot(enemy.position);
+    }
+  }
+
   /** Immediately cancel Auto-Walk & Auto-Hunt cleanly */
   cancel(): boolean {
     const wasActive = this.active;
@@ -887,11 +1182,12 @@ export class AutoNavigationSystem {
     this.huntRepathTimer = 0;
     this.lastHuntGoalX = Infinity;
     this.lastHuntGoalZ = Infinity;
+    this.lootCtrl.resetAll();
     return wasActive;
   }
 
   /**
-   * Main per-frame step for Auto-Walk, NPC Arrival Auto-Interact, and Smart Class-Aware Auto-Hunt.
+   * Main per-frame step for Auto-Walk, NPC Arrival Auto-Interact, Post-Kill Looting, and Smart Class-Aware Auto-Hunt.
    */
   step(
     dt: number,
@@ -899,13 +1195,40 @@ export class AutoNavigationSystem {
     world: WorldManager,
     enemies: readonly Enemy[],
     quests: QuestSystem,
-    nearestLootDrop: NavPoint2D | null = null,
+    loot: LootSystem | null = null,
   ): AutoNavStepResult {
     if (!this.active || !player.alive) {
       return { moveDir: null };
     }
 
-    // 1. Live quest objective completion check during hunt mode
+    // 0. Post-Kill LOOTING Phase during Auto-Hunt (always collects drops from the final blow BEFORE completing/switching!)
+    let lootToast: string | undefined;
+    if (this.mode === 'hunt' && this.inHuntEngagement && this.lootCtrl.isLooting) {
+      // Support Smart Auto-Heal still protects the hero while looting
+      if (player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
+        const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
+        if (healSlot !== null) {
+          return { moveDir: null, triggerSkillSlot: healSlot };
+        }
+      }
+
+      const lootStep = this.lootCtrl.step(dt, player.position, world, loot);
+      lootToast = lootStep.toastMessage;
+      if (lootStep.active) {
+        this.activeTargetPoint = this.lootCtrl.targetPoint;
+        this.waypoints = [...this.lootCtrl.activeWaypoints];
+        this.waypointIndex = this.lootCtrl.activeWaypointIndex;
+        return {
+          moveDir: lootStep.moveDir,
+          toastMessage: lootToast,
+        };
+      }
+      // Looting just finished -> fall through immediately to check quest completion or pick next monster
+      this.waypoints = [];
+      this.waypointIndex = 0;
+    }
+
+    // 1. Live quest objective completion check during hunt mode (runs after post-kill LOOTING completes)
     if (this.mode === 'hunt' && this.activeQuestId && this.activeObjectiveId) {
       const st = quests.getQuestState(this.activeQuestId);
       const cur = st.progress[this.activeObjectiveId] ?? 0;
@@ -917,7 +1240,7 @@ export class AutoNavigationSystem {
           turnInNpcName: this.turnInNpcName,
         };
         this.cancel();
-        return { moveDir: null, objectiveCompleted: completed };
+        return { moveDir: null, objectiveCompleted: completed, toastMessage: lootToast };
       }
     }
 
@@ -944,7 +1267,11 @@ export class AutoNavigationSystem {
     // 4. Inside target zone — Case B: Smart Class-Aware AUTO_HUNT
     if (this.mode === 'hunt') {
       this.inHuntEngagement = true;
-      return this.stepAutoHunt(dt, player, world, enemies, nearestLootDrop);
+      const huntRes = this.stepAutoHunt(dt, player, world, enemies, loot);
+      if (lootToast && !huntRes.toastMessage) {
+        huntRes.toastMessage = lootToast;
+      }
+      return huntRes;
     }
 
     // 5. Fallback pure zone walk
@@ -971,7 +1298,9 @@ export class AutoNavigationSystem {
         active: true,
         mode: 'hunt',
         icon: '⚔️',
-        label: `Auto-Hunting ${this.huntTargetName} (${this.activeObjectiveProgress}/${this.activeObjectiveTarget})...`,
+        label: this.lootCtrl.isLooting
+          ? `Looting drops (${this.activeObjectiveProgress}/${this.activeObjectiveTarget})...`
+          : `Auto-Hunting ${this.huntTargetName} (${this.activeObjectiveProgress}/${this.activeObjectiveTarget})...`,
         viaZoneName: null,
         targetZoneKey: this.targetZoneKey,
         targetZoneName,
@@ -1015,7 +1344,7 @@ export class AutoNavigationSystem {
     player: Player,
     world: WorldManager,
     enemies: readonly Enemy[],
-    nearestLootDrop: NavPoint2D | null,
+    loot: LootSystem | null,
   ): AutoNavStepResult {
     // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60%
     if (player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
@@ -1025,39 +1354,21 @@ export class AutoNavigationSystem {
       }
     }
 
-    // For `collect` quests, if a material/loot drop is sitting nearby on the ground, walk over to pick it up!
-    if (this.activeObjectiveKind === 'collect' && nearestLootDrop) {
-      const distDrop = Math.hypot(nearestLootDrop.x - player.position.x, nearestLootDrop.z - player.position.z);
-      if (distDrop > 0.7 && distDrop < 16) {
-        this.activeTargetPoint = nearestLootDrop;
-        this.huntRepathTimer -= dt;
-        if (this.huntRepathTimer <= 0 || this.waypoints.length === 0) {
-          this.huntRepathTimer = 0.45;
-          this.waypoints = computeNavPath2D(
-            player.position.x,
-            player.position.z,
-            nearestLootDrop.x,
-            nearestLootDrop.z,
-            world.arenaHalfSize,
-            world.obstacles,
-            world.boxObstacles,
-          );
-          this.waypointIndex = 0;
+    // For `collect` quests, if any pickable ground drops are sitting nearby, enter LOOTING safely (with full-bag & 3s timeout guards!)
+    if (this.activeObjectiveKind === 'collect' && loot) {
+      const nearby = loot.getDropsInRadius(player.position, AUTO_LOOT_SCAN_RADIUS);
+      const hasPickable = nearby.some(
+        (d) => d.canPickUp && !this.lootCtrl.skippedDropIds.has(d.id),
+      );
+      if (hasPickable) {
+        this.lootCtrl.beginPostKillLoot(player.position);
+        const lootStep = this.lootCtrl.step(dt, player.position, world, loot);
+        if (lootStep.active) {
+          this.activeTargetPoint = this.lootCtrl.targetPoint;
+          this.waypoints = [...this.lootCtrl.activeWaypoints];
+          this.waypointIndex = this.lootCtrl.activeWaypointIndex;
+          return { moveDir: lootStep.moveDir, toastMessage: lootStep.toastMessage };
         }
-        const dir = this.followWaypoints(dt, player.position, world, () => {
-          this.waypoints = computeNavPath2D(
-            player.position.x,
-            player.position.z,
-            nearestLootDrop.x,
-            nearestLootDrop.z,
-            world.arenaHalfSize,
-            world.obstacles,
-            world.boxObstacles,
-          );
-          this.waypointIndex = 0;
-          return true;
-        });
-        return { moveDir: dir };
       }
     }
 

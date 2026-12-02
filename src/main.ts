@@ -692,8 +692,10 @@ class HD2DActionRPG {
   }
 
   private handleEnemyKilled(enemy: Enemy): void {
-    this.autoCombat.onEnemyKilled(enemy);
-    if (!this.player) return;
+    if (!this.player) {
+      this.autoCombat.onEnemyKilled(enemy);
+      return;
+    }
     this.syncVitalsToProgression();
 
     const expGain = enemy.expReward;
@@ -727,7 +729,10 @@ class HD2DActionRPG {
       }
     }
 
+    // Spawn loot BEFORE triggering post-kill LOOTING in Auto-Combat & Auto-Quest so drops are detected immediately!
     this.loot.spawnLootForEnemy(enemy);
+    this.autoCombat.onEnemyKilled(enemy);
+    this.autoNav.onEnemyKilled(enemy);
     this.spawner.notifyEnemyKilled(enemy, this.enemies);
 
     const questNotices = this.quests.onEnemyKilled(enemy.isBoss, this.world.currentZone.key);
@@ -1259,14 +1264,14 @@ class HD2DActionRPG {
           }
         }
 
-        const nearestDrop =
-          !uiOpen && this.autoNav.isAutoHunting
-            ? this.loot.getNearestDropPos(this.player.position, 16.0)
-            : null;
         const navStep =
           !uiOpen && this.player.alive && this.autoNav.isActive
-            ? this.autoNav.step(simDt, this.player, this.world, this.enemies, this.quests, nearestDrop)
+            ? this.autoNav.step(simDt, this.player, this.world, this.enemies, this.quests, this.loot)
             : { moveDir: null };
+
+        if (navStep.toastMessage) {
+          this.hud.showBannerToast(navStep.toastMessage, 'info', 2.8);
+        }
 
         if (navStep.objectiveCompleted) {
           this.audio.playSwitch();
@@ -1280,8 +1285,12 @@ class HD2DActionRPG {
         // Dedicated Full-Map Auto-Combat (runs when Auto-Navigation is not active; pauses cleanly while manual movement is held)
         const combatStep =
           !uiOpen && this.player.alive && !this.autoNav.isActive && this.autoCombat.isEnabled
-            ? this.autoCombat.step(simDt, this.player, this.world, this.enemies, manualMoveHeld)
+            ? this.autoCombat.step(simDt, this.player, this.world, this.enemies, manualMoveHeld, this.loot)
             : null;
+
+        if (combatStep?.toastMessage) {
+          this.hud.showBannerToast(combatStep.toastMessage, 'info', 2.8);
+        }
 
         // 1. Update Single Player Hero
         const actions = this.player.updatePlayer({

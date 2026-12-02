@@ -4,9 +4,11 @@ import type { Player } from '../entities/Player';
 import type { WorldManager } from '../world/WorldManager';
 import {
   computeNavPath2D,
+  PostKillLootController,
   type AutoNavHudState,
   type NavPoint2D,
 } from './AutoNavigationSystem';
+import type { LootSystem } from './LootSystem';
 import { getSkillDef } from './SkillsSystem';
 import { ZONE_ROSTERS } from './SpawnerSystem';
 
@@ -16,6 +18,7 @@ export interface AutoCombatStepResult {
   lockedTarget: Enemy | null;
   triggerBasicAttack: boolean;
   triggerSkillSlot: 0 | 1 | 2 | null;
+  toastMessage?: string;
 }
 
 const IDLE_RESULT: AutoCombatStepResult = {
@@ -44,6 +47,7 @@ export class AutoCombatSystem {
   private currentTarget: Enemy | null = null;
   private hasAttackedCurrentTarget = false;
   public readonly aggroAttackers = new Set<Enemy>();
+  private readonly lootCtrl = new PostKillLootController();
 
   private waypoints: NavPoint2D[] = [];
   private waypointIndex = 0;
@@ -70,6 +74,22 @@ export class AutoCombatSystem {
 
   get isAttackingCurrentTarget(): boolean {
     return this.hasAttackedCurrentTarget && Boolean(this.currentTarget?.alive);
+  }
+
+  get isLooting(): boolean {
+    return this.enabled && this.lootCtrl.isLooting;
+  }
+
+  get currentLootDropId(): string | null {
+    return this.lootCtrl.currentDropId;
+  }
+
+  get skippedLootDropIds(): ReadonlySet<string> {
+    return this.lootCtrl.skippedDropIds;
+  }
+
+  get fullBagSkippedLootIds(): ReadonlySet<string> {
+    return this.lootCtrl.fullBagSkippedIds;
   }
 
   /** Toggle Auto-Combat ON/OFF with Safe Zone guard */
@@ -108,19 +128,22 @@ export class AutoCombatSystem {
     this.hasAttackedCurrentTarget = false;
     this.manualPauseTimer = 0;
     this.clearPath();
+    this.lootCtrl.interrupt();
     if (clearAggro) {
       this.aggroAttackers.clear();
+      this.lootCtrl.resetAll();
     }
     return wasEnabled;
   }
 
-  /** Reset attacker set & pathfinding on zone change; auto-turn OFF if entering Safe Zone (Town) */
+  /** Reset attacker set, loot skip state & pathfinding on zone change; auto-turn OFF if entering Safe Zone (Town) */
   onZoneChanged(world: WorldManager): void {
     this.aggroAttackers.clear();
     this.currentTarget = null;
     this.hasAttackedCurrentTarget = false;
     this.manualPauseTimer = 0;
     this.clearPath();
+    this.lootCtrl.resetAll();
     if (world.currentZone.isSafeZone) {
       this.enabled = false;
     }
@@ -129,7 +152,8 @@ export class AutoCombatSystem {
   /**
    * Hook called whenever any monster hits the player.
    * - Always records `attacker` in `aggroAttackers`.
-   * - Rule 1: If already actively attacking an alive `currentTarget`, do NOT switch mid-fight.
+   * - Rule 1: If already actively attacking an alive `currentTarget` (or currently finishing post-kill LOOTING),
+   *   do NOT switch mid-fight/mid-loot — record `attacker` for Priority 1 lowest-HP retaliation next!
    * - Rule 2: If idle or walking to a far monster (not yet attacking), immediately switch to `attacker` and retaliate.
    */
   onPlayerDamaged(attacker: Enemy | null | undefined): void {
@@ -137,6 +161,11 @@ export class AutoCombatSystem {
     this.aggroAttackers.add(attacker);
 
     if (!this.enabled) return;
+
+    // Finish collecting immediate post-kill loot before retaliating against recorded aggroAttackers
+    if (this.lootCtrl.isLooting) {
+      return;
+    }
 
     // Rule 1: Finish current target first (no mid-fight switching)
     if (this.currentTarget && this.currentTarget.alive && this.hasAttackedCurrentTarget) {
@@ -158,20 +187,30 @@ export class AutoCombatSystem {
     }
   }
 
-  /** Remove dead monsters from `aggroAttackers` and release target lock if `currentTarget` died */
+  /**
+   * Remove dead monsters from `aggroAttackers`, release target lock if `currentTarget` died,
+   * and immediately enter the post-kill `LOOTING` phase so dropped items are collected before moving on!
+   */
   onEnemyKilled(enemy: Enemy): void {
     this.aggroAttackers.delete(enemy);
-    if (this.currentTarget === enemy) {
+    const wasCurrentTarget = this.currentTarget === enemy;
+    if (wasCurrentTarget) {
       this.currentTarget = null;
       this.hasAttackedCurrentTarget = false;
       this.clearPath();
     }
+    // Enter LOOTING right after finishing our target (or when idle / already looting);
+    // if still locked on another alive target (AoE side-kill), finish current target first and sweep all drops after!
+    if (this.enabled && (wasCurrentTarget || !this.currentTarget || !this.currentTarget.alive)) {
+      this.lootCtrl.beginPostKillLoot(enemy.position);
+    }
   }
 
-  /** Pause auto-walk briefly while manual WASD / Joystick movement is held */
+  /** Pause auto-walk & interrupt LOOTING while manual WASD / Joystick movement is held */
   notifyManualMovement(): void {
     this.manualPauseTimer = 0.22;
     this.clearPath();
+    this.lootCtrl.interrupt();
   }
 
   /**
@@ -214,13 +253,14 @@ export class AutoCombatSystem {
     return nearest;
   }
 
-  /** Main per-frame Auto-Combat tick */
+  /** Main per-frame Auto-Combat tick (with immediate Post-Kill LOOTING sub-state) */
   step(
     dt: number,
     player: Player,
     world: WorldManager,
     enemies: readonly Enemy[],
     manualMoveHeld: boolean,
+    loot: LootSystem | null = null,
   ): AutoCombatStepResult {
     if (!this.enabled || !player.alive) {
       return IDLE_RESULT;
@@ -233,7 +273,7 @@ export class AutoCombatSystem {
 
     this.pruneDeadAttackers(enemies);
 
-    // Seamless manual movement override: manual WASD / Joystick takes immediate priority while held
+    // Seamless manual movement override: manual WASD / Joystick takes immediate priority & interrupts LOOTING
     if (manualMoveHeld) {
       this.notifyManualMovement();
       return IDLE_RESULT;
@@ -246,7 +286,7 @@ export class AutoCombatSystem {
       }
     }
 
-    // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60%
+    // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60% (works during combat & looting)
     if (player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
       const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
       if (healSlot !== null) {
@@ -262,10 +302,31 @@ export class AutoCombatSystem {
 
     // Release target lock if currentTarget died or left active zone
     if (this.currentTarget && (!this.currentTarget.alive || !enemies.includes(this.currentTarget))) {
+      const deadPos = this.currentTarget.position;
       this.aggroAttackers.delete(this.currentTarget);
       this.currentTarget = null;
       this.hasAttackedCurrentTarget = false;
       this.clearPath();
+      if (loot) {
+        this.lootCtrl.beginPostKillLoot(deadPos);
+      }
+    }
+
+    // Post-Kill LOOTING Sub-State: collect nearby drops BEFORE walking away to the next monster!
+    let lootToast: string | undefined;
+    if (!this.currentTarget && this.lootCtrl.isLooting) {
+      const lootStep = this.lootCtrl.step(dt, player.position, world, loot);
+      lootToast = lootStep.toastMessage;
+      if (lootStep.active) {
+        return {
+          moveDir: lootStep.moveDir,
+          aimDir: null,
+          lockedTarget: null,
+          triggerBasicAttack: false,
+          triggerSkillSlot: null,
+          toastMessage: lootToast,
+        };
+      }
     }
 
     // Acquire next target according to Priority 1 (Aggro Lowest-HP) -> Priority 2 (Nearest Full-Map)
@@ -284,7 +345,7 @@ export class AutoCombatSystem {
       const distWait = Math.hypot(waitSpot.x - player.position.x, waitSpot.z - player.position.z);
       if (distWait <= 3.0) {
         this.waypoints = [];
-        return IDLE_RESULT;
+        return lootToast ? { ...IDLE_RESULT, toastMessage: lootToast } : IDLE_RESULT;
       }
       const dir = this.stepPathTo(dt, player.position, waitSpot.x, waitSpot.z, world, 0.85);
       return {
@@ -293,6 +354,7 @@ export class AutoCombatSystem {
         lockedTarget: null,
         triggerBasicAttack: false,
         triggerSkillSlot: null,
+        toastMessage: lootToast,
       };
     }
 
@@ -316,6 +378,7 @@ export class AutoCombatSystem {
         lockedTarget: target,
         triggerBasicAttack: false,
         triggerSkillSlot: null,
+        toastMessage: lootToast,
       };
     }
 
@@ -334,6 +397,7 @@ export class AutoCombatSystem {
         lockedTarget: target,
         triggerBasicAttack: false,
         triggerSkillSlot: 0,
+        toastMessage: lootToast,
       };
     }
 
@@ -346,6 +410,7 @@ export class AutoCombatSystem {
         lockedTarget: target,
         triggerBasicAttack: false,
         triggerSkillSlot: readySkill,
+        toastMessage: lootToast,
       };
     }
 
@@ -356,12 +421,28 @@ export class AutoCombatSystem {
       lockedTarget: target,
       triggerBasicAttack: player.attackCooldown <= 0,
       triggerSkillSlot: null,
+      toastMessage: lootToast,
     };
   }
 
   /** Optional Minimap path overlay when Auto-Combat is active (keeps center HUD clutter-free) */
   getMinimapOverlayState(world: WorldManager): AutoNavHudState | null {
-    if (!this.enabled || !this.activeTargetPoint) return null;
+    if (!this.enabled) return null;
+    if (this.lootCtrl.isLooting && this.lootCtrl.targetPoint) {
+      return {
+        active: true,
+        mode: 'hunt',
+        icon: '⚔️',
+        label: 'Auto-Combat: Looting drops...',
+        viaZoneName: null,
+        targetZoneKey: world.currentZone.key,
+        targetZoneName: world.currentZone.name,
+        waypoints: this.lootCtrl.activeWaypoints,
+        activeWaypointIndex: this.lootCtrl.activeWaypointIndex,
+        targetPoint: this.lootCtrl.targetPoint,
+      };
+    }
+    if (!this.activeTargetPoint) return null;
     return {
       active: true,
       mode: 'hunt',
