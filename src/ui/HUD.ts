@@ -55,6 +55,7 @@ export interface HUDCallbacks {
   onToggleSkills: () => void;
   onToggleQuests: () => void;
   onToggleWorldMap: () => void;
+  onResetCamera: () => void;
   onTalkToNPC: (npc: WorldNPC) => void;
   onSetControlMode: (mode: ControlModeSetting) => void;
   onToggleFullscreen: () => void;
@@ -449,6 +450,7 @@ export class HUD {
         <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
         <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span></div>
         <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span> <kbd>F</kbd> <span>Talk</span> <kbd>M</kbd> <span>Map</span></div>
+        <div class="ctrl-row"><kbd>RMB</kbd> <span>Orbit 360°</span> <kbd>Scroll</kbd> <span>Zoom</span> <kbd>←→</kbd> <span>Turn</span></div>
         <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span> <kbd>N</kbd> <span>Quest</span></div>
       </div>
 
@@ -483,10 +485,16 @@ export class HUD {
     this.recallTextEl = this.root.querySelector('#hud-recall-text')!;
 
     const minimapSlot = this.root.querySelector<HTMLElement>('#hud-minimap-slot')!;
-    this.minimap = new Minimap(minimapSlot, () => {
-      this.closeMenu();
-      callbacks.onToggleWorldMap();
-    });
+    this.minimap = new Minimap(
+      minimapSlot,
+      () => {
+        this.closeMenu();
+        callbacks.onToggleWorldMap();
+      },
+      () => {
+        callbacks.onResetCamera();
+      },
+    );
 
     this.playerFrame = this.root.querySelector('#hud-player-frame')!;
     this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
@@ -880,6 +888,8 @@ export class HUD {
     nearbyNpc: WorldNPC | null = null,
     uiOpen = false,
     world?: WorldManager,
+    bossName: string | null = null,
+    cameraYaw = 0,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -1078,7 +1088,7 @@ export class HUD {
       this.bossPanel.classList.add('hidden');
       if (inBossZone && player && bossRespawnRemaining !== null && bossRespawnRemaining > 0) {
         this.bossRespawnChip.classList.remove('hidden');
-        this.bossRespawnText.textContent = `Orc Warlord Respawn: ${Math.ceil(bossRespawnRemaining)}s`;
+        this.bossRespawnText.textContent = `${bossName ?? 'Zone Boss'} Respawn: ${Math.ceil(bossRespawnRemaining)}s`;
       } else {
         this.bossRespawnChip.classList.add('hidden');
       }
@@ -1086,7 +1096,7 @@ export class HUD {
 
     // 3b. Top-Right Minimap Live Update
     if (world) {
-      this.minimap.update(world, player, enemies, npcs, quests);
+      this.minimap.update(world, player, enemies, npcs, quests, cameraYaw);
     }
 
     // 4. World-projected minion HP + Break bars

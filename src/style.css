@@ -8633,3 +8633,48 @@ body,
     font-size: 10px;
   }
 }
+
+/* 6. 360° Orbit Camera Reset Button alongside Top-Right Minimap */
+.hud-minimap-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.hud-cam-reset-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(48, 31, 19, 0.94), rgba(24, 15, 9, 0.96));
+  border: 1.5px solid #d8a956;
+  color: #ffe89e;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  transition: transform 0.12s ease, border-color 0.14s ease, color 0.14s ease;
+  touch-action: manipulation;
+}
+
+.hud-cam-reset-btn:hover {
+  border-color: #fff0a8;
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.hud-cam-reset-btn:active {
+  transform: scale(0.94);
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  .hud-cam-reset-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+}

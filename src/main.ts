@@ -134,6 +134,10 @@ class HD2DActionRPG {
       onToggleSkills: () => this.toggleSkillsModal(),
       onToggleQuests: () => this.toggleQuestModal(),
       onToggleWorldMap: () => this.toggleWorldMapModal(),
+      onResetCamera: () => {
+        this.engine.cameraController.reset();
+        this.audio.playSwitch();
+      },
       onTalkToNPC: (npc) => this.openNPCModal(npc),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
@@ -447,10 +451,10 @@ class HD2DActionRPG {
           this.combat.spawnRespawnVFX(enemy.position, enemy.isBoss);
         }
       },
-      onBossRespawned: () => {
+      onBossRespawned: (boss) => {
         this.audio.playBossRespawn();
         this.engine.addScreenShake(0.32, 7.5);
-        this.hud.showBannerToast('Orc Boss has respawned!', 'boss', 4.2);
+        this.hud.showBannerToast(`${boss.name} has respawned!`, 'boss', 4.2);
       },
     });
 
@@ -472,6 +476,7 @@ class HD2DActionRPG {
         renderer: this.engine.renderer,
         scene: this.engine.scene,
         camera: this.engine.camera,
+        cameraController: this.engine.cameraController,
         getCameraLookAt: () => this.engine.getCameraLookAt(),
         dayNight: this.dayNight,
         assets: this.assets,
@@ -542,8 +547,8 @@ class HD2DActionRPG {
   }
 
   public renderFirstFrame(): void {
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 3.2);
-    this.engine.updateCamera(focusPos, 0.016);
+    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
+    this.engine.updateCamera(focusPos, 0.016, this.world.boxObstacles);
     for (const npc of this.npcs) npc.update(0.016, this.engine.camera);
     const nearbyNpc = this.findNearbyNPC();
     this.hud.updateTimeOfDay(this.dayNight.state);
@@ -559,6 +564,8 @@ class HD2DActionRPG {
       nearbyNpc,
       this.isAnyModalOpen(),
       this.world,
+      this.spawner.getZoneBossName(),
+      this.engine.cameraController.currentYaw,
     );
     this.engine.render(0);
   }
@@ -946,7 +953,7 @@ class HD2DActionRPG {
       this.player.facingDir.copy(arrival.facing);
       this.player.velocity.set(0, 0, 0);
       this.player.knockback.set(0, 0, 0);
-      this.engine.updateCamera(this.player.position, 1.0);
+      this.engine.updateCamera(this.player.position, 1.0, this.world.boxObstacles);
     }
 
     this.portalCooldownTimer = 0.9;
@@ -1061,6 +1068,8 @@ class HD2DActionRPG {
     }
 
     const uiOpen = this.isAnyModalOpen() || this.isTransitioningZone;
+    this.engine.cameraController.setEnabled(!uiOpen);
+    this.engine.cameraController.applyKeyboardYaw(rawDt, uiOpen ? 0 : this.input.getCameraYawInput());
 
     if (!uiOpen && this.input.consumeRestart()) {
       this.reviveAndRespawn();
@@ -1174,8 +1183,8 @@ class HD2DActionRPG {
       npc.setHighlighted(!uiOpen && nearbyNpc?.id === npc.id);
     }
 
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 3.2);
-    this.engine.updateCamera(focusPos, rawDt);
+    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
+    this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
     this.hud.updateTimeOfDay(dayNightState);
     this.hud.update(
       rawDt,
@@ -1189,6 +1198,8 @@ class HD2DActionRPG {
       nearbyNpc,
       uiOpen,
       this.world,
+      this.spawner.getZoneBossName(),
+      this.engine.cameraController.currentYaw,
     );
     this.touchControls.update(this.player, brokenTargetNearby, this.progression, nearbyNpc);
     this.engine.render(rawDt);

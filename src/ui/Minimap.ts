@@ -6,10 +6,11 @@ import type { WorldManager } from '../world/WorldManager';
 
 /**
  * Compact Dark-Espresso & Ornate Gold Top-Right Square Minimap.
- * Renders real-time top-down radar of the active square grid zone:
- * Town buildings & plaza, glowing N/E/S/W Portals, NPCs (+ !/? markers),
- * Monsters (red), Boss (purple), and directional Player Arrow.
- * Clicking/tapping opens the expandable 3×3 Grid World Map (`M`).
+ * Dynamically scales to match Grand Aetheria Town (130×130) and Hunting Zones (140×140):
+ * - Renders Grand Alun-Alun, avenues, district buildings, Boss Arenas, glowing N/E/S/W Portals
+ * - Distinct NPC markers (🪙 Shop, ⚒️ Blacksmith, !/? Quests)
+ * - Monsters (red), Bosses (purple diamond), Player Arrow + subtle 360° camera view cone
+ * - Compact `⟲` camera reset button right beside the minimap frame
  */
 export class Minimap {
   public readonly root: HTMLDivElement;
@@ -19,17 +20,29 @@ export class Minimap {
   private readonly zoneLvlEl: HTMLSpanElement;
   private lastZoneKey = '';
 
-  constructor(parent: HTMLElement, onExpandClick: () => void) {
+  constructor(
+    parent: HTMLElement,
+    onExpandClick: () => void,
+    onResetCamera?: () => void,
+  ) {
     this.root = document.createElement('div');
     this.root.className = 'hud-minimap-wrap';
     this.root.id = 'hud-minimap';
-    this.root.title = 'Open World Map (M)';
     this.root.innerHTML = `
-      <button class="hud-minimap-frame" id="hud-minimap-btn" type="button" aria-label="Open Full World Map (M)">
-        <canvas class="hud-minimap-canvas" id="hud-minimap-canvas" width="136" height="136"></canvas>
-        <span class="minimap-compass-n" aria-hidden="true">N</span>
-        <span class="minimap-expand-icon" aria-hidden="true">⤢</span>
-      </button>
+      <div class="hud-minimap-row">
+        <button
+          class="hud-cam-reset-btn"
+          id="hud-cam-reset-btn"
+          type="button"
+          title="Reset 360° Camera View"
+          aria-label="Reset Camera View"
+        >⟲</button>
+        <button class="hud-minimap-frame" id="hud-minimap-btn" type="button" title="Open Full World Map (M)" aria-label="Open Full World Map (M)">
+          <canvas class="hud-minimap-canvas" id="hud-minimap-canvas" width="144" height="144"></canvas>
+          <span class="minimap-compass-n" aria-hidden="true">N</span>
+          <span class="minimap-expand-icon" aria-hidden="true">⤢</span>
+        </button>
+      </div>
       <div class="hud-minimap-meta">
         <span class="minimap-zone-name" id="minimap-zone-name">Aetheria Town</span>
         <span class="minimap-zone-lvl" id="minimap-zone-lvl">Safe Zone</span>
@@ -47,6 +60,16 @@ export class Minimap {
       e.stopPropagation();
       onExpandClick();
     });
+
+    const resetBtn = this.root.querySelector<HTMLButtonElement>('#hud-cam-reset-btn')!;
+    if (onResetCamera) {
+      resetBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onResetCamera();
+      });
+    } else {
+      resetBtn.classList.add('hidden');
+    }
   }
 
   update(
@@ -55,6 +78,7 @@ export class Minimap {
     enemies: Enemy[],
     npcs: WorldNPC[],
     quests?: QuestSystem,
+    cameraYaw = 0,
   ): void {
     const zone = world.currentZone;
     if (this.lastZoneKey !== zone.key) {
@@ -70,6 +94,7 @@ export class Minimap {
     const size = this.canvas.width;
     const half = world.arenaHalfSize + 1.0;
     const toMap = (coord: number) => ((coord + half) / (half * 2)) * size;
+    const toSize = (len: number) => (len / (half * 2)) * size;
 
     ctx.clearRect(0, 0, size, size);
 
@@ -97,26 +122,36 @@ export class Minimap {
       ctx.stroke();
     }
 
-    // 2. Town Plaza, Cross Roads & Buildings (when in Aetheria Town)
+    // 2. Town Plaza, Grand Avenues, Diagonal Promenades & District Buildings
     if (zone.theme === 'town') {
       ctx.fillStyle = 'rgba(212, 184, 134, 0.28)';
-      const roadW = (3.8 / (half * 2)) * size;
+      const roadW = toSize(7.2);
       ctx.fillRect((size - roadW) * 0.5, 4, roadW, size - 8);
       ctx.fillRect(4, (size - roadW) * 0.5, size - 8, roadW);
 
-      // Central Alun-Alun circle + fountain
-      const plazaR = (6.6 / (half * 2)) * size;
+      // Diagonal walkways to NW Market Square & NE Blacksmith Quarter
+      ctx.strokeStyle = 'rgba(212, 184, 134, 0.3)';
+      ctx.lineWidth = Math.max(2.5, toSize(3.6));
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, size * 0.5);
+      ctx.lineTo(toMap(-26), toMap(-18));
+      ctx.moveTo(size * 0.5, size * 0.5);
+      ctx.lineTo(toMap(26), toMap(-18));
+      ctx.stroke();
+
+      // Central Grand Alun-Alun circle
+      const plazaR = toSize(14.5);
       ctx.beginPath();
       ctx.arc(size * 0.5, size * 0.5, plazaR, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(232, 200, 140, 0.32)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(242, 200, 91, 0.55)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(242, 200, 91, 0.6)';
+      ctx.lineWidth = 1.1;
       ctx.stroke();
 
       // Central Fountain cyan core
       ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, 5.5, 0, Math.PI * 2);
+      ctx.arc(size * 0.5, size * 0.5, Math.max(3.5, toSize(3.4)), 0, Math.PI * 2);
       ctx.fillStyle = '#5cd9ff';
       ctx.fill();
 
@@ -124,21 +159,39 @@ export class Minimap {
       for (const b of world.minimapBuildings) {
         const bx = toMap(b.x - b.w * 0.5);
         const bz = toMap(b.z - b.d * 0.5);
-        const bw = (b.w / (half * 2)) * size;
-        const bd = (b.d / (half * 2)) * size;
+        const bw = Math.max(3, toSize(b.w));
+        const bd = Math.max(3, toSize(b.d));
         ctx.fillStyle = b.color;
         ctx.fillRect(bx, bz, bw, bd);
         ctx.strokeStyle = '#f2d084';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 0.9;
         ctx.strokeRect(bx, bz, bw, bd);
       }
     } else {
-      // Hunting zone arena clearing circle
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, size * 0.36, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      // Biome landmarks & Boss Arenas
+      if (zone.key === '0,1') {
+        ctx.beginPath();
+        ctx.arc(toMap(0), toMap(14), toSize(17.5), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(200, 62, 74, 0.2)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 110, 98, 0.5)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      } else if (zone.key === '-1,0') {
+        ctx.beginPath();
+        ctx.arc(toMap(-18), toMap(0), toSize(17.5), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(130, 88, 224, 0.22)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(130, 228, 255, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(size * 0.5, size * 0.5, size * 0.34, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
     }
 
     // 3. Glowing N/E/S/W Portal Markers
@@ -147,17 +200,17 @@ export class Minimap {
       const pz = Math.max(7, Math.min(size - 7, toMap(p.position.z)));
       ctx.save();
       ctx.beginPath();
-      ctx.arc(px, pz, 5.5, 0, Math.PI * 2);
+      ctx.arc(px, pz, 5.2, 0, Math.PI * 2);
       ctx.fillStyle = p.targetZoneKey === '0,0' ? 'rgba(255, 224, 107, 0.42)' : 'rgba(98, 217, 255, 0.38)';
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(px, pz, 3.2, 0, Math.PI * 2);
+      ctx.arc(px, pz, 3.0, 0, Math.PI * 2);
       ctx.fillStyle = p.targetZoneKey === '0,0' ? '#ffe06b' : '#62e4ff';
       ctx.fill();
       ctx.restore();
     }
 
-    // 4. Town NPC Yellow Dots (+ !/? quest halo)
+    // 4. Town NPC Distinct Role Markers (🪙 Shop, ⚒️ Blacksmith, !/? Quests)
     if (zone.isSafeZone) {
       for (const npc of npcs) {
         if (!npc.group.visible) continue;
@@ -165,24 +218,36 @@ export class Minimap {
         const nz = toMap(npc.position.z);
         const marker = quests ? quests.getNpcMarkerState(npc.role) : 'none';
 
+        const dotColor =
+          npc.role === 'merchant' ? '#52e5b2' : npc.role === 'blacksmith' ? '#ff9b42' : '#ffe052';
         ctx.beginPath();
-        ctx.arc(nx, nz, marker === 'claim' || marker === 'talk' ? 4.4 : 3.4, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffe052';
+        ctx.arc(nx, nz, 5.4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(20, 14, 10, 0.85)';
         ctx.fill();
-        ctx.strokeStyle = '#1b1108';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = dotColor;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
 
-        if (marker === 'claim' || marker === 'talk' || marker === 'available') {
-          ctx.fillStyle = marker === 'claim' ? '#fff7b0' : '#ffd84a';
-          ctx.font = 'bold 9px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(marker === 'claim' ? '?' : '!', nx, nz - 5);
-        }
+        ctx.fillStyle = '#fff9df';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const glyph =
+          marker === 'claim'
+            ? '?'
+            : marker === 'talk' || marker === 'available'
+              ? '!'
+              : npc.role === 'merchant'
+                ? '$'
+                : npc.role === 'blacksmith'
+                  ? '⚒'
+                  : 'Q';
+        ctx.fillText(glyph, nx, nz + 0.5);
       }
+      ctx.textBaseline = 'alphabetic';
     }
 
-    // 5. Monster Red Dots & Purple Boss Skull Diamond
+    // 5. Monster Red Dots & Purple Boss Diamond
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const ex = toMap(enemy.position.x);
@@ -192,38 +257,50 @@ export class Minimap {
         ctx.translate(ex, ez);
         ctx.rotate(Math.PI / 4);
         ctx.fillStyle = '#c855ff';
-        ctx.fillRect(-4.5, -4.5, 9, 9);
+        ctx.fillRect(-4.6, -4.6, 9.2, 9.2);
         ctx.strokeStyle = '#fff0ff';
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(-4.5, -4.5, 9, 9);
+        ctx.strokeRect(-4.6, -4.6, 9.2, 9.2);
         ctx.restore();
       } else {
         ctx.beginPath();
-        ctx.arc(ex, ez, 2.8, 0, Math.PI * 2);
-        ctx.fillStyle = '#ff4d5a';
+        ctx.arc(ex, ez, 2.3, 0, Math.PI * 2);
+        ctx.fillStyle = enemy.behavior === 'ranged' ? '#ff8e52' : '#ff4d5a';
         ctx.fill();
       }
     }
 
-    // 6. Directional White/Gold Player Arrow
+    // 6. Camera View Cone + Directional White/Gold Player Arrow
     if (player && player.alive) {
       const px = toMap(player.position.x);
       const pz = toMap(player.position.z);
-      const angle = Math.atan2(player.facingDir.z, player.facingDir.x);
 
+      // Translucent camera view wedge pointing from camera toward look-direction (-sin(yaw), -cos(yaw))
+      const camLookAngle = Math.atan2(-Math.cos(cameraYaw), -Math.sin(cameraYaw));
+      ctx.save();
+      ctx.translate(px, pz);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 18, camLookAngle - 0.42, camLookAngle + 0.42);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 224, 128, 0.18)';
+      ctx.fill();
+      ctx.restore();
+
+      const angle = Math.atan2(player.facingDir.z, player.facingDir.x);
       ctx.save();
       ctx.translate(px, pz);
       ctx.rotate(angle);
       ctx.beginPath();
-      ctx.moveTo(6.5, 0);
-      ctx.lineTo(-4.5, -4.2);
-      ctx.lineTo(-2.4, 0);
-      ctx.lineTo(-4.5, 4.2);
+      ctx.moveTo(6.2, 0);
+      ctx.lineTo(-4.2, -3.9);
+      ctx.lineTo(-2.2, 0);
+      ctx.lineTo(-4.2, 3.9);
       ctx.closePath();
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.strokeStyle = '#ffd74a';
-      ctx.lineWidth = 1.3;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
       ctx.restore();
     }

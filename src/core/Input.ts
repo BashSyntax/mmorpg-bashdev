@@ -10,6 +10,7 @@ export class InputManager {
   private keysPressed = new Set<string>();
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
+  private rmbDownPos: { x: number; y: number } | null = null;
 
   // Unified virtual / touch input channels
   private readonly touchMove = new THREE.Vector2(0, 0);
@@ -30,6 +31,7 @@ export class InputManager {
 
     if (this.canvas) {
       this.canvas.addEventListener('mousedown', this.onMouseDown);
+      window.addEventListener('mouseup', this.onMouseUp);
       this.canvas.addEventListener('contextmenu', this.onContextMenu);
     }
   }
@@ -73,7 +75,18 @@ export class InputManager {
     if (e.button === 0) {
       this.mouseLeftPressed = true;
     } else if (e.button === 2) {
-      this.mouseRightPressed = true;
+      this.rmbDownPos = { x: e.clientX, y: e.clientY };
+    }
+  };
+
+  private onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 2 && this.rmbDownPos) {
+      // Only trigger Skill 1 on a quick stationary right-click; dragging orbits the 360° camera!
+      const moved = Math.hypot(e.clientX - this.rmbDownPos.x, e.clientY - this.rmbDownPos.y);
+      this.rmbDownPos = null;
+      if (this.pointerAttackEnabled && moved < 6) {
+        this.mouseRightPressed = true;
+      }
     }
   };
 
@@ -135,8 +148,8 @@ export class InputManager {
     let z = 0;
     if (this.isDown('KeyW') || this.isDown('ArrowUp')) z -= 1;
     if (this.isDown('KeyS') || this.isDown('ArrowDown')) z += 1;
-    if (this.isDown('KeyA') || this.isDown('ArrowLeft')) x -= 1;
-    if (this.isDown('KeyD') || this.isDown('ArrowRight')) x += 1;
+    if (this.isDown('KeyA')) x -= 1;
+    if (this.isDown('KeyD')) x += 1;
 
     if (x !== 0 || z !== 0) {
       out.set(x, 0, z).normalize();
@@ -150,6 +163,14 @@ export class InputManager {
     }
 
     return out.set(0, 0, 0);
+  }
+
+  /** Keyboard 360° camera yaw rotation via ArrowLeft / ArrowRight (keeps Q/E bound to Potions) */
+  getCameraYawInput(): number {
+    let yaw = 0;
+    if (this.isDown('ArrowLeft')) yaw += 1;
+    if (this.isDown('ArrowRight')) yaw -= 1;
+    return yaw;
   }
 
   /** Basic Attack: J, Left Click (PC), Hotbar click, or Touch Attack hold-to-combo */
@@ -261,6 +282,7 @@ export class InputManager {
     window.removeEventListener('blur', this.onBlur);
     if (this.canvas) {
       this.canvas.removeEventListener('mousedown', this.onMouseDown);
+      window.removeEventListener('mouseup', this.onMouseUp);
       this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     }
   }

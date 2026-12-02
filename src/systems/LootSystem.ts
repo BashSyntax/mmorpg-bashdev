@@ -161,36 +161,37 @@ export class LootSystem {
     const payloads: LootPayload[] = [];
 
     if (enemy.isBoss) {
-      // Orc Boss (`boss-orc-horn`): Large Gold + Greater Potions + guaranteed Rare Gear!
-      payloads.push({ kind: 'gold', amount: randInt(55, 80) });
-      payloads.push({ kind: 'gold', amount: randInt(55, 80) });
+      // Zone Bosses: Orc Warlord (Lv. 30, tier 3) & Ancient Highland Guardian (Lv. 40, tier 4)
+      const isWorldBoss = enemy.zoneTier >= 4;
+      payloads.push({ kind: 'gold', amount: randInt(isWorldBoss ? 95 : 55, isWorldBoss ? 135 : 80) });
+      payloads.push({ kind: 'gold', amount: randInt(isWorldBoss ? 95 : 55, isWorldBoss ? 135 : 80) });
       payloads.push({
         kind: 'item',
         itemId: Math.random() < 0.55 ? 'greater_health_potion' : 'greater_mana_potion',
-        quantity: 1,
+        quantity: isWorldBoss ? 2 : 1,
       });
       payloads.push({
         kind: 'item',
         itemId: Math.random() < 0.5 ? 'greater_mana_potion' : 'greater_health_potion',
-        quantity: 1,
+        quantity: isWorldBoss ? 2 : 1,
       });
 
-      // Drop 1-2 Rare/Epic Gear pieces + chance at a Legend Mythic Weapon!
+      // Drop 1-2 Rare/Epic Gear pieces + strong chance at a Legend Mythic Weapon!
       const firstGear = pickRandom(BOSS_GEAR_POOL);
       payloads.push({ kind: 'item', itemId: firstGear, quantity: 1 });
-      if (Math.random() < 0.35) {
+      if (Math.random() < (isWorldBoss ? 0.65 : 0.35)) {
         payloads.push({ kind: 'item', itemId: pickRandom(BOSS_LEGEND_POOL), quantity: 1 });
       } else if (Math.random() < 0.55) {
         const remaining = BOSS_GEAR_POOL.filter((id) => id !== firstGear);
         payloads.push({ kind: 'item', itemId: pickRandom(remaining), quantity: 1 });
       }
-      // Always drop an Epic trophy material or Rare vault key + 2 reliable upgrade materials from the Orc Boss
+      // Always drop an Epic trophy material or Rare vault key + reliable upgrade materials
       payloads.push({ kind: 'item', itemId: pickRandom(BOSS_TROPHY_POOL), quantity: 1 });
-      payloads.push({ kind: 'item', itemId: 'iron_ingot', quantity: randInt(1, 2) });
+      payloads.push({ kind: 'item', itemId: 'iron_ingot', quantity: randInt(isWorldBoss ? 2 : 1, isWorldBoss ? 3 : 2) });
       payloads.push({
         kind: 'item',
         itemId: Math.random() < 0.55 ? 'mana_herb' : 'beast_fang',
-        quantity: 1,
+        quantity: isWorldBoss ? 2 : 1,
       });
     } else {
       // Scale Gold, Potion tier, Material tier, and Gear rarity by monster zoneTier (1..4)

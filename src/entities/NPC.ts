@@ -459,11 +459,18 @@ export class WorldNPC {
 }
 
 /**
- * Spawns the 3 interactive Town NPCs in front of their respective Aetheria Town `(0, 0)` buildings:
- * - Merchant Elara (SW Market Stalls)
- * - Elder Kael (NW Guild Hall)
- * - Blacksmith Doran (NE Blacksmith Forge)
+ * Spawns the 3 interactive Town NPCs spread widely apart into their own open-front
+ * Aetheria Town `(0, 0)` districts (130×130 Safe Zone):
+ * - Merchant Elara: North-West Market Square (-26, -18)
+ * - Blacksmith Doran: North-East Blacksmith Quarter (+26, -18)
+ * - Elder Kael: South-Central Adventurer's Guild Hall Courtyard (0, +24)
  */
+export const TOWN_NPC_POSITIONS = {
+  merchant: { x: -26, z: -18 },
+  blacksmith: { x: 26, z: -18 },
+  quest: { x: 0, z: 24 },
+} as const;
+
 export function createSanctuaryNPCs(
   scene: THREE.Scene,
   assets: GameAssets,
@@ -475,8 +482,8 @@ export function createSanctuaryNPCs(
       name: 'Merchant Elara',
       shortName: 'Elara',
       badgeText: '🪙 Shop',
-      position: new THREE.Vector3(-7.2, 0.08, 4.2),
-      interactRadius: 3.1,
+      position: new THREE.Vector3(TOWN_NPC_POSITIONS.merchant.x, 0.08, TOWN_NPC_POSITIONS.merchant.z),
+      interactRadius: 3.6,
       auraColor: 0x52e5b2,
     },
     {
@@ -485,8 +492,8 @@ export function createSanctuaryNPCs(
       name: 'Elder Kael',
       shortName: 'Elder Kael',
       badgeText: 'Quests',
-      position: new THREE.Vector3(-7.2, 0.08, -4.4),
-      interactRadius: 3.1,
+      position: new THREE.Vector3(TOWN_NPC_POSITIONS.quest.x, 0.08, TOWN_NPC_POSITIONS.quest.z),
+      interactRadius: 3.6,
       auraColor: 0xffd75e,
     },
     {
@@ -495,8 +502,8 @@ export function createSanctuaryNPCs(
       name: 'Blacksmith Doran',
       shortName: 'Doran',
       badgeText: '⚒️ Enhance',
-      position: new THREE.Vector3(7.2, 0.08, -4.4),
-      interactRadius: 3.1,
+      position: new THREE.Vector3(TOWN_NPC_POSITIONS.blacksmith.x, 0.08, TOWN_NPC_POSITIONS.blacksmith.z),
+      interactRadius: 3.6,
       auraColor: 0xff9b42,
     },
   ];

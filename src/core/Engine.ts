@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { DayNightState } from '../systems/DayNightCycle';
+import { CameraController, type CameraBoxObstacle } from './CameraController';
 
 export class Engine {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
+  public readonly cameraController: CameraController;
 
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
@@ -14,8 +16,8 @@ export class Engine {
 
   private readonly skyColor: THREE.Color;
 
-  // Camera rig: 30° narrow FOV, ~35° isometric-like elevation tilt
-  private readonly baseOffset = new THREE.Vector3(0, 14.5, 20.7); // atan2(14.5, 20.7) ≈ 35.0°
+  // Dynamic spherical orbit offset computed via CameraController
+  private readonly computedOffset = new THREE.Vector3(0, 14.5, 20.7);
   private readonly cameraTarget = new THREE.Vector3(0, 0.8, 0);
   private readonly currentLookAt = new THREE.Vector3(0, 0.8, 0);
   private readonly shakeOffset = new THREE.Vector3();
@@ -56,12 +58,14 @@ export class Engine {
     this.scene.fog = null;
 
     this.camera = new THREE.PerspectiveCamera(
-      30,
+      32,
       window.innerWidth / window.innerHeight,
       0.5,
-      120,
+      260,
     );
-    this.camera.position.copy(this.cameraTarget).add(this.baseOffset);
+    this.cameraController = new CameraController(canvas);
+    this.cameraController.computeOffset(this.cameraTarget, 0, this.computedOffset);
+    this.camera.position.copy(this.cameraTarget).add(this.computedOffset);
     this.camera.lookAt(this.cameraTarget);
 
     // Pure neutral white hemisphere fill light during Day for exact 100% original PNG colors
@@ -75,8 +79,8 @@ export class Engine {
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 75;
-    const shadowBound = 22;
+    this.sunLight.shadow.camera.far = 95;
+    const shadowBound = 32;
     this.sunLight.shadow.camera.left = -shadowBound;
     this.sunLight.shadow.camera.right = shadowBound;
     this.sunLight.shadow.camera.top = shadowBound;
@@ -164,11 +168,18 @@ export class Engine {
     return this.currentLookAt;
   }
 
-  updateCamera(focusPosition: THREE.Vector3, dt: number): void {
-    // Smoothly interpolate (lerp) the HD-2D camera target to follow the active party member
-    this.cameraTarget.set(focusPosition.x, focusPosition.y + 0.85, focusPosition.z);
-    const followSpeed = 1 - Math.exp(-7.5 * dt);
+  updateCamera(
+    focusPosition: THREE.Vector3,
+    dt: number,
+    boxObstacles?: readonly CameraBoxObstacle[],
+  ): void {
+    // Smoothly interpolate (lerp) the HD-2D camera target to follow the player
+    this.cameraTarget.set(focusPosition.x, focusPosition.y + 0.9, focusPosition.z);
+    const followSpeed = 1 - Math.exp(-8.5 * dt);
     this.currentLookAt.lerp(this.cameraTarget, followSpeed);
+
+    // Smoothly damp 360° spherical orbit yaw, pitch, and zoom distance
+    this.cameraController.update(dt);
 
     // Smoothly recover zoom boost & cinematic ambient dim toward current Day–Night targets
     this.zoomBoost = THREE.MathUtils.lerp(this.zoomBoost, 0, 1 - Math.exp(-4.5 * dt));
@@ -196,10 +207,15 @@ export class Engine {
       this.shakeOffset.set(0, 0, 0);
     }
 
-    const zoomScale = 1 - this.zoomBoost;
+    this.cameraController.computeOffset(
+      this.currentLookAt,
+      this.zoomBoost,
+      this.computedOffset,
+      boxObstacles,
+    );
     this.camera.position
       .copy(this.currentLookAt)
-      .addScaledVector(this.baseOffset, zoomScale)
+      .add(this.computedOffset)
       .add(this.shakeOffset);
     this.camera.lookAt(
       this.currentLookAt.x + this.shakeOffset.x * 0.35,

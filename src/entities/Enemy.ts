@@ -1,68 +1,98 @@
 import * as THREE from 'three';
 import type { GameAssets } from '../assets/PixelArtGenerator';
+import {
+  getMonsterAtlas,
+  type EnemyProjectileKind,
+  type MonsterArchetypeDef,
+  type MonsterArchetypeId,
+  type MonsterBehavior,
+} from '../systems/EnemyRegistry';
 import type { WorldManager } from '../world/WorldManager';
 import { Entity } from './Entity';
 
 export type EnemyKind = 'goblin' | 'minotaur';
 
-export interface EnemyArchetypeConfig {
-  kind: EnemyKind;
-  name: string;
-  level: number;
-  maxHp: number;
-  maxBreak: number;
-  attackDamage: number;
-  expReward: number;
-  zoneTier: 1 | 2 | 3 | 4;
-  isBoss?: boolean;
-  scaleMult?: number;
-}
+export type EnemyAttackType =
+  | 'goblin-slash'
+  | 'charger-dash'
+  | 'tank-slam'
+  | 'boss-slam'
+  | 'boss-charge'
+  | 'boss-warcry'
+  | 'guardian-storm'
+  | 'enemy-projectile';
 
 export interface EnemyAttackEvent {
   attacker: Enemy;
-  type: 'goblin-slash' | 'boss-slam' | 'boss-charge';
+  type: EnemyAttackType;
   origin: THREE.Vector3;
+  direction?: THREE.Vector3;
+  projectileKind?: EnemyProjectileKind;
   radius: number;
+  outerRadius?: number;
   damage: number;
   knockback: number;
 }
 
 type AIState = 'chase' | 'windup' | 'attack' | 'charge' | 'recover';
+type WindupIntent = 'melee' | 'charge' | 'ranged' | 'tank-slam' | 'boss-slam' | 'boss-warcry' | 'guardian-storm';
 
 export class Enemy extends Entity {
   public readonly kind: EnemyKind;
+  public readonly archetypeId: MonsterArchetypeId;
+  public readonly behavior: MonsterBehavior;
+  public readonly projectileKind?: EnemyProjectileKind;
   public readonly level: number;
   public readonly zoneTier: 1 | 2 | 3 | 4;
+  public readonly def: number;
   public readonly expReward: number;
   public readonly attackDamage: number;
+  public readonly moveSpeed: number;
+  public readonly attackRange: number;
+  public warCryBuffTimer = 0;
+
   private readonly spawnOrigin = new THREE.Vector3();
   private aiState: AIState = 'chase';
+  private windupIntent: WindupIntent = 'melee';
   private stateTimer = 0;
   private attackCooldown = 1.0;
   private chargeDir = new THREE.Vector3(0, 0, 1);
   private bossPatternIndex = 0;
+
   private telegraphMesh: THREE.Mesh;
+  private outerTelegraphMesh: THREE.Mesh | null = null;
+  private chargeLineMesh: THREE.Mesh;
+
   private spawnFadeTimer = 0;
   private spawnFadeDuration = 0;
 
   constructor(
-    spec: EnemyArchetypeConfig,
+    spec: MonsterArchetypeDef,
+    level: number,
     id: string,
     spawnPos: THREE.Vector3,
     assets: GameAssets,
   ) {
     const isBoss = Boolean(spec.isBoss);
-    const useLargeSprite = spec.kind === 'minotaur';
-    const atlasSet = useLargeSprite ? assets.sprites.minotaur : assets.sprites.goblin;
+    const atlasSet = getMonsterAtlas(spec.id, assets);
     const cellAspect =
       atlasSet.idle.frameHeight > 0
         ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight
         : 1;
-    const scale = spec.scaleMult ?? 1.0;
-    const worldHeight = (isBoss ? 4.6 : useLargeSprite ? 2.55 : 1.85) * scale;
+
+    // Gentle graduation when an archetype spans a level band (e.g., Lv. 1..3)
+    const span = Math.max(1, spec.maxLevel - spec.minLevel);
+    const levelRatio = Math.max(0, Math.min(1, (level - spec.minLevel) / span));
+    const statMult = isBoss ? 1 : 0.92 + levelRatio * 0.16;
+
+    const worldHeight = spec.worldHeight * (isBoss ? 1 : 0.96 + levelRatio * 0.08);
     const worldWidth = worldHeight * cellAspect;
     const spriteYOffset =
-      atlasSet.idle.source === 'png' ? (useLargeSprite ? -0.09 : -0.11) : 0;
+      atlasSet.idle.source === 'png'
+        ? spec.spriteSource === 'png-boss'
+          ? -0.09
+          : -0.11
+        : 0;
 
     super({
       id,
@@ -72,28 +102,55 @@ export class Enemy extends Entity {
       worldWidth,
       worldHeight,
       spriteYOffset,
-      radius: (isBoss ? 1.38 : useLargeSprite ? 0.85 : 0.56) * Math.max(0.85, Math.min(1.25, scale)),
-      maxHp: spec.maxHp,
-      maxBreak: spec.maxBreak,
+      radius: spec.radius,
+      maxHp: Math.round(spec.maxHp * statMult),
+      maxBreak: Math.round(spec.maxBreak * statMult),
       isBoss,
       assets,
     });
-    this.kind = spec.kind;
-    this.level = spec.level;
+
+    this.kind = isBoss ? 'minotaur' : 'goblin';
+    this.archetypeId = spec.id;
+    this.behavior = spec.behavior;
+    this.projectileKind = spec.projectileKind;
+    this.level = level;
     this.zoneTier = spec.zoneTier;
-    this.expReward = spec.expReward;
-    this.attackDamage = spec.attackDamage;
+    this.def = Math.round(spec.def * statMult);
+    this.expReward = Math.round(spec.expReward * statMult);
+    this.attackDamage = Math.round(spec.attackDamage * statMult);
+    this.moveSpeed = spec.moveSpeed;
+    this.attackRange = spec.attackRange;
+
     this.breakDuration = isBoss ? 6.5 : 4.5;
     this.position.copy(spawnPos);
     this.position.y = 0.09;
     this.spawnOrigin.copy(this.position);
     this.facingDir.set(0, 0, 1);
-    this.attackCooldown = isBoss ? 1.5 : 0.7 + Math.random() * 0.8;
+    this.attackCooldown = isBoss ? 1.4 : 0.7 + Math.random() * 0.85;
 
-    const teleRadius = isBoss ? 3.8 : 1.55;
-    const teleGeo = new THREE.RingGeometry(teleRadius * 0.15, teleRadius, 32);
+    // Primary circular AoE telegraph ring
+    const teleRadius =
+      spec.behavior === 'boss-guardian'
+        ? 4.4
+        : spec.behavior === 'boss-warlord'
+          ? 4.2
+          : spec.behavior === 'tank-aoe'
+            ? spec.id === 'crystal_golem'
+              ? 4.0
+              : 3.5
+            : 1.65;
+    const teleColor =
+      spec.behavior === 'boss-guardian'
+        ? '#52e6ff'
+        : spec.id === 'moss_treant'
+          ? '#6eff88'
+          : spec.id === 'crystal_golem'
+            ? '#a97aff'
+            : '#ff3b4e';
+
+    const teleGeo = new THREE.RingGeometry(teleRadius * 0.18, teleRadius, 32);
     const teleMat = new THREE.MeshBasicMaterial({
-      color: '#ff3b4e',
+      color: teleColor,
       transparent: true,
       opacity: 0.48,
       side: THREE.DoubleSide,
@@ -105,6 +162,48 @@ export class Enemy extends Entity {
     this.telegraphMesh.position.y = 0.15;
     this.telegraphMesh.visible = false;
     this.group.add(this.telegraphMesh);
+
+    // Secondary outer crystal/lightning shockwave ring for Ancient Highland Guardian
+    if (spec.behavior === 'boss-guardian') {
+      const outerGeo = new THREE.RingGeometry(5.6, 8.2, 40);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: '#b47aff',
+        transparent: true,
+        opacity: 0.44,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.outerTelegraphMesh = new THREE.Mesh(outerGeo, outerMat);
+      this.outerTelegraphMesh.rotation.x = -Math.PI / 2;
+      this.outerTelegraphMesh.position.y = 0.16;
+      this.outerTelegraphMesh.visible = false;
+      this.group.add(this.outerTelegraphMesh);
+    }
+
+    // Directional red-line telegraph for Charger mobs (Wild Boar, Shadow Wolf) & Orc Warlord charges
+    const lineLen = isBoss ? 9.5 : 7.0;
+    const lineWidth = isBoss ? 2.2 : 1.35;
+    const lineGeo = new THREE.PlaneGeometry(lineWidth, lineLen);
+    lineGeo.rotateX(-Math.PI / 2);
+    lineGeo.translate(0, 0, lineLen * 0.5);
+    const lineMat = new THREE.MeshBasicMaterial({
+      color: '#ff3648',
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.chargeLineMesh = new THREE.Mesh(lineGeo, lineMat);
+    this.chargeLineMesh.position.y = 0.16;
+    this.chargeLineMesh.visible = false;
+    this.group.add(this.chargeLineMesh);
+  }
+
+  /** Effective damage factoring Orc Warlord's temporary War Cry buff */
+  getEffectiveDamage(): number {
+    return this.warCryBuffTimer > 0 ? Math.round(this.attackDamage * 1.25) : this.attackDamage;
   }
 
   /** Smooth fade-in + rise animation when auto-respawned by SpawnerSystem */
@@ -121,8 +220,16 @@ export class Enemy extends Entity {
     super.enterBreak();
     this.aiState = 'chase';
     this.stateTimer = 0;
-    this.telegraphMesh.visible = false;
+    this.hideTelegraphs();
     this.sprite.play('hurt', { fps: 4, loop: true, restart: true });
+  }
+
+  private hideTelegraphs(): void {
+    this.telegraphMesh.visible = false;
+    this.chargeLineMesh.visible = false;
+    if (this.outerTelegraphMesh) {
+      this.outerTelegraphMesh.visible = false;
+    }
   }
 
   updateEnemy(
@@ -132,10 +239,14 @@ export class Enemy extends Entity {
     world: WorldManager,
   ): EnemyAttackEvent | null {
     if (!this.alive) {
-      this.telegraphMesh.visible = false;
+      this.hideTelegraphs();
       this.velocity.set(0, 0, 0);
       this.updateBase(dt, camera, world);
       return null;
+    }
+
+    if (this.warCryBuffTimer > 0) {
+      this.warCryBuffTimer = Math.max(0, this.warCryBuffTimer - dt);
     }
 
     // Handle smooth respawn fade-in animation before engaging AI
@@ -160,7 +271,7 @@ export class Enemy extends Entity {
 
     if (this.isBroken || this.status.isIncapacitated()) {
       this.velocity.set(0, 0, 0);
-      this.telegraphMesh.visible = false;
+      this.hideTelegraphs();
       this.sprite.play('hurt', { fps: 4, loop: true });
       this.updateBase(dt, camera, world);
       return null;
@@ -168,32 +279,42 @@ export class Enemy extends Entity {
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
 
-    const aggroRange = this.isBoss ? 12.2 : 9.8;
+    // Natural aggro & leash radius for expansive 140x140 hunting maps (keeps portal entrances safe!)
+    const aggroRange = this.isBoss ? 17.5 : this.behavior === 'ranged' ? 14.5 : 13.0;
+    const leashRange = this.isBoss ? 32.0 : 28.0;
+    const distFromHome = this.position.distanceTo(this.spawnOrigin);
+
     let target: Entity | null = null;
     let bestDist = Infinity;
-    for (const member of party) {
-      if (!member.alive) continue;
-      const d = this.position.distanceTo(member.position);
-      const engaged = this.hp < this.maxHp;
-      if (!engaged && d > aggroRange) continue;
-      if (d < bestDist) {
-        bestDist = d;
-        target = member;
+    if (distFromHome <= leashRange) {
+      for (const member of party) {
+        if (!member.alive) continue;
+        const d = this.position.distanceTo(member.position);
+        const engaged = this.hp < this.maxHp && d < leashRange * 0.9;
+        if (!engaged && d > aggroRange) continue;
+        if (d < bestDist) {
+          bestDist = d;
+          target = member;
+        }
       }
     }
 
     if (!target) {
       this.aiState = 'chase';
-      this.telegraphMesh.visible = false;
+      this.hideTelegraphs();
       const toHome = _tmpDir.subVectors(this.spawnOrigin, this.position);
       toHome.y = 0;
       const homeDist = toHome.length();
-      if (homeDist > 0.45) {
+      if (homeDist > 0.55) {
         const speedMult = this.status.getSpeedMultiplier();
-        const walkSpeed = (this.isBoss ? 2.6 : 3.2) * speedMult;
+        const walkSpeed = Math.max(2.6, this.moveSpeed * 0.95) * speedMult;
         this.facingDir.copy(toHome).divideScalar(homeDist);
         this.velocity.copy(this.facingDir).multiplyScalar(walkSpeed);
         this.sprite.play('walk', { fps: this.isBoss ? 6 : 8, loop: true });
+        // Slowly recover HP when returning to home territory out of combat
+        if (homeDist > 6 && this.hp < this.maxHp) {
+          this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
+        }
       } else {
         this.velocity.set(0, 0, 0);
         this.facingDir.set(0, 0, 1);
@@ -211,96 +332,125 @@ export class Enemy extends Entity {
     }
 
     const speedMult = this.status.getSpeedMultiplier();
-    const baseSpeed = (this.isBoss ? 3.25 : 3.65 + this.zoneTier * 0.18) * speedMult;
+    const baseSpeed = this.moveSpeed * speedMult;
 
     if (this.aiState === 'chase') {
-      this.telegraphMesh.visible = false;
-      const attackRange = this.isBoss ? 3.55 : 1.85;
+      this.hideTelegraphs();
 
-      if (dist <= attackRange && this.attackCooldown <= 0) {
-        this.aiState = 'windup';
-        this.stateTimer = this.isBoss ? 0.82 : 0.44;
-        this.velocity.set(0, 0, 0);
-        if (dist > 0.01) {
-          this.chargeDir.copy(toTarget).divideScalar(dist);
-          this.setFacingDirection(this.chargeDir, camera);
-        }
-        this.sprite.play('attack', { fps: this.isBoss ? 1.8 : 5, loop: false, restart: true });
-      } else if (
-        this.isBoss &&
-        dist > 4.4 &&
-        dist < 10.5 &&
-        this.attackCooldown <= 0 &&
-        this.bossPatternIndex % 2 === 1
-      ) {
-        this.aiState = 'windup';
-        this.stateTimer = 0.62;
-        this.velocity.set(0, 0, 0);
-        if (dist > 0.01) {
-          this.chargeDir.copy(toTarget).divideScalar(dist);
-          this.setFacingDirection(this.chargeDir, camera);
-        }
-        this.sprite.play('attack', { fps: 2.2, loop: false, restart: true });
-      } else if (dist > 0.1) {
-        this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-        if (this.hurtAnimTimer > 0) {
-          this.sprite.play('hurt', { fps: 8, loop: false });
+      if (this.behavior === 'ranged') {
+        if (dist <= this.attackRange && this.attackCooldown <= 0) {
+          this.beginWindup('ranged', 0.52, toTarget, dist, camera, 5.5);
+        } else if (dist < 4.2) {
+          // Ranged mobs softly step back if player closes in while on cooldown
+          this.velocity.copy(toTarget).normalize().multiplyScalar(-baseSpeed * 0.65);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 8, loop: true });
+        } else if (dist > this.attackRange * 0.78) {
+          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 8.5, loop: true });
         } else {
-          this.sprite.play('walk', { fps: this.isBoss ? 6.5 : 9, loop: true });
+          this.velocity.set(0, 0, 0);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'idle', { fps: 5, loop: true });
+        }
+      } else if (this.behavior === 'charger') {
+        if (dist <= this.attackRange && dist >= 2.6 && this.attackCooldown <= 0) {
+          // Telegraph red-line dash attack!
+          this.beginWindup('charge', 0.62, toTarget, dist, camera, 4.0);
+        } else if (dist < 2.6 && this.attackCooldown <= 0) {
+          this.beginWindup('melee', 0.42, toTarget, dist, camera, 5.5);
+        } else if (dist > 0.1) {
+          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 9.5, loop: true });
+        }
+      } else if (this.behavior === 'tank-aoe') {
+        if (dist <= this.attackRange + 0.4 && this.attackCooldown <= 0) {
+          this.beginWindup('tank-slam', 0.84, toTarget, dist, camera, 2.6);
+        } else if (dist > 0.1) {
+          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 6.5, loop: true });
+        }
+      } else if (this.behavior === 'boss-warlord') {
+        const pattern = this.bossPatternIndex % 3;
+        if (pattern === 2 && dist <= 9.5 && this.attackCooldown <= 0) {
+          this.beginWindup('boss-warcry', 0.72, toTarget, dist, camera, 2.2);
+        } else if (pattern === 1 && dist > 4.2 && dist < 12.0 && this.attackCooldown <= 0) {
+          this.beginWindup('charge', 0.68, toTarget, dist, camera, 2.2);
+        } else if (dist <= this.attackRange && this.attackCooldown <= 0) {
+          this.beginWindup('boss-slam', 0.84, toTarget, dist, camera, 1.9);
+        } else if (dist > 0.1) {
+          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 6.5, loop: true });
+        }
+      } else if (this.behavior === 'boss-guardian') {
+        const pattern = this.bossPatternIndex % 3;
+        if (pattern === 0 && dist <= 9.5 && this.attackCooldown <= 0) {
+          this.beginWindup('guardian-storm', 1.05, toTarget, dist, camera, 1.8);
+        } else if (pattern === 1 && dist <= 13.5 && this.attackCooldown <= 0) {
+          this.beginWindup('ranged', 0.66, toTarget, dist, camera, 2.4);
+        } else if (dist <= this.attackRange + 0.5 && this.attackCooldown <= 0) {
+          this.beginWindup('boss-slam', 0.88, toTarget, dist, camera, 1.9);
+        } else if (dist > 0.1) {
+          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 6.0, loop: true });
+        }
+      } else {
+        // Standard melee
+        if (dist <= this.attackRange && this.attackCooldown <= 0) {
+          this.beginWindup('melee', 0.44, toTarget, dist, camera, 5.5);
+        } else if (dist > 0.1) {
+          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 9, loop: true });
         }
       }
     } else if (this.aiState === 'windup') {
       this.velocity.set(0, 0, 0);
-      this.telegraphMesh.visible = true;
-      const pulse = 0.55 + Math.sin(this.animTime * 22) * 0.25;
-      (this.telegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
-      this.stateTimer -= dt;
+      const pulse = 0.52 + Math.sin(this.animTime * 22) * 0.26;
 
-      if (this.stateTimer <= 0) {
-        this.telegraphMesh.visible = false;
-        if (this.isBoss && this.bossPatternIndex % 2 === 1) {
-          this.aiState = 'charge';
-          this.stateTimer = 0.55;
-          this.bossPatternIndex++;
-          this.setFacingDirection(this.chargeDir, camera);
-          this.sprite.play('walk', { fps: 14, loop: true });
-        } else {
-          this.aiState = 'attack';
-          this.stateTimer = 0.28;
-          if (this.isBoss) this.bossPatternIndex++;
-          this.sprite.setFrameColumn(2);
-          attackEvent = {
-            attacker: this,
-            type: this.isBoss ? 'boss-slam' : 'goblin-slash',
-            origin: this.position.clone(),
-            radius: this.isBoss ? 3.85 : 1.9,
-            damage: this.attackDamage,
-            knockback: this.isBoss ? 13 : 6.5,
-          };
+      if (this.windupIntent === 'charge') {
+        this.chargeLineMesh.visible = true;
+        this.chargeLineMesh.rotation.y = Math.atan2(this.chargeDir.x, this.chargeDir.z);
+        (this.chargeLineMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+      } else if (this.windupIntent === 'guardian-storm') {
+        this.telegraphMesh.visible = true;
+        (this.telegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+        if (this.outerTelegraphMesh) {
+          this.outerTelegraphMesh.visible = true;
+          (this.outerTelegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse * 0.92;
         }
+      } else if (this.windupIntent !== 'ranged') {
+        this.telegraphMesh.visible = true;
+        (this.telegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+      }
+
+      this.stateTimer -= dt;
+      if (this.stateTimer <= 0) {
+        this.hideTelegraphs();
+        attackEvent = this.resolveWindupExecution(camera);
       }
     } else if (this.aiState === 'charge') {
       this.facingDir.copy(this.chargeDir);
       this.sprite.play('walk', { fps: 14, loop: true });
-      this.velocity.copy(this.chargeDir).multiplyScalar(11.8 * speedMult);
+      const dashSpeed = this.isBoss ? 12.2 : this.archetypeId === 'shadow_wolf' ? 13.4 : 11.4;
+      this.velocity.copy(this.chargeDir).multiplyScalar(dashSpeed * speedMult);
       this.stateTimer -= dt;
 
-      if (dist < 2.4) {
+      const hitDist = this.isBoss ? 2.5 : 1.75;
+      if (dist < hitDist) {
         attackEvent = {
           attacker: this,
-          type: 'boss-charge',
+          type: this.isBoss ? 'boss-charge' : 'charger-dash',
           origin: this.position.clone(),
-          radius: 2.55,
-          damage: Math.round(this.attackDamage * 0.82),
-          knockback: 12,
+          direction: this.chargeDir.clone(),
+          radius: hitDist + 0.25,
+          damage: Math.round(this.getEffectiveDamage() * (this.isBoss ? 0.9 : 1.15)),
+          knockback: this.isBoss ? 12.5 : 9.0,
         };
         this.aiState = 'recover';
-        this.stateTimer = 0.65;
-        this.attackCooldown = 2.0;
+        this.stateTimer = this.isBoss ? 0.68 : 0.55;
+        this.attackCooldown = this.isBoss ? 2.0 : 2.3;
       } else if (this.stateTimer <= 0) {
         this.aiState = 'recover';
-        this.stateTimer = 0.6;
-        this.attackCooldown = 1.8;
+        this.stateTimer = 0.55;
+        this.attackCooldown = this.isBoss ? 1.85 : 2.0;
       }
     } else if (this.aiState === 'attack') {
       this.sprite.play('attack', { fps: this.isBoss ? 7 : 12, loop: false });
@@ -308,8 +458,14 @@ export class Enemy extends Entity {
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
         this.aiState = 'recover';
-        this.stateTimer = this.isBoss ? 0.65 : 0.4;
-        this.attackCooldown = this.isBoss ? 1.75 : 1.15;
+        this.stateTimer = this.isBoss ? 0.65 : this.behavior === 'ranged' ? 0.48 : 0.4;
+        this.attackCooldown = this.isBoss
+          ? 1.7
+          : this.behavior === 'tank-aoe'
+            ? 2.1
+            : this.behavior === 'ranged'
+              ? 1.65
+              : 1.15;
       }
     } else if (this.aiState === 'recover') {
       this.velocity.set(0, 0, 0);
@@ -322,6 +478,113 @@ export class Enemy extends Entity {
 
     this.updateBase(dt, camera, world);
     return attackEvent;
+  }
+
+  private beginWindup(
+    intent: WindupIntent,
+    duration: number,
+    toTarget: THREE.Vector3,
+    dist: number,
+    camera: THREE.Camera,
+    fps: number,
+  ): void {
+    this.aiState = 'windup';
+    this.windupIntent = intent;
+    this.stateTimer = duration;
+    this.velocity.set(0, 0, 0);
+    if (dist > 0.01) {
+      this.chargeDir.copy(toTarget).divideScalar(dist);
+      this.setFacingDirection(this.chargeDir, camera);
+    }
+    this.sprite.play('attack', { fps, loop: false, restart: true });
+  }
+
+  private resolveWindupExecution(camera: THREE.Camera): EnemyAttackEvent | null {
+    if (this.windupIntent === 'charge') {
+      this.aiState = 'charge';
+      this.stateTimer = this.isBoss ? 0.62 : 0.48;
+      if (this.isBoss) this.bossPatternIndex++;
+      this.setFacingDirection(this.chargeDir, camera);
+      this.sprite.play('walk', { fps: 14, loop: true });
+      return null;
+    }
+
+    this.aiState = 'attack';
+    this.stateTimer = 0.28;
+    if (this.isBoss) this.bossPatternIndex++;
+    this.sprite.setFrameColumn(2);
+
+    const dmg = this.getEffectiveDamage();
+
+    if (this.windupIntent === 'ranged') {
+      return {
+        attacker: this,
+        type: 'enemy-projectile',
+        origin: this.position.clone().add(new THREE.Vector3(0, this.height * 0.56, 0)),
+        direction: this.chargeDir.clone(),
+        projectileKind: this.projectileKind ?? 'lightning',
+        radius: 0.48,
+        damage: dmg,
+        knockback: 4.5,
+      };
+    }
+
+    if (this.windupIntent === 'tank-slam') {
+      const isGolem = this.archetypeId === 'crystal_golem';
+      return {
+        attacker: this,
+        type: 'tank-slam',
+        origin: this.position.clone(),
+        radius: isGolem ? 4.1 : 3.55,
+        damage: Math.round(dmg * 1.18),
+        knockback: isGolem ? 14.5 : 9.5,
+      };
+    }
+
+    if (this.windupIntent === 'boss-warcry') {
+      this.warCryBuffTimer = 6.5;
+      return {
+        attacker: this,
+        type: 'boss-warcry',
+        origin: this.position.clone(),
+        radius: 5.2,
+        damage: Math.round(dmg * 0.65),
+        knockback: 11.0,
+      };
+    }
+
+    if (this.windupIntent === 'guardian-storm') {
+      return {
+        attacker: this,
+        type: 'guardian-storm',
+        origin: this.position.clone(),
+        radius: 4.5,
+        outerRadius: 8.3,
+        damage: Math.round(dmg * 1.18),
+        knockback: 13.5,
+      };
+    }
+
+    if (this.windupIntent === 'boss-slam') {
+      return {
+        attacker: this,
+        type: 'boss-slam',
+        origin: this.position.clone(),
+        radius: 4.25,
+        damage: dmg,
+        knockback: 13.0,
+      };
+    }
+
+    // Default melee slash
+    return {
+      attacker: this,
+      type: 'goblin-slash',
+      origin: this.position.clone(),
+      radius: Math.max(1.85, this.attackRange + 0.15),
+      damage: dmg,
+      knockback: 6.2,
+    };
   }
 }
 

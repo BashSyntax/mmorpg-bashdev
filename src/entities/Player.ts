@@ -261,8 +261,8 @@ export class Player extends Entity {
     this.customName = state.name;
     this.applyProgressionState(state, true);
 
-    // Spawn cleanly in Aetheria Town Central Plaza (Alun-Alun) facing North
-    this.position.set(0, 0.08, 3.2);
+    // Spawn cleanly in Aetheria Town Grand Central Plaza (Alun-Alun) facing the Fountain
+    this.position.set(0, 0.08, 7.2);
     this.facingDir.set(0, 0, -1);
     this.direction8 = Direction8.N;
 
@@ -386,7 +386,7 @@ export class Player extends Entity {
     this.mp = this.maxMp;
     this.combatCooldownTimer = 0;
     this.status.clearAll();
-    this.position.set(0, 0.08, 3.2);
+    this.position.set(0, 0.08, 7.2);
     this.facingDir.set(0, 0, -1);
     this.direction8 = Direction8.N;
     this.velocity.set(0, 0, 0);

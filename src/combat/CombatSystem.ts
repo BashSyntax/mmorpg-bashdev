@@ -5,6 +5,7 @@ import type { AudioSynth } from '../core/AudioSynth';
 import type { Entity } from '../entities/Entity';
 import type { Player, PlayerActionRequest } from '../entities/Player';
 import type { Enemy, EnemyAttackEvent } from '../entities/Enemy';
+import type { EnemyProjectileKind } from '../systems/EnemyRegistry';
 import type { StatusType } from './StatusEffects';
 import type { WorldManager } from '../world/WorldManager';
 import { applyDefenseMitigation } from '../systems/ProgressionSystem';
@@ -52,6 +53,18 @@ interface Projectile {
   statusEffect?: { type: StatusType; chance: number; duration: number; tickDamage?: number };
 }
 
+interface EnemyProjectile {
+  attacker: Enemy;
+  kind: EnemyProjectileKind;
+  mesh: THREE.Mesh;
+  velocity: THREE.Vector3;
+  life: number;
+  damage: number;
+  radius: number;
+  color: number;
+  knockback: number;
+}
+
 interface ScheduledEffect {
   delay: number;
   callback: (enemies: Enemy[]) => void;
@@ -91,6 +104,7 @@ export class CombatSystem {
   public hitStopTimer = 0;
 
   private projectiles: Projectile[] = [];
+  private enemyProjectiles: EnemyProjectile[] = [];
   private vfxList: TransientVFX[] = [];
   private particles: PixelParticle[] = [];
   private scheduledEffects: ScheduledEffect[] = [];
@@ -119,6 +133,10 @@ export class CombatSystem {
     this.callbacks.onComboUpdate(0);
 
     for (const p of this.projectiles) this.vfxGroup.remove(p.mesh);
+    for (const ep of this.enemyProjectiles) {
+      this.vfxGroup.remove(ep.mesh);
+      (ep.mesh.material as THREE.Material).dispose();
+    }
     for (const v of this.vfxList) {
       this.vfxGroup.remove(v.mesh);
       v.disposableTextures?.forEach((t) => t.dispose());
@@ -134,6 +152,7 @@ export class CombatSystem {
       });
     }
     this.projectiles = [];
+    this.enemyProjectiles = [];
     this.vfxList = [];
     this.particles = [];
     this.scheduledEffects = [];
@@ -1336,6 +1355,63 @@ export class CombatSystem {
 
   handleEnemyAttack(evt: EnemyAttackEvent, player: Player): void {
     const isBoss = evt.attacker.isBoss;
+
+    // 1. Ranged enemy projectiles (Goblin Archer, Venom Spider, Flame Cultist, Storm Wraith, Guardian Volley)
+    if (evt.type === 'enemy-projectile') {
+      const kind: EnemyProjectileKind = evt.projectileKind ?? 'arrow';
+      const baseDir = (evt.direction ?? evt.attacker.facingDir).clone().setY(0).normalize();
+      if (kind === 'arrow') this.audio.playArrow();
+      else this.audio.playMagic();
+
+      const angles = isBoss ? [-0.28, 0, 0.28] : [0];
+      const speed =
+        kind === 'arrow'
+          ? 16.5
+          : kind === 'lightning'
+            ? 19.5
+            : kind === 'fireball'
+              ? 14.5
+              : 13.8;
+      const color =
+        kind === 'arrow'
+          ? 0xf0c96b
+          : kind === 'poison'
+            ? 0x6bff5c
+            : kind === 'fireball'
+              ? 0xff6a24
+              : 0x5eeeff;
+
+      for (const ang of angles) {
+        const dir = baseDir.clone().applyAxisAngle(_upAxis, ang).normalize();
+        const geo = kind === 'arrow' ? this.arrowGeo : this.orbGeo;
+        const mat = new THREE.MeshBasicMaterial({ color });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(evt.origin);
+        if (kind === 'arrow') {
+          mesh.rotation.y = Math.atan2(dir.x, dir.z);
+          mesh.scale.set(1.15, 1.15, 1.25);
+        } else {
+          mesh.scale.setScalar(kind === 'fireball' ? 1.35 : isBoss ? 1.45 : 1.12);
+        }
+        this.vfxGroup.add(mesh);
+
+        this.enemyProjectiles.push({
+          attacker: evt.attacker,
+          kind,
+          mesh,
+          velocity: dir.multiplyScalar(speed),
+          life: isBoss ? 1.6 : 1.35,
+          damage: evt.damage,
+          radius: kind === 'fireball' ? 0.54 : 0.44,
+          color,
+          knockback: evt.knockback,
+        });
+      }
+      this.spawnPixelSparks(evt.origin, color, isBoss ? 12 : 6, 4.8);
+      return;
+    }
+
+    // 2. Specialized melee / AoE VFX per archetype
     if (evt.type === 'boss-slam') {
       this.audio.playHit(true);
       this.engine.addScreenShake(0.48, 7.5);
@@ -1347,97 +1423,159 @@ export class CombatSystem {
         0xffffff,
         0.34,
       );
-      this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.breakSeal, 0xff4d3b, 0.4);
+      this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.breakSeal, 0xff4d3b, 0.44);
       this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 0.7, 0)), 0xff7b47, 16, 8.0);
       this.spawnDustPuffs(evt.origin.clone().add(new THREE.Vector3(0, 0.35, 0)), 10, 6.5);
+    } else if (evt.type === 'boss-warcry') {
+      this.audio.playBreak();
+      this.engine.addScreenShake(0.42, 8.0);
+      this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.18), evt.radius * 2.0, this.vfx.finishSeal, 0xff3b4e, 0.65);
+      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xff5a45, 24, 9.5);
+      this.callbacks.onFloatingText({
+        worldPos: evt.attacker.position.clone().add(new THREE.Vector3(0, evt.attacker.height + 0.4, 0)),
+        text: 'WAR CRY! +ATK',
+        style: 'status',
+      });
+    } else if (evt.type === 'guardian-storm') {
+      this.audio.playFinish();
+      this.engine.addScreenShake(0.58, 7.0);
+      this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.arcaneCircle, 0x5eeeff, 0.68);
+      if (evt.outerRadius) {
+        this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.18), evt.outerRadius * 2.0, this.vfx.finishSeal, 0xb47aff, 0.72);
+      }
+      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x62f2ff, 28, 11.5);
+      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xc77dff, 18, 10.0);
+    } else if (evt.type === 'tank-slam') {
+      const isGolem = evt.attacker.archetypeId === 'crystal_golem';
+      this.audio.playHit(true);
+      this.engine.addScreenShake(isGolem ? 0.42 : 0.32, 8.5);
+      const tint = isGolem ? 0x9b72ff : 0x56e078;
+      this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.breakSeal, tint, 0.45);
+      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 0.8, 0)), tint, 18, 8.2);
+      this.spawnDustPuffs(evt.origin.clone().add(new THREE.Vector3(0, 0.35, 0)), 8, 6.0);
+    } else if (evt.type === 'charger-dash' || evt.type === 'boss-charge') {
+      this.audio.playHit(isBoss);
+      this.spawnDustPuffs(evt.origin.clone().add(new THREE.Vector3(0, 0.35, 0)), 7, 5.5);
     } else {
       this.audio.playSwing(0);
     }
 
     if (!player.alive || player.invulnTimer > 0) return;
     const dist = player.position.distanceTo(evt.origin);
-    if (dist <= evt.radius + player.radius) {
-      // 1. Evasion / Dodge check (Silat innate + Langkah Kilat passive)
-      if (player.dodgeChance > 0 && Math.random() < player.dodgeChance) {
-        player.invulnTimer = 0.3;
-        this.audio.playDash();
-        this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x78f0ff, 8, 5.5);
+
+    // Ancient Highland Guardian hits inside inner ring OR outer crystal shockwave band!
+    const inHitZone =
+      evt.type === 'guardian-storm' && evt.outerRadius
+        ? dist <= evt.radius + player.radius ||
+          (dist >= 5.2 - player.radius && dist <= evt.outerRadius + player.radius)
+        : dist <= evt.radius + player.radius;
+
+    if (inHitZone) {
+      this.applyDamageToPlayer(player, evt.origin, evt.damage, evt.knockback, isBoss);
+    }
+  }
+
+  private applyDamageToPlayer(
+    player: Player,
+    origin: THREE.Vector3,
+    rawDamage: number,
+    knockback: number,
+    isBoss: boolean,
+    statusEffect?: { type: StatusType; duration: number; tickDamage?: number },
+  ): void {
+    if (!player.alive || player.invulnTimer > 0) return;
+
+    // 1. Evasion / Dodge check (Silat innate + Langkah Kilat passive)
+    if (player.dodgeChance > 0 && Math.random() < player.dodgeChance) {
+      player.invulnTimer = 0.3;
+      this.audio.playDash();
+      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x78f0ff, 8, 5.5);
+      this.callbacks.onFloatingText({
+        worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.2, 0)),
+        text: 'DODGE!',
+        style: 'status',
+      });
+      return;
+    }
+
+    const mitigatedDamage = applyDefenseMitigation(rawDamage, player.effectiveDef);
+    player.markInCombat();
+    player.invulnTimer = 0.55;
+
+    // 2. Holy Shield absorption (Support Divine Sanctuary & Guardian Grace)
+    let remainingDamage = mitigatedDamage;
+    if (player.holyShieldAmount > 0 && player.holyShieldTimer > 0) {
+      const absorbed = Math.min(player.holyShieldAmount, remainingDamage);
+      player.holyShieldAmount -= absorbed;
+      remainingDamage -= absorbed;
+      if (player.holyShieldAmount <= 0) {
+        player.holyShieldTimer = 0;
+      }
+      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe97a, 10, 6.0);
+      if (remainingDamage <= 0) {
+        this.audio.playSwitch();
         this.callbacks.onFloatingText({
-          worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.2, 0)),
-          text: 'DODGE!',
-          style: 'status',
+          worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.95, 0)),
+          text: `SHIELD (${absorbed})`,
+          style: 'heal-hp',
         });
         return;
       }
+    }
 
-      const mitigatedDamage = applyDefenseMitigation(evt.damage, player.effectiveDef);
-      player.markInCombat();
-      player.invulnTimer = 0.55;
+    player.timeSinceLastHit = 0;
+    player.hp = Math.max(0, player.hp - remainingDamage);
+    player.sprite.triggerHitFlash(0.16);
+    player.triggerHurtRecoil(0.24);
 
-      // 2. Holy Shield absorption (Support Divine Sanctuary & Guardian Grace)
-      let remainingDamage = mitigatedDamage;
-      if (player.holyShieldAmount > 0 && player.holyShieldTimer > 0) {
-        const absorbed = Math.min(player.holyShieldAmount, remainingDamage);
-        player.holyShieldAmount -= absorbed;
-        remainingDamage -= absorbed;
-        if (player.holyShieldAmount <= 0) {
-          player.holyShieldTimer = 0;
-        }
-        this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe97a, 10, 6.0);
-        if (remainingDamage <= 0) {
-          this.audio.playSwitch();
-          this.callbacks.onFloatingText({
-            worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.95, 0)),
-            text: `SHIELD (${absorbed})`,
-            style: 'heal-hp',
-          });
-          return;
-        }
-      }
+    const pushDir = player.position.clone().sub(origin).setY(0);
+    if (pushDir.lengthSq() > 0.001) pushDir.normalize();
+    else pushDir.set(0, 0, 1);
+    player.applyKnockback(pushDir, knockback);
 
-      player.timeSinceLastHit = 0;
-      player.hp = Math.max(0, player.hp - remainingDamage);
-      player.sprite.triggerHitFlash(0.16);
-      player.triggerHurtRecoil(0.24);
+    this.audio.playHit(isBoss);
+    this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xff4d5a, 9, 5.5);
+    this.engine.addScreenShake(isBoss ? 0.35 : 0.18, 10);
 
-      const pushDir = player.position.clone().sub(evt.origin).setY(0);
-      if (pushDir.lengthSq() > 0.001) pushDir.normalize();
-      else pushDir.set(0, 0, 1);
-      player.applyKnockback(pushDir, evt.knockback);
+    this.callbacks.onFloatingText({
+      worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.9, 0)),
+      text: `-${remainingDamage}`,
+      style: 'enemy-hit',
+    });
 
-      this.audio.playHit(isBoss);
-      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1, 0)), 0xff4d5a, 9, 5.5);
-      this.engine.addScreenShake(isBoss ? 0.35 : 0.18, 10);
-
-      this.callbacks.onFloatingText({
-        worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.9, 0)),
-        text: `-${remainingDamage}`,
-        style: 'enemy-hit',
-      });
-
-      // 3. Support Passive 2: Guardian Grace auto-triggers 4s Holy Shield below 30% HP (30s CD)
-      if (
-        player.hp > 0 &&
-        player.hasGuardianGrace &&
-        player.guardianGraceCooldown <= 0 &&
-        player.hp / Math.max(1, player.maxHp) < 0.3
-      ) {
-        player.guardianGraceCooldown = 30.0;
-        const graceShield = Math.round(player.maxHp * 0.32 * (1 + player.healingPowerPct));
-        player.grantHolyShield(graceShield, 4.0);
-        this.audio.playLevelUp();
-        this.spawnRotatingMagicCircle(player.position.clone().setY(0.18), 4.6, this.vfx.finishSeal, 0xffe97a, 0.72);
-        this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffe97a, 20, 7.5);
+    if (statusEffect && player.hp > 0) {
+      const applied = player.status.apply(statusEffect.type, statusEffect.duration, statusEffect.tickDamage);
+      if (applied) {
         this.callbacks.onFloatingText({
-          worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.5, 0)),
-          text: 'GUARDIAN GRACE!',
-          style: 'heal-hp',
+          worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.35, 0)),
+          text: statusEffect.type === 'poison' ? 'POISONED!' : 'STUNNED!',
+          style: 'poison',
         });
       }
+    }
 
-      if (player.hp <= 0) {
-        player.markDefeated();
-      }
+    // 3. Support Passive 2: Guardian Grace auto-triggers 4s Holy Shield below 30% HP (30s CD)
+    if (
+      player.hp > 0 &&
+      player.hasGuardianGrace &&
+      player.guardianGraceCooldown <= 0 &&
+      player.hp / Math.max(1, player.maxHp) < 0.3
+    ) {
+      player.guardianGraceCooldown = 30.0;
+      const graceShield = Math.round(player.maxHp * 0.32 * (1 + player.healingPowerPct));
+      player.grantHolyShield(graceShield, 4.0);
+      this.audio.playLevelUp();
+      this.spawnRotatingMagicCircle(player.position.clone().setY(0.18), 4.6, this.vfx.finishSeal, 0xffe97a, 0.72);
+      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffe97a, 20, 7.5);
+      this.callbacks.onFloatingText({
+        worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.5, 0)),
+        text: 'GUARDIAN GRACE!',
+        style: 'heal-hp',
+      });
+    }
+
+    if (player.hp <= 0) {
+      player.markDefeated();
     }
   }
 
@@ -1480,7 +1618,9 @@ export class CombatSystem {
     if (isExecute) {
       finalDamage *= opts.executeBonusMult ?? 1.5;
     }
-    finalDamage = Math.round(finalDamage * (0.94 + Math.random() * 0.12));
+    // Gentle monster DEF mitigation (high-DEF Skeleton Knights, Moss Treants & Crystal Golems feel armored)
+    const defMult = opts.isFinish || wasBroken ? 1.0 : 100 / (100 + Math.max(0, enemy.def) * 0.75);
+    finalDamage = Math.max(1, Math.round(finalDamage * defMult * (0.94 + Math.random() * 0.12)));
 
     if (wasAsleep && opts.heavy) {
       enemy.status.remove('sleep');
@@ -1747,6 +1887,49 @@ export class CombatSystem {
         this.vfxGroup.remove(p.mesh);
         (p.mesh.material as THREE.Material).dispose();
         this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Update enemy ranged projectiles (arrows, poison bolts, fireballs, lightning orbs)
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const ep = this.enemyProjectiles[i];
+      ep.life -= dt;
+      ep.mesh.position.addScaledVector(ep.velocity, dt);
+      if (ep.kind !== 'arrow') {
+        ep.mesh.rotation.y += dt * 7;
+        ep.mesh.rotation.z += dt * 5;
+      }
+
+      let consumed = false;
+      if (player && player.alive) {
+        const dx = player.position.x - ep.mesh.position.x;
+        const dz = player.position.z - ep.mesh.position.z;
+        const r = player.radius + ep.radius;
+        if (dx * dx + dz * dz <= r * r) {
+          consumed = true;
+          this.spawnPixelSparks(ep.mesh.position, ep.color, ep.kind === 'fireball' ? 14 : 8, 6.0);
+          if (ep.kind === 'fireball') {
+            this.spawnRotatingMagicCircle(ep.mesh.position.clone().setY(0.18), 3.0, this.vfx.breakSeal, 0xff6a24, 0.35);
+          }
+          const statusEffect =
+            ep.kind === 'poison'
+              ? { type: 'poison' as StatusType, duration: 4.5, tickDamage: Math.max(4, Math.round(ep.damage * 0.16)) }
+              : undefined;
+          this.applyDamageToPlayer(
+            player,
+            ep.mesh.position,
+            ep.damage,
+            ep.knockback,
+            ep.attacker.isBoss,
+            statusEffect,
+          );
+        }
+      }
+
+      if (consumed || ep.life <= 0) {
+        this.vfxGroup.remove(ep.mesh);
+        (ep.mesh.material as THREE.Material).dispose();
+        this.enemyProjectiles.splice(i, 1);
       }
     }
 
