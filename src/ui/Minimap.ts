@@ -272,10 +272,14 @@ export class Minimap {
       }
     }
 
-    // 5b. Auto-Walk Dashed Golden Route Line from Player to Active Target Portal
-    if (autoNavState && autoNavState.active && player && player.alive && autoNavState.targetPortalPos) {
+    // 5b. Auto-Navigation Dashed Golden Route Line to Active Target (Portal, NPC, or Monster)
+    if (autoNavState && autoNavState.active && player && player.alive && autoNavState.targetPoint) {
+      const gx = Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPoint.x)));
+      const gz = Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPoint.z)));
+      const isHunting = autoNavState.mode === 'hunt' && autoNavState.icon === '⚔️';
+
       ctx.save();
-      ctx.strokeStyle = '#ffe066';
+      ctx.strokeStyle = isHunting ? '#ffb84d' : '#ffe066';
       ctx.lineWidth = 1.8;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
@@ -284,20 +288,15 @@ export class Minimap {
       for (let i = autoNavState.activeWaypointIndex; i < pts.length; i++) {
         ctx.lineTo(toMap(pts[i].x), toMap(pts[i].z));
       }
-      ctx.lineTo(
-        Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.x))),
-        Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.z))),
-      );
+      ctx.lineTo(gx, gz);
       ctx.stroke();
 
-      // Golden target halo around active portal
-      const gx = Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.x)));
-      const gz = Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.z)));
+      // Target beacon halo around active portal, NPC, or hunted monster
       ctx.setLineDash([]);
       ctx.beginPath();
-      ctx.arc(gx, gz, 7.2, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffe878';
-      ctx.lineWidth = 1.4;
+      ctx.arc(gx, gz, isHunting ? 6.2 : 7.2, 0, Math.PI * 2);
+      ctx.strokeStyle = isHunting ? '#ff7b47' : '#ffe878';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
     }

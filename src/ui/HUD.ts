@@ -58,6 +58,7 @@ export interface HUDCallbacks {
   onToggleWorldMap: () => void;
   onResetCamera: () => void;
   onCancelAutoNav: () => void;
+  onStartQuestAutoNav: (questId: string | null) => void;
   onTalkToNPC: (npc: WorldNPC) => void;
   onSetControlMode: (mode: ControlModeSetting) => void;
   onToggleFullscreen: () => void;
@@ -105,16 +106,19 @@ export class HUD {
   private lastPassiveSig = '';
   private readonly questTrackerEl: HTMLDivElement;
   private readonly questTrackerTitleEl: HTMLSpanElement;
+  private readonly questTrackerGoBtn: HTMLButtonElement;
   private readonly questTrackerToggleBtn: HTMLButtonElement;
   private readonly questTrackerBodyEl: HTMLDivElement;
   private questTrackerCollapsed = false;
   private lastQuestTrackerSig = '';
+  private currentTrackedQuestId: string | null = null;
 
   // PC Floating NPC Proximity Interaction Pill & Auto-Walk Status Pill
   private readonly npcPromptBtn: HTMLButtonElement;
   private readonly npcPromptNameEl: HTMLSpanElement;
   private activePromptNpc: WorldNPC | null = null;
   private readonly autoNavPillEl: HTMLDivElement;
+  private readonly autoNavIconEl: HTMLSpanElement;
   private readonly autoNavTextEl: HTMLSpanElement;
   private readonly autoNavViaEl: HTMLSpanElement;
   private readonly autoNavCancelBtn: HTMLButtonElement;
@@ -229,11 +233,18 @@ export class HUD {
             </div>
           </div>
 
-          <!-- COMPACT COLLAPSIBLE HUD QUEST MINI-TRACKER -->
+          <!-- COMPACT COLLAPSIBLE HUD QUEST MINI-TRACKER (ONE-TAP AUTO-QUEST) -->
           <div class="hud-quest-tracker" id="hud-quest-tracker">
             <div class="hud-qt-header">
               <span class="hud-qt-scroll" aria-hidden="true">📜</span>
               <span class="hud-qt-title" id="hud-qt-title">Quests</span>
+              <button
+                class="hud-qt-go-btn"
+                id="hud-qt-go"
+                type="button"
+                aria-label="Auto-navigate to tracked quest"
+                title="Tap to Auto-Walk / Auto-Hunt Quest"
+              >🧭</button>
               <button
                 class="hud-qt-toggle"
                 id="hud-qt-toggle"
@@ -242,7 +253,7 @@ export class HUD {
                 title="Collapse / Expand Quest Tracker"
               >▾</button>
             </div>
-            <div class="hud-qt-body" id="hud-qt-body"></div>
+            <div class="hud-qt-body" id="hud-qt-body" title="Click to Auto-Walk / Auto-Hunt"></div>
           </div>
         </div>
 
@@ -378,12 +389,12 @@ export class HUD {
         <div class="hud-recall-track"><div class="hud-recall-fill" id="hud-recall-fill"></div></div>
       </div>
 
-      <!-- PC & MOBILE: COMPACT AUTO-WALK STATUS PILL ABOVE HOTBAR / POTION DOCK -->
+      <!-- PC & MOBILE: COMPACT AUTO-WALK / AUTO-HUNT STATUS PILL ABOVE HOTBAR / POTION DOCK -->
       <div class="hud-autonav-pill hidden" id="hud-autonav-pill" role="status" aria-live="polite">
-        <span class="autonav-compass" aria-hidden="true">🧭</span>
+        <span class="autonav-compass" id="hud-autonav-icon" aria-hidden="true">🧭</span>
         <span class="autonav-label" id="hud-autonav-text">Auto-Walking to Emerald Meadow</span>
         <span class="autonav-via hidden" id="hud-autonav-via">via Aetheria Town</span>
-        <button class="autonav-cancel-btn" id="hud-autonav-cancel" type="button" title="Cancel Auto-Walk (Esc / WASD)">Cancel</button>
+        <button class="autonav-cancel-btn" id="hud-autonav-cancel" type="button" title="Cancel Auto-Navigation (Esc / WASD)">Cancel</button>
       </div>
 
       <!-- PC MODE: FLOATING NPC PROXIMITY INTERACTION PILL ABOVE HOTBAR -->
@@ -523,11 +534,13 @@ export class HUD {
 
     this.questTrackerEl = this.root.querySelector('#hud-quest-tracker')!;
     this.questTrackerTitleEl = this.root.querySelector('#hud-qt-title')!;
+    this.questTrackerGoBtn = this.root.querySelector('#hud-qt-go')!;
     this.questTrackerToggleBtn = this.root.querySelector('#hud-qt-toggle')!;
     this.questTrackerBodyEl = this.root.querySelector('#hud-qt-body')!;
     this.npcPromptBtn = this.root.querySelector('#hud-npc-prompt')!;
     this.npcPromptNameEl = this.root.querySelector('#hud-npc-prompt-name')!;
     this.autoNavPillEl = this.root.querySelector('#hud-autonav-pill')!;
+    this.autoNavIconEl = this.root.querySelector('#hud-autonav-icon')!;
     this.autoNavTextEl = this.root.querySelector('#hud-autonav-text')!;
     this.autoNavViaEl = this.root.querySelector('#hud-autonav-via')!;
     this.autoNavCancelBtn = this.root.querySelector('#hud-autonav-cancel')!;
@@ -644,11 +657,13 @@ export class HUD {
       this.questTrackerToggleBtn.textContent = this.questTrackerCollapsed ? '▸' : '▾';
     });
 
-    this.questTrackerBodyEl.addEventListener('click', (e) => {
+    const triggerQuestAutoNav = (e: Event) => {
       e.stopPropagation();
       this.closeMenu();
-      callbacks.onToggleQuests();
-    });
+      callbacks.onStartQuestAutoNav(this.currentTrackedQuestId);
+    };
+    this.questTrackerGoBtn.addEventListener('click', triggerQuestAutoNav);
+    this.questTrackerBodyEl.addEventListener('click', triggerQuestAutoNav);
 
     this.npcPromptBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1125,7 +1140,9 @@ export class HUD {
 
     if (autoNavState && autoNavState.active && !uiOpen && player?.alive) {
       this.autoNavPillEl.classList.remove('hidden');
-      this.autoNavTextEl.textContent = `Auto-Walking to ${autoNavState.targetZoneName}`;
+      this.autoNavPillEl.classList.toggle('is-hunting', autoNavState.mode === 'hunt' && autoNavState.icon === '⚔️');
+      this.autoNavIconEl.textContent = autoNavState.icon;
+      this.autoNavTextEl.textContent = autoNavState.label;
       if (autoNavState.viaZoneName) {
         this.autoNavViaEl.textContent = `via ${autoNavState.viaZoneName}`;
         this.autoNavViaEl.classList.remove('hidden');
@@ -1134,6 +1151,7 @@ export class HUD {
       }
     } else {
       this.autoNavPillEl.classList.add('hidden');
+      this.autoNavPillEl.classList.remove('is-hunting');
     }
 
     // 4. World-projected minion HP + Break bars
@@ -1346,24 +1364,39 @@ export class HUD {
     this.lastQuestTrackerSig = sig;
 
     if (!tracked) {
+      this.currentTrackedQuestId = null;
       this.questTrackerEl.classList.remove('is-ready');
       this.questTrackerTitleEl.textContent = 'Quests';
+      this.questTrackerGoBtn.textContent = '🧭';
+      this.questTrackerGoBtn.title = elderState === 'available' ? 'Walk to Elder Kael' : 'Open Quest Journal';
       this.questTrackerBodyEl.innerHTML =
         elderState === 'available'
-          ? `<div class="hud-qt-hint">✦ Talk to <b>Elder Kael (!)</b> for quests</div>`
+          ? `<div class="hud-qt-hint">✦ Tap to walk to <b>Elder Kael (!)</b></div>`
           : `<div class="hud-qt-hint">No active quests</div>`;
       return;
     }
 
     const { def, state } = tracked;
+    this.currentTrackedQuestId = def.id;
     const isReady = state.status === 'ready';
+    const hasHuntObj =
+      !isReady &&
+      def.objectives.some(
+        (o) => (state.progress[o.id] ?? 0) < o.target && (o.kind === 'kill' || o.kind === 'collect'),
+      );
+    this.questTrackerGoBtn.textContent = hasHuntObj ? '⚔️' : '🧭';
+    this.questTrackerGoBtn.title = isReady
+      ? `Walk to ${def.giverName} to claim rewards`
+      : hasHuntObj
+        ? `Auto-Hunt: ${def.title}`
+        : `Auto-Walk: ${def.title}`;
     this.questTrackerEl.classList.toggle('is-ready', isReady);
     const typePrefix = def.type === 'main' ? '[MAIN] ' : def.type === 'daily' ? '[DAILY] ' : '[SIDE] ';
     this.questTrackerTitleEl.textContent = `${typePrefix}${def.title}`;
 
     if (isReady) {
       this.questTrackerBodyEl.innerHTML = `
-        <div class="hud-qt-ready-line">✓ Ready — Claim Rewards!</div>
+        <div class="hud-qt-ready-line">✓ Ready — Tap to visit ${def.giverName}!</div>
       `;
     } else {
       const lines = def.objectives

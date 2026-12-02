@@ -8521,6 +8521,42 @@ body,
   pointer-events: auto;
 }
 
+.hud-autonav-pill.is-hunting {
+  border-color: #ff9c47;
+  background: linear-gradient(180deg, rgba(58, 24, 16, 0.95), rgba(28, 11, 8, 0.97));
+  box-shadow:
+    0 0 0 1px #140b06,
+    0 6px 20px rgba(255, 118, 42, 0.28),
+    inset 0 1px 0 rgba(255, 206, 148, 0.28);
+}
+
+.hud-qt-go-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(96, 62, 24, 0.92), rgba(52, 32, 12, 0.94));
+  border: 1px solid #e0b35c;
+  color: #fff3cc;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.hud-qt-go-btn:hover {
+  filter: brightness(1.18);
+  transform: scale(1.07);
+}
+
+.hud-qt-go-btn:active {
+  transform: scale(0.94);
+}
+
 .autonav-compass {
   font-size: 14px;
   line-height: 1;

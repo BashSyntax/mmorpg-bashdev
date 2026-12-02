@@ -118,13 +118,22 @@ class HD2DActionRPG {
       onToggleMute: () => this.audio.toggleMute(),
       onAdvanceTime: () => this.advanceTimePhase(),
       onHotbarBasicAttack: () => {
-        if (!this.isAnyModalOpen()) this.input.triggerVirtualAttack();
+        if (!this.isAnyModalOpen()) {
+          this.cancelAutoNavigation(false);
+          this.input.triggerVirtualAttack();
+        }
       },
       onHotbarSkill: (slot) => {
-        if (!this.isAnyModalOpen()) this.input.triggerVirtualSkill(slot);
+        if (!this.isAnyModalOpen()) {
+          this.cancelAutoNavigation(false);
+          this.input.triggerVirtualSkill(slot);
+        }
       },
       onHotbarDash: () => {
-        if (!this.isAnyModalOpen()) this.input.triggerVirtualDash();
+        if (!this.isAnyModalOpen()) {
+          this.cancelAutoNavigation(false);
+          this.input.triggerVirtualDash();
+        }
       },
       onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
       onUseManaPotion: () => this.handleUseQuickPotion('mp'),
@@ -138,6 +147,7 @@ class HD2DActionRPG {
         this.audio.playSwitch();
       },
       onCancelAutoNav: () => this.cancelAutoNavigation(true),
+      onStartQuestAutoNav: (questId) => this.handleStartQuestAutoNav(questId),
       onTalkToNPC: (npc) => this.openNPCModal(npc),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
@@ -386,6 +396,9 @@ class HD2DActionRPG {
       onTrackQuest: (questId) => {
         this.quests.setTrackedQuest(questId);
         this.audio.playSwitch();
+      },
+      onAutoNavigateQuest: (questId) => {
+        this.handleStartQuestAutoNav(questId);
       },
       onOpenNpcService: (role) => {
         this.closeAllModals();
@@ -1023,8 +1036,49 @@ class HD2DActionRPG {
     if (this.autoNav.cancel()) {
       if (showToast) {
         this.audio.playSwitch();
-        this.hud.showBannerToast('Auto-Walk cancelled', 'info', 1.6);
+        this.hud.showBannerToast('Auto-Navigation cancelled', 'info', 1.6);
       }
+    }
+  }
+
+  private handleStartQuestAutoNav(questId: string | null): void {
+    if (!this.player || !this.player.alive || this.playerDefeated || this.isTransitioningZone) {
+      return;
+    }
+
+    if (!questId) {
+      if (this.quests.getElderMarkerState() === 'available') {
+        const res = this.autoNav.startWalkToNpc('quest', this.world, this.player.position);
+        if (res.immediateInteract) {
+          const elder = this.npcs.find((n) => n.role === 'quest');
+          if (elder) this.openNPCModal(elder);
+        } else if (res.ok) {
+          this.audio.playSwitch();
+        }
+      } else {
+        this.toggleQuestModal();
+      }
+      return;
+    }
+
+    // Track this quest on the HUD Mini-Tracker as well if active/ready
+    const qState = this.quests.getQuestState(questId);
+    if (qState.status === 'active' || qState.status === 'ready') {
+      this.quests.setTrackedQuest(questId);
+    }
+
+    const res = this.autoNav.startQuestAutoNav(questId, this.quests, this.world, this.player.position);
+    if (res.immediateInteractRole) {
+      const npc = this.npcs.find((n) => n.role === res.immediateInteractRole);
+      if (npc) this.openNPCModal(npc);
+      return;
+    }
+    if (res.ok) {
+      this.audio.playSwitch();
+      this.syncTouchControlsVisibility();
+    } else {
+      this.audio.playDenied();
+      this.hud.showBannerToast(res.message, 'info', 2.0);
     }
   }
 
@@ -1134,7 +1188,7 @@ class HD2DActionRPG {
 
     if (simDt > 0) {
       if (this.player && !this.inCharacterSelect) {
-        // Instant manual override: any WASD / Mobile Virtual Joystick input cancels auto-walk cleanly
+        // Instant manual override: any WASD / Mobile Virtual Joystick input cancels auto-walk & auto-hunt cleanly
         if (!uiOpen && this.autoNav.isActive) {
           const manualVec = this.input.getMoveVector(_tmpManualMoveVec);
           if (manualVec.lengthSq() > 0.0025 || !this.player.alive) {
@@ -1142,10 +1196,23 @@ class HD2DActionRPG {
           }
         }
 
-        const autoMoveDir =
-          !uiOpen && this.player.alive && this.autoNav.isActive
-            ? this.autoNav.getMoveDirection(simDt, this.player.position, this.world)
+        const nearestDrop =
+          !uiOpen && this.autoNav.isAutoHunting
+            ? this.loot.getNearestDropPos(this.player.position, 16.0)
             : null;
+        const navStep =
+          !uiOpen && this.player.alive && this.autoNav.isActive
+            ? this.autoNav.step(simDt, this.player, this.world, this.enemies, this.quests, nearestDrop)
+            : { moveDir: null };
+
+        if (navStep.objectiveCompleted) {
+          this.audio.playSwitch();
+          this.hud.showBannerToast(
+            `Objective Complete! Tap the Quest Tracker to return to ${navStep.objectiveCompleted.turnInNpcName}`,
+            'gold',
+            3.6,
+          );
+        }
 
         // 1. Update Single Player Hero
         const actions = this.player.updatePlayer({
@@ -1156,10 +1223,21 @@ class HD2DActionRPG {
           enemies: this.enemies,
           hasBrokenEnemyNearby: brokenTargetNearby,
           uiOpen,
-          autoMoveDir,
+          autoMoveDir: navStep.moveDir,
+          autoAimDir: navStep.aimDir,
+          autoBasicAttack: navStep.triggerBasicAttack,
+          autoSkillSlot: navStep.triggerSkillSlot,
         });
         for (const act of actions) {
           this.combat.handlePlayerAction(act, this.enemies, this.world);
+        }
+
+        // Auto-Interact immediately when Auto-Walk reaches target NPC
+        if (navStep.arrivedNpcRole && !uiOpen) {
+          const targetNpc = this.npcs.find((n) => n.role === navStep.arrivedNpcRole);
+          if (targetNpc) {
+            this.openNPCModal(targetNpc);
+          }
         }
 
         // 2. Update Enemies & Status Ticks (targeting only the single player!)

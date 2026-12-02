@@ -137,6 +137,22 @@ export class LootSystem {
     return false;
   }
 
+  /** Returns the nearest ground loot drop position within `radius` (used by Auto-Quest collect mode) */
+  getNearestDropPos(origin: THREE.Vector3, radius = 18.0): { x: number; z: number } | null {
+    let bestDistSq = radius * radius;
+    let best: { x: number; z: number } | null = null;
+    for (const drop of this.drops) {
+      const dx = drop.group.position.x - origin.x;
+      const dz = drop.group.position.z - origin.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = { x: drop.group.position.x, z: drop.group.position.z };
+      }
+    }
+    return best;
+  }
+
   /** Pull all nearby loot drops toward the player when Interact (`F` / Touch button) is tapped */
   magnetizeNearby(origin: THREE.Vector3, radius = 7.0): number {
     const rSq = radius * radius;

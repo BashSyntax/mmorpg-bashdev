@@ -168,6 +168,12 @@ export interface PlayerUpdateContext {
   uiOpen: boolean;
   /** Optional world-space normalized walk direction driven by AutoNavigationSystem */
   autoMoveDir?: THREE.Vector3 | null;
+  /** Optional world-space target aim direction during Auto-Hunt */
+  autoAimDir?: THREE.Vector3 | null;
+  /** Trigger basic attack automatically during Auto-Hunt */
+  autoBasicAttack?: boolean;
+  /** Trigger an active skill slot (0, 1, or 2) automatically during Auto-Hunt */
+  autoSkillSlot?: 0 | 1 | 2 | null;
 }
 
 /**
@@ -601,6 +607,8 @@ export class Player extends Entity {
 
     if (moveMag > 0.05 && this.attackFacingLockTimer <= 0) {
       this.facingDir.copy(moveWorld);
+    } else if (ctx.autoAimDir && ctx.autoAimDir.lengthSq() > 0.001 && this.attackFacingLockTimer <= 0) {
+      this.facingDir.set(ctx.autoAimDir.x, 0, ctx.autoAimDir.z).normalize();
     }
 
     // Dash (`Space` / Touch Dash)
@@ -624,11 +632,13 @@ export class Player extends Entity {
       });
     }
 
-    // Check 3 Active Skill Slots: [K] Slot 0, [L] Slot 1, [U] Slot 2
+    // Check 3 Active Skill Slots: [K] Slot 0, [L] Slot 1, [U] Slot 2 (plus Auto-Hunt skill trigger)
     let castedSkill = false;
     if (!this.status.isIncapacitated()) {
       for (const slotIdx of [0, 1, 2] as const) {
-        if (!input.consumeSkillSlot(slotIdx)) continue;
+        const manualPress = input.consumeSkillSlot(slotIdx);
+        const autoPress = ctx.autoSkillSlot === slotIdx;
+        if (!manualPress && !autoPress) continue;
         const skillId = this.activeSlots[slotIdx];
         const sk = getSkillDef(skillId);
         if (!sk) continue;
@@ -686,8 +696,13 @@ export class Player extends Entity {
       }
     }
 
-    // Basic Attack (`J` / LMB / Touch Hold-to-Combo)
-    if (!castedSkill && input.consumeAttack() && this.attackCooldown <= 0 && !this.status.isIncapacitated()) {
+    // Basic Attack (`J` / LMB / Touch Hold-to-Combo / Auto-Hunt)
+    if (
+      !castedSkill &&
+      (input.consumeAttack() || Boolean(ctx.autoBasicAttack)) &&
+      this.attackCooldown <= 0 &&
+      !this.status.isIncapacitated()
+    ) {
       this.markInCombat();
       const lockDist = (this.isMeleeRole ? 4.9 : 12.2) * this.attackRangeMult;
       const { worldDir, dir8 } = this.resolveLockedAttackDirection(

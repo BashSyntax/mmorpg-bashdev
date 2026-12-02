@@ -9,6 +9,7 @@ import {
   type QuestSystem,
   type QuestType,
 } from '../systems/QuestSystem';
+import { resolveQuestAutoGoal } from '../systems/AutoNavigationSystem';
 import { ZONE_CATALOG } from '../world/WorldManager';
 import { renderIconHtml } from './IconMapper';
 
@@ -19,6 +20,7 @@ export interface QuestModalCallbacks {
   onAcceptQuest: (questId: string) => { ok: boolean; message: string };
   onClaimQuest: (questId: string) => QuestClaimResult;
   onTrackQuest: (questId: string) => void;
+  onAutoNavigateQuest: (questId: string) => void;
   onOpenNpcService?: (role: 'merchant' | 'blacksmith') => void;
   onClose: () => void;
 }
@@ -390,10 +392,17 @@ export class QuestModal {
           ? '<span class="q-type-tag tag-side">SIDE · ONE-TIME</span>'
           : '<span class="q-type-tag tag-daily">DAILY · RESETS DAILY</span>';
 
+    const autoGoal = resolveQuestAutoGoal(def, state);
+    const autoBtnIcon = autoGoal?.mode === 'hunt' ? '⚔️' : '🧭';
+    const autoBtnHtml = autoGoal
+      ? `<button class="md-scroll-btn btn-forge" id="q-btn-autonav" type="button">${autoBtnIcon} ${autoGoal.buttonLabel}</button>`
+      : '';
+
     let actionsHtml = '';
     if (state.status === 'available') {
       if (this.openMode === 'log' && def.type === 'side') {
         actionsHtml = `
+          ${autoBtnHtml}
           <div class="q-npc-req-pill">Speak with <b>${def.giverName}</b> in Aetheria Town to accept this Side Quest.</div>
         `;
       } else {
@@ -402,11 +411,18 @@ export class QuestModal {
         `;
       }
     } else if (state.status === 'ready') {
-      actionsHtml = `
-        <button class="md-scroll-btn btn-forge" id="q-btn-claim" type="button">✦ Claim Rewards</button>
-      `;
+      actionsHtml =
+        this.openMode === 'log'
+          ? `
+            <button class="md-scroll-btn btn-forge" id="q-btn-claim" type="button">✦ Claim Rewards</button>
+            ${autoBtnHtml}
+          `
+          : `
+            <button class="md-scroll-btn btn-forge" id="q-btn-claim" type="button">✦ Claim Rewards</button>
+          `;
     } else if (state.status === 'active') {
       actionsHtml = `
+        ${autoBtnHtml}
         <button class="md-scroll-btn btn-secondary-gold" id="q-btn-track" type="button" ${
           isTracked ? 'disabled' : ''
         }>${isTracked ? '✓ Tracked on HUD' : 'Track on HUD'}</button>
@@ -486,6 +502,11 @@ export class QuestModal {
       this.callbacks.onTrackQuest(def.id);
       this.setToast(`Now tracking: ${def.title}`, false);
       this.render();
+    });
+
+    this.detailEl.querySelector('#q-btn-autonav')?.addEventListener('click', () => {
+      this.close();
+      this.callbacks.onAutoNavigateQuest(def.id);
     });
   }
 }
