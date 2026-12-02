@@ -25,11 +25,11 @@ interface TouchSkillUI {
 
 /**
  * Multi-touch Virtual Controller Overlay for Single-Character Mobile Mode.
- * - Left side: Generous 120×120 Virtual Analog Joystick (52px thumb knob) with safe-area padding
- * - Bottom-center: Dedicated Quick-Use Potion Dock (HP & MP Potions, 54×54, separate from skills)
- * - Right side thumb-arc: 5 thumb-friendly Espresso & Gold circular combat buttons:
- *     Basic Attack (80×80, hold-to-combo, shows equipped or class weapon),
- *     Skill 1 (60×60), Skill 2 (60×60), Ultimate (62×62), and Dash (56×56).
+ * - Left side: Refined 116×116 Virtual Analog Joystick (46px thumb knob) with safe-area padding
+ * - Bottom-center: Unified Utility Pill Dock (`[ HP ] [ MP ] | [ AUTO ]`, 42×42 circular buttons)
+ * - Right side concentric thumb-arc: 5 ergonomic Espresso & Gold circular combat buttons:
+ *     Basic Attack (72×72, hold-to-combo, shows equipped or class weapon),
+ *     3 equal-radius Active Skills (50×50 each), and Dash (46×46 left of Basic Attack).
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
@@ -56,7 +56,7 @@ export class TouchControls {
   private joyPointerId: number | null = null;
   private joyOriginX = 0;
   private joyOriginY = 0;
-  private readonly maxRadius = 48;
+  private readonly maxRadius = 42;
   private attackPointerId: number | null = null;
   private lastAttackIconId = '';
   private readonly lastSkillIconIds: [string, string, string] = ['', '', ''];
@@ -70,7 +70,7 @@ export class TouchControls {
     this.root.className = 'touch-controls-layer hidden';
     this.root.id = 'touch-controls';
     this.root.innerHTML = `
-      <!-- LEFT SIDE: 120×120 FLOATING/FIXED 360° VIRTUAL ANALOG JOYSTICK -->
+      <!-- LEFT SIDE: REFINED 116×116 FLOATING/FIXED 360° VIRTUAL ANALOG JOYSTICK -->
       <div class="touch-joystick-zone" id="touch-joystick-zone" aria-label="Movement Joystick">
         <div class="touch-joystick-base" id="touch-joystick-base">
           <div class="joystick-crosshair"></div>
@@ -78,14 +78,14 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- BOTTOM-CENTER: CONTEXTUAL NPC TALK BUTTON ABOVE POTION DOCK (ZERO OVERLAP) -->
+      <!-- BOTTOM-CENTER: CONTEXTUAL NPC TALK BUTTON ABOVE UTILITY DOCK (ZERO OVERLAP) -->
       <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Talk to NPC">
         <span class="touch-talk-icon" aria-hidden="true">💬</span>
         <span class="touch-talk-label" id="touch-talk-label">Talk</span>
       </button>
 
-      <!-- BOTTOM-CENTER: DEDICATED QUICK-USE POTION DOCK (SEPARATE FROM RIGHT SKILL CLUSTER) -->
-      <div class="touch-potion-dock" id="touch-potion-dock" aria-label="Quick Potions">
+      <!-- BOTTOM-CENTER: UNIFIED UTILITY DOCK ([ HP ] [ MP ] | [ AUTO ]) -->
+      <div class="touch-potion-dock" id="touch-potion-dock" aria-label="Quick Potions and Auto-Combat">
         <button class="touch-btn touch-btn-pot touch-btn-hp-pot" id="touch-btn-hp-pot" type="button" aria-label="Use Health Potion">
           ${renderIconHtml('health_potion', 'touch-pot-sprite')}
           <span class="touch-pot-tag tag-hp">HP</span>
@@ -97,11 +97,9 @@ export class TouchControls {
           <span class="touch-pot-tag tag-mp">MP</span>
           <span class="touch-pot-count" id="touch-mp-count">x3</span>
         </button>
-      </div>
 
-      <!-- RIGHT SIDE: THUMB-FRIENDLY COMBAT ARC (ATTACK + 3 SKILLS + AUTO + DASH) -->
-      <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
-        <!-- Dedicated AUTO Combat Toggle (Inboard/Above 3-Skill Arc, clear of Attack/Dash/Potions) -->
+        <div class="touch-dock-divider" aria-hidden="true"></div>
+
         <button class="touch-btn touch-btn-auto" id="touch-btn-auto" type="button" aria-label="Toggle Auto-Combat" aria-pressed="false">
           <span class="auto-spin-ring" aria-hidden="true"></span>
           <span class="touch-auto-inner">
@@ -109,8 +107,11 @@ export class TouchControls {
             <span class="touch-auto-label" id="touch-auto-label">AUTO</span>
           </span>
         </button>
+      </div>
 
-        <!-- Skill 1 (Lower-Left Arc) -->
+      <!-- RIGHT SIDE: CONCENTRIC THUMB-ARC COMBAT CONTROLS (ATTACK + 3 SKILLS + DASH) -->
+      <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
+        <!-- Skill 1 (Lower-Left of Equal-Radius Arc) -->
         <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
           <span class="pixel-icon touch-skill-art" id="touch-skill-0-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-0-mp"></span>
@@ -119,7 +120,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 2 (Upper-Left Arc) -->
+        <!-- Skill 2 (Upper-Left Diagonal Midpoint of Arc) -->
         <button class="touch-btn touch-btn-skill touch-skill-1" id="touch-skill-1" type="button" aria-label="Skill 2">
           <span class="pixel-icon touch-skill-art" id="touch-skill-1-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-1-mp"></span>
@@ -128,7 +129,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 3 / Ultimate (Top Arc above Attack) -->
+        <!-- Skill 3 / Ultimate (Upper Arc above Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-2" id="touch-skill-2" type="button" aria-label="Ultimate Skill">
           <span class="pixel-icon touch-skill-art" id="touch-skill-2-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-2-mp"></span>
@@ -137,7 +138,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Dash (Lower-Left of Basic Attack) -->
+        <!-- Dash (Docked neatly left of Basic Attack along bottom edge) -->
         <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
           ${renderIconHtml('dash', 'touch-skill-art')}
           <div class="touch-cd-radial hidden" id="touch-dash-cd">
@@ -145,7 +146,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Basic Attack (Large Bottom-Right Anchor, Hold-to-Combo) -->
+        <!-- Basic Attack (Primary Anchor, Ornate Gold Double-Ring, Hold-to-Combo) -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
           <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
         </button>
@@ -193,7 +194,7 @@ export class TouchControls {
       this.joystickZone.setPointerCapture?.(e.pointerId);
 
       const zoneRect = this.joystickZone.getBoundingClientRect();
-      const pad = 62;
+      const pad = 58;
       const localX = Math.max(pad, Math.min(zoneRect.width - pad, e.clientX - zoneRect.left));
       const localY = Math.max(pad, Math.min(zoneRect.height - pad, e.clientY - zoneRect.top));
       this.joyOriginX = zoneRect.left + localX;
@@ -362,7 +363,7 @@ export class TouchControls {
   setAutoCombatActive(active: boolean): void {
     this.autoBtn.classList.toggle('is-auto-on', active);
     this.autoBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    this.autoLabel.textContent = active ? 'AUTO ON' : 'AUTO';
+    this.autoLabel.textContent = 'AUTO';
   }
 
   update(

@@ -5,61 +5,103 @@ import type { QuestSystem } from '../systems/QuestSystem';
 import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 
+const MINIMAP_HIDDEN_STORAGE_KEY = 'minimapHidden';
+
 /**
  * Compact Dark-Espresso & Ornate Gold Top-Right Square Minimap.
  * Dynamically scales to match Grand Aetheria Town (130×130) and Hunting Zones (140×140):
  * - Renders Grand Alun-Alun, avenues, district buildings, Boss Arenas, glowing N/E/S/W Portals
  * - Distinct NPC markers (🪙 Shop, ⚒️ Blacksmith, !/? Quests)
  * - Monsters (red), Bosses (purple diamond), Player Arrow + subtle 360° camera view cone
- * - Compact `⟲` camera reset button right beside the minimap frame
+ * - Camera reset (`↺`) tucked inside top-left corner and expand (`⤢`) inside bottom-right corner
+ * - Smoothly collapsible into a slim clickable zone pill with `localStorage` persistence
  */
 export class Minimap {
   public readonly root: HTMLDivElement;
+  private readonly expandedWrap: HTMLDivElement;
+  private readonly collapsedPill: HTMLButtonElement;
+  private readonly collapsedZoneEl: HTMLSpanElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly zoneNameEl: HTMLSpanElement;
   private readonly zoneLvlEl: HTMLSpanElement;
+  private readonly onHiddenChange?: (hidden: boolean) => void;
   private lastZoneKey = '';
+  private hiddenState = false;
 
   constructor(
     parent: HTMLElement,
     onExpandClick: () => void,
     onResetCamera?: () => void,
+    onHiddenChange?: (hidden: boolean) => void,
   ) {
+    this.onHiddenChange = onHiddenChange;
+    this.hiddenState = this.loadHiddenPreference();
+
     this.root = document.createElement('div');
     this.root.className = 'hud-minimap-wrap';
     this.root.id = 'hud-minimap';
     this.root.innerHTML = `
-      <div class="hud-minimap-row">
-        <button
-          class="hud-cam-reset-btn"
-          id="hud-cam-reset-btn"
-          type="button"
-          title="Reset 360° Camera View"
-          aria-label="Reset Camera View"
-        >⟲</button>
-        <button class="hud-minimap-frame" id="hud-minimap-btn" type="button" title="Open Full World Map (M)" aria-label="Open Full World Map (M)">
+      <div class="hud-minimap-expanded" id="hud-minimap-expanded">
+        <div
+          class="hud-minimap-frame"
+          id="hud-minimap-btn"
+          role="button"
+          tabindex="0"
+          title="Open Full World Map (M)"
+          aria-label="Open Full World Map (M)"
+        >
           <canvas class="hud-minimap-canvas" id="hud-minimap-canvas" width="144" height="144"></canvas>
+          <button
+            class="hud-cam-reset-btn"
+            id="hud-cam-reset-btn"
+            type="button"
+            title="Reset 360° Camera View"
+            aria-label="Reset Camera View"
+          >↺</button>
           <span class="minimap-compass-n" aria-hidden="true">N</span>
           <span class="minimap-expand-icon" aria-hidden="true">⤢</span>
-        </button>
+        </div>
+        <div class="hud-minimap-meta" title="Current Zone">
+          <span class="minimap-zone-name" id="minimap-zone-name">Aetheria Town</span>
+          <span class="minimap-zone-sep" aria-hidden="true">·</span>
+          <span class="minimap-zone-lvl" id="minimap-zone-lvl">Safe Zone</span>
+        </div>
       </div>
-      <div class="hud-minimap-meta">
-        <span class="minimap-zone-name" id="minimap-zone-name">Aetheria Town</span>
-        <span class="minimap-zone-lvl" id="minimap-zone-lvl">Safe Zone</span>
-      </div>
+      <button
+        class="hud-minimap-collapsed-pill"
+        id="hud-minimap-collapsed-pill"
+        type="button"
+        title="Show Minimap"
+        aria-label="Show Minimap"
+      >
+        <span class="minimap-pill-icon" aria-hidden="true">🗺️</span>
+        <span class="minimap-pill-name" id="minimap-pill-name">Aetheria Town</span>
+        <span class="minimap-pill-caret" aria-hidden="true">▸</span>
+      </button>
     `;
 
     parent.appendChild(this.root);
 
+    this.expandedWrap = this.root.querySelector('#hud-minimap-expanded')!;
+    this.collapsedPill = this.root.querySelector('#hud-minimap-collapsed-pill')!;
+    this.collapsedZoneEl = this.root.querySelector('#minimap-pill-name')!;
     this.canvas = this.root.querySelector('#hud-minimap-canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
     this.zoneNameEl = this.root.querySelector('#minimap-zone-name')!;
     this.zoneLvlEl = this.root.querySelector('#minimap-zone-lvl')!;
 
-    this.root.querySelector('#hud-minimap-btn')!.addEventListener('click', (e) => {
+    const frameEl = this.root.querySelector<HTMLElement>('#hud-minimap-btn')!;
+    frameEl.addEventListener('click', (e) => {
       e.stopPropagation();
       onExpandClick();
+    });
+    frameEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        e.stopPropagation();
+        onExpandClick();
+      }
     });
 
     const resetBtn = this.root.querySelector<HTMLButtonElement>('#hud-cam-reset-btn')!;
@@ -71,6 +113,54 @@ export class Minimap {
     } else {
       resetBtn.classList.add('hidden');
     }
+
+    this.collapsedPill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setHidden(false);
+    });
+
+    this.applyHiddenState(false);
+  }
+
+  private loadHiddenPreference(): boolean {
+    try {
+      return window.localStorage.getItem(MINIMAP_HIDDEN_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  private saveHiddenPreference(hidden: boolean): void {
+    try {
+      window.localStorage.setItem(MINIMAP_HIDDEN_STORAGE_KEY, hidden ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors (private browsing / sandboxed storage)
+    }
+  }
+
+  private applyHiddenState(notify: boolean): void {
+    this.root.classList.toggle('is-collapsed', this.hiddenState);
+    this.expandedWrap.setAttribute('aria-hidden', this.hiddenState ? 'true' : 'false');
+    this.collapsedPill.setAttribute('aria-hidden', this.hiddenState ? 'false' : 'true');
+    if (notify) {
+      this.onHiddenChange?.(this.hiddenState);
+    }
+  }
+
+  public isHidden(): boolean {
+    return this.hiddenState;
+  }
+
+  public setHidden(hidden: boolean): void {
+    if (this.hiddenState === hidden) return;
+    this.hiddenState = hidden;
+    this.saveHiddenPreference(hidden);
+    this.applyHiddenState(true);
+  }
+
+  public toggleHidden(): boolean {
+    this.setHidden(!this.hiddenState);
+    return this.hiddenState;
   }
 
   update(
@@ -86,10 +176,15 @@ export class Minimap {
     if (this.lastZoneKey !== zone.key) {
       this.lastZoneKey = zone.key;
       this.zoneNameEl.textContent = zone.name;
+      this.collapsedZoneEl.textContent = zone.name;
       this.zoneLvlEl.textContent = zone.levelRange;
       this.zoneLvlEl.className = `minimap-zone-lvl ${
         zone.isSafeZone ? 'lvl-safe' : zone.hasBoss ? 'lvl-boss' : 'lvl-hunt'
       }`;
+    }
+
+    if (this.hiddenState) {
+      return;
     }
 
     const ctx = this.ctx;

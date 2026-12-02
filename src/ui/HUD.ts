@@ -136,7 +136,9 @@ export class HUD {
   private readonly bossRespawnChip: HTMLDivElement;
   private readonly bossRespawnText: HTMLSpanElement;
 
-  // Top-Right Single `☰ Menu` Button & Collapsible Drawer
+  // Top-Right Control Row (`🗺️ Hide` Minimap Toggle + `☰ Menu` Button & Collapsible Drawer)
+  private readonly mapToggleBtn: HTMLButtonElement;
+  private readonly mapToggleLabelEl: HTMLSpanElement;
   private readonly menuWrap: HTMLDivElement;
   private readonly menuToggleBtn: HTMLButtonElement;
   private readonly menuDotEl: HTMLSpanElement;
@@ -260,6 +262,12 @@ export class HUD {
             </div>
             <div class="hud-qt-body" id="hud-qt-body" title="Click to Auto-Walk / Auto-Hunt"></div>
           </div>
+
+          <!-- FRAMELESS JRPG COMBO COUNTER (CLEANLY BELOW QUEST TRACKER, ZERO RIGHT-SIDE CLUTTER) -->
+          <div class="combo-badge hidden" id="hud-combo">
+            <span class="combo-num" id="hud-combo-num">0</span>
+            <span class="combo-word">HITS</span>
+          </div>
         </div>
 
         <!-- ZONE 2: TOP-CENTER CONSTRAINED BOSS HP BAR OR RESPAWN PILL -->
@@ -289,92 +297,100 @@ export class HUD {
           </div>
         </div>
 
-        <!-- ZONE 3: TOP-RIGHT SINGLE ☰ MENU BUTTON + COLLAPSIBLE DRAWER & COMBO -->
+        <!-- ZONE 3: TOP-RIGHT UTILITY PAIR (🗺️ HIDE MAP + ☰ MENU) & COLLAPSIBLE MINIMAP -->
         <div class="hud-zone-right">
-          <div class="hud-menu-wrap" id="hud-menu-wrap">
+          <div class="hud-top-right-controls">
             <button
-              class="hud-menu-toggle"
-              id="hud-menu-toggle"
+              class="hud-map-toggle"
+              id="hud-map-toggle"
               type="button"
-              aria-haspopup="true"
-              aria-expanded="false"
-              title="Open Game Menu"
+              aria-pressed="false"
+              title="Hide or Show Minimap"
             >
-              <span class="hud-menu-bars" aria-hidden="true">☰</span>
-              <span class="hud-menu-label">Menu</span>
-              <span class="hud-menu-dot hidden" id="hud-menu-dot" aria-label="New items or upgrades"></span>
+              <span class="hud-map-toggle-icon" aria-hidden="true">🗺️</span>
+              <span class="hud-map-toggle-label" id="hud-map-toggle-label">Hide</span>
             </button>
 
-            <div class="hud-menu-drawer hidden" id="hud-menu-drawer" role="menu" aria-label="Game Menu">
-              <button class="hud-drawer-item" id="hud-menu-equip" type="button" role="menuitem">
-                ${renderIconHtml('lion_shield', 'hud-drawer-icon')}
-                <span class="hud-drawer-text">Equipment &amp; Stats</span>
-                <kbd class="hud-drawer-kbd kb-only">C</kbd>
+            <div class="hud-menu-wrap" id="hud-menu-wrap">
+              <button
+                class="hud-menu-toggle"
+                id="hud-menu-toggle"
+                type="button"
+                aria-haspopup="true"
+                aria-expanded="false"
+                title="Open Game Menu"
+              >
+                <span class="hud-menu-bars" aria-hidden="true">☰</span>
+                <span class="hud-menu-label">Menu</span>
+                <span class="hud-menu-dot hidden" id="hud-menu-dot" aria-label="New items or upgrades"></span>
               </button>
 
-              <button class="hud-drawer-item" id="hud-menu-bag" type="button" role="menuitem">
-                ${renderIconHtml('bag', 'hud-drawer-icon')}
-                <span class="hud-drawer-text">Inventory / Bag</span>
-                <span class="hud-drawer-gold">
-                  ${renderIconHtml('gold', 'hud-drawer-gold-icon')}
-                  <span id="hud-menu-gold-val">0</span>
-                </span>
-                <kbd class="hud-drawer-kbd kb-only">I</kbd>
-              </button>
+              <div class="hud-menu-drawer hidden" id="hud-menu-drawer" role="menu" aria-label="Game Menu">
+                <button class="hud-drawer-item" id="hud-menu-equip" type="button" role="menuitem">
+                  ${renderIconHtml('lion_shield', 'hud-drawer-icon')}
+                  <span class="hud-drawer-text">Equipment &amp; Stats</span>
+                  <kbd class="hud-drawer-kbd kb-only">C</kbd>
+                </button>
 
-              <button class="hud-drawer-item" id="hud-menu-skills" type="button" role="menuitem">
-                ${renderIconHtml('arcane_focus', 'hud-drawer-icon')}
-                <span class="hud-drawer-text">Skills &amp; Loadout</span>
-                <kbd class="hud-drawer-kbd kb-only">V</kbd>
-              </button>
+                <button class="hud-drawer-item" id="hud-menu-bag" type="button" role="menuitem">
+                  ${renderIconHtml('bag', 'hud-drawer-icon')}
+                  <span class="hud-drawer-text">Inventory / Bag</span>
+                  <span class="hud-drawer-gold">
+                    ${renderIconHtml('gold', 'hud-drawer-gold-icon')}
+                    <span id="hud-menu-gold-val">0</span>
+                  </span>
+                  <kbd class="hud-drawer-kbd kb-only">I</kbd>
+                </button>
 
-              <button class="hud-drawer-item" id="hud-menu-quests" type="button" role="menuitem">
-                ${renderIconHtml('quest_scroll', 'hud-drawer-icon')}
-                <span class="hud-drawer-text">Quests</span>
-                <span class="hud-drawer-quest-badge hidden" id="hud-menu-quest-badge">0</span>
-                <kbd class="hud-drawer-kbd kb-only">N</kbd>
-              </button>
+                <button class="hud-drawer-item" id="hud-menu-skills" type="button" role="menuitem">
+                  ${renderIconHtml('arcane_focus', 'hud-drawer-icon')}
+                  <span class="hud-drawer-text">Skills &amp; Loadout</span>
+                  <kbd class="hud-drawer-kbd kb-only">V</kbd>
+                </button>
 
-              <button class="hud-drawer-item" id="hud-menu-map" type="button" role="menuitem">
-                <span class="hud-drawer-glyph" aria-hidden="true">🗺️</span>
-                <span class="hud-drawer-text">World Map</span>
-                <kbd class="hud-drawer-kbd kb-only">M</kbd>
-              </button>
+                <button class="hud-drawer-item" id="hud-menu-quests" type="button" role="menuitem">
+                  ${renderIconHtml('quest_scroll', 'hud-drawer-icon')}
+                  <span class="hud-drawer-text">Quests</span>
+                  <span class="hud-drawer-quest-badge hidden" id="hud-menu-quest-badge">0</span>
+                  <kbd class="hud-drawer-kbd kb-only">N</kbd>
+                </button>
 
-              <div class="hud-drawer-sep"></div>
+                <button class="hud-drawer-item" id="hud-menu-map" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">🗺️</span>
+                  <span class="hud-drawer-text">World Map</span>
+                  <kbd class="hud-drawer-kbd kb-only">M</kbd>
+                </button>
 
-              <button class="hud-drawer-item" id="hud-menu-time" type="button" role="menuitem">
-                <span class="hud-drawer-svg phase-day" id="hud-menu-time-icon">${TIME_PHASE_ICONS.day}</span>
-                <span class="hud-drawer-text">Time of Day</span>
-                <span class="hud-drawer-val" id="hud-menu-time-val">Day</span>
-                <kbd class="hud-drawer-kbd kb-only">T</kbd>
-              </button>
+                <div class="hud-drawer-sep"></div>
 
-              <button class="hud-drawer-item" id="hud-menu-control" type="button" role="menuitem">
-                <span class="hud-drawer-glyph" aria-hidden="true">🎮</span>
-                <span class="hud-drawer-text">Control Mode</span>
-                <span class="hud-drawer-val" id="hud-menu-control-val">Auto</span>
-              </button>
+                <button class="hud-drawer-item" id="hud-menu-time" type="button" role="menuitem">
+                  <span class="hud-drawer-svg phase-day" id="hud-menu-time-icon">${TIME_PHASE_ICONS.day}</span>
+                  <span class="hud-drawer-text">Time of Day</span>
+                  <span class="hud-drawer-val" id="hud-menu-time-val">Day</span>
+                  <kbd class="hud-drawer-kbd kb-only">T</kbd>
+                </button>
 
-              <button class="hud-drawer-item" id="hud-menu-fullscreen" type="button" role="menuitem">
-                <span class="hud-drawer-glyph" aria-hidden="true">⛶</span>
-                <span class="hud-drawer-text">Fullscreen</span>
-                <span class="hud-drawer-val" id="hud-menu-fs-val">Off</span>
-              </button>
+                <button class="hud-drawer-item" id="hud-menu-control" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">🎮</span>
+                  <span class="hud-drawer-text">Control Mode</span>
+                  <span class="hud-drawer-val" id="hud-menu-control-val">Auto</span>
+                </button>
 
-              <div class="hud-drawer-footer">
-                <button class="hud-drawer-mini-btn" id="hud-menu-mute" type="button" title="Toggle Sound">🔊 Audio</button>
-                <button class="hud-drawer-mini-btn" id="hud-menu-restart" type="button" title="Respawn Arena (R)">↻ Respawn</button>
+                <button class="hud-drawer-item" id="hud-menu-fullscreen" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">⛶</span>
+                  <span class="hud-drawer-text">Fullscreen</span>
+                  <span class="hud-drawer-val" id="hud-menu-fs-val">Off</span>
+                </button>
+
+                <div class="hud-drawer-footer">
+                  <button class="hud-drawer-mini-btn" id="hud-menu-mute" type="button" title="Toggle Sound">🔊 Audio</button>
+                  <button class="hud-drawer-mini-btn" id="hud-menu-restart" type="button" title="Respawn Arena (R)">↻ Respawn</button>
+                </div>
               </div>
             </div>
           </div>
 
           <div class="hud-minimap-slot" id="hud-minimap-slot"></div>
-
-          <div class="combo-badge hidden" id="hud-combo">
-            <span class="combo-num" id="hud-combo-num">0</span>
-            <span class="combo-word">HITS</span>
-          </div>
         </div>
       </header>
 
@@ -521,6 +537,9 @@ export class HUD {
     this.recallFillEl = this.root.querySelector('#hud-recall-fill')!;
     this.recallTextEl = this.root.querySelector('#hud-recall-text')!;
 
+    this.mapToggleBtn = this.root.querySelector('#hud-map-toggle')!;
+    this.mapToggleLabelEl = this.root.querySelector('#hud-map-toggle-label')!;
+
     const minimapSlot = this.root.querySelector<HTMLElement>('#hud-minimap-slot')!;
     this.minimap = new Minimap(
       minimapSlot,
@@ -531,7 +550,17 @@ export class HUD {
       () => {
         callbacks.onResetCamera();
       },
+      (hidden) => {
+        this.syncMapToggleButton(hidden);
+      },
     );
+    this.syncMapToggleButton(this.minimap.isHidden());
+
+    this.mapToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      this.minimap.toggleHidden();
+    });
 
     this.playerFrame = this.root.querySelector('#hud-player-frame')!;
     this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
@@ -734,6 +763,13 @@ export class HUD {
     this.slotDashBtn.addEventListener('click', callbacks.onHotbarDash);
     this.slotHpPotBtn.addEventListener('click', callbacks.onUseHealthPotion);
     this.slotMpPotBtn.addEventListener('click', callbacks.onUseManaPotion);
+  }
+
+  private syncMapToggleButton(hidden: boolean): void {
+    this.mapToggleBtn.classList.toggle('is-map-hidden', hidden);
+    this.mapToggleBtn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+    this.mapToggleBtn.title = hidden ? 'Show Minimap' : 'Hide Minimap';
+    this.mapToggleLabelEl.textContent = hidden ? 'Show' : 'Hide';
   }
 
   get isMenuOpen(): boolean {
