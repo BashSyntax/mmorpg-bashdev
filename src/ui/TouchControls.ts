@@ -27,9 +27,11 @@ interface TouchSkillUI {
  * Multi-touch Virtual Controller Overlay for Single-Character Mobile Mode.
  * - Left side: Refined 116×116 Virtual Analog Joystick (46px thumb knob) with safe-area padding
  * - Bottom-center: Unified Utility Pill Dock (`[ HP ] [ MP ] | [ AUTO ]`, 42×42 circular buttons)
- * - Right side concentric thumb-arc: 5 ergonomic Espresso & Gold circular combat buttons:
- *     Basic Attack (72×72, hold-to-combo, shows equipped or class weapon),
- *     3 equal-radius Active Skills (50×50 each), and Dash (46×46 left of Basic Attack).
+ * - Right side Honor of Kings Thumb Arc:
+ *     Basic Attack (70×70, lifted & inset from bottom-right corner, hold-to-combo),
+ *     3 Active Skills (52×52 each) on a true 90° quarter-circle arc (180° left, 135° diagonal, 90° top)
+ *     at uniform radius R around Basic Attack center,
+ *     and Dash (46×46) in the outer-left Battle Spell ("Flicker") slot.
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
@@ -109,9 +111,9 @@ export class TouchControls {
         </button>
       </div>
 
-      <!-- RIGHT SIDE: CONCENTRIC THUMB-ARC COMBAT CONTROLS (ATTACK + 3 SKILLS + DASH) -->
+      <!-- RIGHT SIDE: HONOR OF KINGS 90° QUARTER-CIRCLE THUMB ARC + FLICKER DASH -->
       <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
-        <!-- Skill 1 (Lower-Left of Equal-Radius Arc) -->
+        <!-- Skill 1 (9 o'clock — 180°, directly left of Basic Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
           <span class="pixel-icon touch-skill-art" id="touch-skill-0-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-0-mp"></span>
@@ -120,7 +122,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 2 (Upper-Left Diagonal Midpoint of Arc) -->
+        <!-- Skill 2 (10:30 — 135°, upper-left diagonal midpoint) -->
         <button class="touch-btn touch-btn-skill touch-skill-1" id="touch-skill-1" type="button" aria-label="Skill 2">
           <span class="pixel-icon touch-skill-art" id="touch-skill-1-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-1-mp"></span>
@@ -129,7 +131,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 3 / Ultimate (Upper Arc above Attack) -->
+        <!-- Skill 3 / Ultimate (12 o'clock — 90°, directly above Basic Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-2" id="touch-skill-2" type="button" aria-label="Ultimate Skill">
           <span class="pixel-icon touch-skill-art" id="touch-skill-2-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-2-mp"></span>
@@ -138,7 +140,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Dash (Docked neatly left of Basic Attack along bottom edge) -->
+        <!-- Dash / Battle Spell ("Flicker" — outer-left of Skill 1) -->
         <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
           ${renderIconHtml('dash', 'touch-skill-art')}
           <div class="touch-cd-radial hidden" id="touch-dash-cd">
@@ -146,7 +148,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Basic Attack (Primary Anchor, Ornate Gold Double-Ring, Hold-to-Combo) -->
+        <!-- Basic Attack (Primary Anchor, Lifted & Inset Thumb Rest, Hold-to-Combo) -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
           <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
         </button>
@@ -209,6 +211,7 @@ export class TouchControls {
     this.joystickZone.addEventListener('pointermove', (e: PointerEvent) => {
       if (e.pointerId !== this.joyPointerId) return;
       e.preventDefault();
+      e.stopPropagation();
       this.updateJoystickStick(e.clientX, e.clientY);
     });
 
@@ -254,14 +257,57 @@ export class TouchControls {
   private bindButtons(): void {
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    // Basic Attack (tap + hold-to-combo)
+    // Helper: bind a tap button with pointer capture & move-event isolation so touch-drags
+    // starting on any combat/utility button NEVER trigger the 360° horizontal camera orbit.
+    const bindIsolatedTap = (btn: HTMLButtonElement, onPress: () => void) => {
+      let activePointerId: number | null = null;
+      btn.addEventListener('pointerdown', (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (btn.disabled) return;
+        activePointerId = e.pointerId;
+        try {
+          btn.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Ignore synthetic/non-capturable pointer events
+        }
+        btn.classList.add('is-pressed');
+        onPress();
+      });
+      btn.addEventListener('pointermove', (e: PointerEvent) => {
+        if (activePointerId !== null && e.pointerId === activePointerId) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      });
+      const release = (e: PointerEvent) => {
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
+        activePointerId = null;
+        btn.classList.remove('is-pressed');
+      };
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', release);
+    };
+
+    // Basic Attack (tap + hold-to-combo, pointer-captured so thumb drags never orbit camera)
     this.attackBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       e.stopPropagation();
       this.attackPointerId = e.pointerId;
-      this.attackBtn.setPointerCapture?.(e.pointerId);
+      try {
+        this.attackBtn.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore synthetic/non-capturable pointer events
+      }
       this.attackBtn.classList.add('is-pressed');
       this.input.setTouchAttackHeld(true);
+    });
+    this.attackBtn.addEventListener('pointermove', (e: PointerEvent) => {
+      if (this.attackPointerId !== null && e.pointerId === this.attackPointerId) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     });
     const releaseAttack = (e: PointerEvent) => {
       if (this.attackPointerId !== null && e.pointerId !== this.attackPointerId) return;
@@ -273,79 +319,23 @@ export class TouchControls {
     this.attackBtn.addEventListener('pointercancel', releaseAttack);
     this.attackBtn.addEventListener('lostpointercapture', releaseAttack);
 
-    // 3 Active Skill Slots
+    // 3 Active Skill Slots (90° Quarter-Circle Arc)
     ([0, 1, 2] as const).forEach((idx) => {
-      const btn = this.skillBtns[idx].btn;
-      btn.addEventListener('pointerdown', (e: PointerEvent) => {
-        e.preventDefault();
-        e.stopPropagation();
-        btn.classList.add('is-pressed');
-        this.input.triggerVirtualSkill(idx);
-      });
-      const rel = () => btn.classList.remove('is-pressed');
-      btn.addEventListener('pointerup', rel);
-      btn.addEventListener('pointercancel', rel);
-      btn.addEventListener('pointerleave', rel);
+      bindIsolatedTap(this.skillBtns[idx].btn, () => this.input.triggerVirtualSkill(idx));
     });
 
-    // Dedicated AUTO Combat Toggle
-    this.autoBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.autoBtn.classList.add('is-pressed');
-      this.callbacks.onToggleAutoCombat();
-    });
-    const relAuto = () => this.autoBtn.classList.remove('is-pressed');
-    this.autoBtn.addEventListener('pointerup', relAuto);
-    this.autoBtn.addEventListener('pointercancel', relAuto);
-    this.autoBtn.addEventListener('pointerleave', relAuto);
+    // Dedicated AUTO Combat Toggle (Bottom-Center Utility Dock)
+    bindIsolatedTap(this.autoBtn, () => this.callbacks.onToggleAutoCombat());
 
-    // Dash
-    this.dashBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.dashBtn.classList.add('is-pressed');
-      this.input.triggerVirtualDash();
-    });
-    const relDash = () => this.dashBtn.classList.remove('is-pressed');
-    this.dashBtn.addEventListener('pointerup', relDash);
-    this.dashBtn.addEventListener('pointercancel', relDash);
-    this.dashBtn.addEventListener('pointerleave', relDash);
+    // Dash / Battle Spell ("Flicker" outer-left of Skill 1)
+    bindIsolatedTap(this.dashBtn, () => this.input.triggerVirtualDash());
 
     // Quick-Use Bottom-Center HP & MP Potions
-    this.hpPotBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.hpPotBtn.classList.add('is-pressed');
-      this.callbacks.onUseHealthPotion();
-    });
-    const relHp = () => this.hpPotBtn.classList.remove('is-pressed');
-    this.hpPotBtn.addEventListener('pointerup', relHp);
-    this.hpPotBtn.addEventListener('pointercancel', relHp);
-    this.hpPotBtn.addEventListener('pointerleave', relHp);
+    bindIsolatedTap(this.hpPotBtn, () => this.callbacks.onUseHealthPotion());
+    bindIsolatedTap(this.mpPotBtn, () => this.callbacks.onUseManaPotion());
 
-    this.mpPotBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.mpPotBtn.classList.add('is-pressed');
-      this.callbacks.onUseManaPotion();
-    });
-    const relMp = () => this.mpPotBtn.classList.remove('is-pressed');
-    this.mpPotBtn.addEventListener('pointerup', relMp);
-    this.mpPotBtn.addEventListener('pointercancel', relMp);
-    this.mpPotBtn.addEventListener('pointerleave', relMp);
-
-    // Contextual NPC Talk Button (safely above bottom-center Potion Dock)
-    this.talkBtn.addEventListener('pointerdown', (e: PointerEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.talkBtn.classList.add('is-pressed');
-      this.callbacks.onTalkNPC();
-    });
-    const relTalk = () => this.talkBtn.classList.remove('is-pressed');
-    this.talkBtn.addEventListener('pointerup', relTalk);
-    this.talkBtn.addEventListener('pointercancel', relTalk);
-    this.talkBtn.addEventListener('pointerleave', relTalk);
+    // Contextual NPC Talk Button (safely above bottom-center Utility Dock)
+    bindIsolatedTap(this.talkBtn, () => this.callbacks.onTalkNPC());
   }
 
   setVisible(visible: boolean): void {

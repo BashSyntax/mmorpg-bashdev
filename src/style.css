@@ -4577,7 +4577,8 @@ body,
  * MOBILE TOUCH CONTROLS (ESPRESSO & GOLD RPG THEME)
  * - Left: Refined 116×116 Virtual Joystick (46px knob) at safe-area margins
  * - Bottom-Center: Unified Utility Pill Dock ([ HP ] [ MP ] | [ AUTO ], 42×42 each)
- * - Right: Concentric Thumb-Arc (Attack 72px, 3 Equal-Radius Skills 50px, Dash 46px)
+ * - Right: Honor of Kings Thumb Arc (Lifted Attack 70px, 90° Quarter-Circle 3 Skills 52px,
+ *          Outer-Left Battle Spell "Flicker" Dash 46px)
  * ==========================================================================*/
 .touch-joystick-zone {
   position: fixed;
@@ -4667,14 +4668,25 @@ body,
   pointer-events: none;
 }
 
-/* Right Side: Concentric Right-Thumb Combat Arc (strictly <= 50dvh) */
+/* Right Side: Honor of Kings 90° Quarter-Circle Thumb Arc + Outer-Left Flicker Dash
+ * Anchor box matches Basic Attack (70×70), lifted & inset generously from bottom-right corner.
+ * Every surrounding button is positioned mathematically from Basic Attack center (--hok-cx, --hok-cy). */
 .touch-action-cluster {
+  --hok-atk: 70px;
+  --hok-skill: 52px;
+  --hok-dash: 46px;
+  --hok-r: clamp(80px, 21dvh, 94px);
+  --hok-dash-dx: calc(var(--hok-r) + 62px);
+  --hok-dash-dy: 6px;
+  --hok-cx: calc(var(--hok-atk) * 0.5);
+  --hok-cy: calc(var(--hok-atk) * 0.5);
+
   position: fixed;
-  right: calc(20px + env(safe-area-inset-right, 0px));
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  width: 162px;
-  height: 170px;
-  max-height: calc(50dvh - 18px - env(safe-area-inset-bottom, 0px));
+  right: calc(clamp(34px, 5vw, 52px) + env(safe-area-inset-right, 0px));
+  bottom: calc(clamp(28px, 7.8dvh, 40px) + env(safe-area-inset-bottom, 0px));
+  width: var(--hok-atk);
+  height: var(--hok-atk);
+  overflow: visible;
   pointer-events: none;
   touch-action: none;
 }
@@ -4728,12 +4740,12 @@ body,
   pointer-events: none;
 }
 
-/* 1. Basic Attack (Primary Anchor: 72×72, Ornate Gold Double-Ring Border) */
+/* 1. Basic Attack (Primary Honor of Kings Thumb Rest Anchor: 70×70, Gold Double-Ring) */
 .touch-btn-attack {
   right: 0;
   bottom: 0;
-  width: 72px;
-  height: 72px;
+  width: var(--hok-atk);
+  height: var(--hok-atk);
   border: 3px solid #f0be62;
   background: radial-gradient(circle at 35% 28%, rgba(126, 44, 26, 0.95), rgba(44, 16, 11, 0.97));
   box-shadow:
@@ -4753,29 +4765,29 @@ body,
   z-index: 1;
 }
 
-/* 2. Three Active Skills in True Concentric Equal-Radius Polar Arc (50×50 uniform) */
+/* 2. Three Active Skills in True Honor of Kings 90° Quarter-Circle Arc (52×52 uniform, Radius R) */
 .touch-btn-skill {
-  width: 50px;
-  height: 50px;
+  width: var(--hok-skill);
+  height: var(--hok-skill);
   border-color: #d8a956;
 }
 
-/* Skill 1: Lower-Left of Arc (equal radius ~106px from Basic Attack center) */
+/* Skill 1: 9 o'clock (180°, dx = -R, dy = 0) directly left of Basic Attack */
 .touch-skill-0 {
-  right: 109px;
-  bottom: 51px;
+  right: calc(var(--hok-cx) + var(--hok-r) - var(--hok-skill) * 0.5);
+  bottom: calc(var(--hok-cy) - var(--hok-skill) * 0.5);
 }
 
-/* Skill 2: Upper-Left Diagonal Midpoint of Arc */
+/* Skill 2: 10:30 (135°, dx = -0.7071*R, dy = -0.7071*R) upper-left diagonal */
 .touch-skill-1 {
-  right: 72px;
-  bottom: 98px;
+  right: calc(var(--hok-cx) + var(--hok-r) * 0.7071 - var(--hok-skill) * 0.5);
+  bottom: calc(var(--hok-cy) + var(--hok-r) * 0.7071 - var(--hok-skill) * 0.5);
 }
 
-/* Skill 3 / Ultimate: Upper Arc cleanly above Basic Attack & inset from right border */
+/* Skill 3 / Ultimate: 12 o'clock (90°, dx = 0, dy = -R) directly above Basic Attack */
 .touch-skill-2 {
-  right: 15px;
-  bottom: 117px;
+  right: calc(var(--hok-cx) - var(--hok-skill) * 0.5);
+  bottom: calc(var(--hok-cy) + var(--hok-r) - var(--hok-skill) * 0.5);
   border: 2.5px solid #ffd700;
   box-shadow:
     0 0 0 1.5px rgba(16, 9, 5, 0.9),
@@ -4803,7 +4815,7 @@ body,
 
 .touch-skill-mp {
   position: absolute;
-  bottom: 1px;
+  bottom: 2px;
   left: 50%;
   transform: translateX(-50%);
   padding: 0 4px;
@@ -4834,12 +4846,12 @@ body,
   color: #fff6d0;
 }
 
-/* 3. Dedicated Dash Button (46×46, neatly 16px left of Basic Attack along bottom edge) */
+/* 3. Dash / Battle Spell ("Flicker" — 46×46, outer-left of Skill 1: dx = -(R+62px), dy = +6px) */
 .touch-btn-dash {
-  right: 88px;
-  bottom: 0;
-  width: 46px;
-  height: 46px;
+  right: calc(var(--hok-cx) + var(--hok-dash-dx) - var(--hok-dash) * 0.5);
+  bottom: calc(var(--hok-cy) - var(--hok-dash-dy) - var(--hok-dash) * 0.5);
+  width: var(--hok-dash);
+  height: var(--hok-dash);
   border-color: #7ee2a8;
 }
 
@@ -4954,7 +4966,7 @@ body,
     font-size: 12.5px;
   }
 
-  /* Refined Mobile Landscape Joystick, Utility Dock & Concentric Thumb Arc */
+  /* Refined Mobile Landscape Joystick & Utility Dock (Right Arc scales natively via CSS custom properties) */
   .touch-joystick-zone {
     left: calc(4px + env(safe-area-inset-left, 0px));
     bottom: calc(2px + env(safe-area-inset-bottom, 0px));
@@ -4976,45 +4988,6 @@ body,
   .touch-btn-pot {
     width: 42px;
     height: 42px;
-  }
-
-  .touch-action-cluster {
-    right: calc(20px + env(safe-area-inset-right, 0px));
-    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-    width: 162px;
-    height: 170px;
-  }
-
-  .touch-btn-attack {
-    width: 72px;
-    height: 72px;
-  }
-
-  .touch-btn-skill {
-    width: 50px;
-    height: 50px;
-  }
-
-  .touch-skill-0 {
-    right: 109px;
-    bottom: 51px;
-  }
-
-  .touch-skill-1 {
-    right: 72px;
-    bottom: 98px;
-  }
-
-  .touch-skill-2 {
-    right: 15px;
-    bottom: 117px;
-  }
-
-  .touch-btn-dash {
-    right: 88px;
-    bottom: 0;
-    width: 46px;
-    height: 46px;
   }
 
   .mode-mobile .mmorpg-hotbar {
@@ -5068,6 +5041,17 @@ body,
 
   .inv-footer {
     padding: 7px 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .touch-potion-dock {
+    gap: 6px;
+    padding: 4px 8px;
+  }
+
+  .touch-action-cluster {
+    --hok-dash-dx: calc(var(--hok-r) + 56px);
   }
 }
 
