@@ -166,6 +166,8 @@ export interface PlayerUpdateContext {
   enemies: Enemy[];
   hasBrokenEnemyNearby: boolean;
   uiOpen: boolean;
+  /** Optional world-space normalized walk direction driven by AutoNavigationSystem */
+  autoMoveDir?: THREE.Vector3 | null;
 }
 
 /**
@@ -582,15 +584,20 @@ export class Player extends Entity {
       return actions;
     }
 
-    // Camera-relative 8-way movement
+    // Camera-relative 8-way manual movement, or world-space auto-walk direction when idle
     const rawInput = input.getMoveVector(_rawInput);
     const { forward, right } = getCameraGroundBasis(camera);
     const moveWorld = _moveWorld
       .set(0, 0, 0)
       .addScaledVector(right, rawInput.x)
       .addScaledVector(forward, -rawInput.z);
-    const moveMag = Math.min(1, moveWorld.length());
-    if (moveMag > 0.001) moveWorld.divideScalar(moveWorld.length());
+    let moveMag = Math.min(1, moveWorld.length());
+    if (moveMag > 0.001) {
+      moveWorld.divideScalar(moveWorld.length());
+    } else if (ctx.autoMoveDir && ctx.autoMoveDir.lengthSq() > 0.001) {
+      moveWorld.set(ctx.autoMoveDir.x, 0, ctx.autoMoveDir.z).normalize();
+      moveMag = 1;
+    }
 
     if (moveMag > 0.05 && this.attackFacingLockTimer <= 0) {
       this.facingDir.copy(moveWorld);

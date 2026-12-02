@@ -2,6 +2,7 @@ import type { Enemy } from '../entities/Enemy';
 import type { WorldNPC } from '../entities/NPC';
 import type { Player } from '../entities/Player';
 import type { QuestSystem } from '../systems/QuestSystem';
+import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 
 /**
@@ -79,6 +80,7 @@ export class Minimap {
     npcs: WorldNPC[],
     quests?: QuestSystem,
     cameraYaw = 0,
+    autoNavState: AutoNavHudState | null = null,
   ): void {
     const zone = world.currentZone;
     if (this.lastZoneKey !== zone.key) {
@@ -268,6 +270,36 @@ export class Minimap {
         ctx.fillStyle = enemy.behavior === 'ranged' ? '#ff8e52' : '#ff4d5a';
         ctx.fill();
       }
+    }
+
+    // 5b. Auto-Walk Dashed Golden Route Line from Player to Active Target Portal
+    if (autoNavState && autoNavState.active && player && player.alive && autoNavState.targetPortalPos) {
+      ctx.save();
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(toMap(player.position.x), toMap(player.position.z));
+      const pts = autoNavState.waypoints;
+      for (let i = autoNavState.activeWaypointIndex; i < pts.length; i++) {
+        ctx.lineTo(toMap(pts[i].x), toMap(pts[i].z));
+      }
+      ctx.lineTo(
+        Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.x))),
+        Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.z))),
+      );
+      ctx.stroke();
+
+      // Golden target halo around active portal
+      const gx = Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.x)));
+      const gz = Math.max(7, Math.min(size - 7, toMap(autoNavState.targetPortalPos.z)));
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(gx, gz, 7.2, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffe878';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
     }
 
     // 6. Camera View Cone + Directional White/Gold Player Arrow

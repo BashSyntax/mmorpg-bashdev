@@ -1,5 +1,6 @@
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import type { QuestSystem } from '../systems/QuestSystem';
+import { formatZoneRoutePreview } from '../systems/AutoNavigationSystem';
 import {
   WORLD_GRID_CELLS,
   type WorldGridCell,
@@ -106,7 +107,7 @@ export class WorldMapModal {
             <span class="npc-header-crest" aria-hidden="true">🗺️</span>
             <div class="npc-header-titles">
               <h2 class="npc-modal-title">Aetheria World Map</h2>
-              <span class="npc-modal-sub">3×3 Grid Atlas · Select any zone to inspect monsters, drops &amp; fast-travel</span>
+              <span class="npc-modal-sub">3×3 Grid Atlas · Select any zone to inspect &amp; auto-walk via portals</span>
             </div>
           </div>
         </header>
@@ -252,19 +253,28 @@ export class WorldMapModal {
     const isAlive = this.callbacks.isPlayerAlive();
     const action = resolveWorldMapTravelAction(cell, currentKey, playerLevel, isAlive);
 
+    const routePreview =
+      cell.zone && action.kind === 'travel' && !action.disabled
+        ? formatZoneRoutePreview(currentKey, cell.zone.key)
+        : null;
+    const routeHtml = routePreview
+      ? `<div class="wmap-route-preview">🧭 ${routePreview}</div>`
+      : '';
+
     const dangerHtml = action.dangerWarning
       ? `<div class="wmap-danger-warn">${action.dangerWarning}</div>`
       : '';
 
     const footerHtml = `
       <div class="wmap-insp-footer">
+        ${routeHtml}
         ${dangerHtml}
         <button
           class="md-scroll-btn ${action.kind === 'travel' && !action.disabled ? 'btn-forge' : ''} wmap-travel-btn is-${action.kind}"
           id="wmap-travel-btn"
           type="button"
           ${action.disabled ? 'disabled' : ''}
-        >${action.kind === 'travel' && !action.disabled ? '✦ ' : ''}${action.label}</button>
+        >${action.kind === 'travel' && !action.disabled ? '🧭 ' : ''}${action.label}</button>
       </div>
     `;
 

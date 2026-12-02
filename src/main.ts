@@ -29,6 +29,7 @@ import {
 } from './ui/MobileFullscreenGate';
 import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
 import { ProgressionSystem } from './systems/ProgressionSystem';
+import { AutoNavigationSystem } from './systems/AutoNavigationSystem';
 import {
   QuestSystem,
   type QuestDefinition,
@@ -62,6 +63,7 @@ class HD2DActionRPG {
   private readonly settings: SettingsManager;
   private readonly progression: ProgressionSystem;
   private readonly quests: QuestSystem;
+  private readonly autoNav = new AutoNavigationSystem();
   private readonly loot: LootSystem;
   private readonly spawner: SpawnerSystem;
 
@@ -135,6 +137,7 @@ class HD2DActionRPG {
         this.engine.cameraController.reset();
         this.audio.playSwitch();
       },
+      onCancelAutoNav: () => this.cancelAutoNavigation(true),
       onTalkToNPC: (npc) => this.openNPCModal(npc),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
@@ -395,7 +398,7 @@ class HD2DActionRPG {
     });
 
     this.worldMapModal = new WorldMapModal(hudRoot, this.world, this.quests, this.progression, {
-      onTravelToZone: (zone) => this.fastTravelToZone(zone),
+      onTravelToZone: (zone) => this.startAutoTravelToZone(zone),
       isPlayerAlive: () => Boolean(this.player?.alive && !this.playerDefeated),
       onClose: () => this.syncTouchControlsVisibility(),
     });
@@ -481,6 +484,7 @@ class HD2DActionRPG {
         settings: this.settings,
         progression: this.progression,
         quests: this.quests,
+        autoNav: this.autoNav,
         world: this.world,
         loot: this.loot,
         spawner: this.spawner,
@@ -564,6 +568,7 @@ class HD2DActionRPG {
       this.world,
       this.spawner.getZoneBossName(),
       this.engine.cameraController.currentYaw,
+      this.autoNav.getHudState(),
     );
     this.engine.render(0);
   }
@@ -795,6 +800,7 @@ class HD2DActionRPG {
   }
 
   private handleResetToCharSelect(): void {
+    this.autoNav.cancel();
     this.progression.resetSave();
     this.quests.reset();
     this.loot.clearAll();
@@ -963,6 +969,15 @@ class HD2DActionRPG {
     if (showBanner) {
       this.hud.showZoneEntryBanner(zone.name, zone.levelRange, zone.subtitle);
     }
+
+    // Seamless Multi-Zone Auto-Walk Handoff or Arrival
+    if (this.player && this.autoNav.isActive) {
+      const navResult = this.autoNav.onZoneEntered(zone.key, this.world, this.player.position);
+      if (navResult.arrived && navResult.arrivedZoneName) {
+        this.hud.showBannerToast(`Arrived at ${navResult.arrivedZoneName}`, 'gold', 2.6);
+      }
+    }
+
     if (this.worldMapModal.openState) this.worldMapModal.render();
   }
 
@@ -984,7 +999,7 @@ class HD2DActionRPG {
     }, 200);
   }
 
-  private fastTravelToZone(zone: ZoneDefinition): void {
+  private startAutoTravelToZone(zone: ZoneDefinition): void {
     if (
       !this.player ||
       !this.player.alive ||
@@ -994,8 +1009,23 @@ class HD2DActionRPG {
     ) {
       return;
     }
-    this.audio.playMagic();
-    this.transitionToZone(zone.gridX, zone.gridY, undefined);
+    const res = this.autoNav.startTravelToZone(zone.key, this.world, this.player.position);
+    if (res.ok) {
+      this.audio.playSwitch();
+      this.syncTouchControlsVisibility();
+    } else {
+      this.audio.playDenied();
+      this.hud.showBannerToast(res.message, 'info', 2.0);
+    }
+  }
+
+  private cancelAutoNavigation(showToast = false): void {
+    if (this.autoNav.cancel()) {
+      if (showToast) {
+        this.audio.playSwitch();
+        this.hud.showBannerToast('Auto-Walk cancelled', 'info', 1.6);
+      }
+    }
   }
 
   private handleTalkToNearbyNPC(): void {
@@ -1027,6 +1057,7 @@ class HD2DActionRPG {
 
   private reviveAndRespawn(): void {
     if (!this.player) return;
+    this.autoNav.cancel();
     this.playerDefeated = false;
     this.hud.hideOutcome();
     this.combat.reset();
@@ -1057,8 +1088,12 @@ class HD2DActionRPG {
       } else if (this.input.consumeMapToggle()) {
         this.toggleWorldMapModal();
       } else if (this.input.consumeEscape()) {
-        this.closeAllModals();
-        this.syncTouchControlsVisibility();
+        if (this.isAnyModalOpen()) {
+          this.closeAllModals();
+          this.syncTouchControlsVisibility();
+        } else if (this.autoNav.isActive) {
+          this.cancelAutoNavigation(true);
+        }
       }
     }
 
@@ -1099,6 +1134,19 @@ class HD2DActionRPG {
 
     if (simDt > 0) {
       if (this.player && !this.inCharacterSelect) {
+        // Instant manual override: any WASD / Mobile Virtual Joystick input cancels auto-walk cleanly
+        if (!uiOpen && this.autoNav.isActive) {
+          const manualVec = this.input.getMoveVector(_tmpManualMoveVec);
+          if (manualVec.lengthSq() > 0.0025 || !this.player.alive) {
+            this.cancelAutoNavigation(false);
+          }
+        }
+
+        const autoMoveDir =
+          !uiOpen && this.player.alive && this.autoNav.isActive
+            ? this.autoNav.getMoveDirection(simDt, this.player.position, this.world)
+            : null;
+
         // 1. Update Single Player Hero
         const actions = this.player.updatePlayer({
           dt: simDt,
@@ -1108,6 +1156,7 @@ class HD2DActionRPG {
           enemies: this.enemies,
           hasBrokenEnemyNearby: brokenTargetNearby,
           uiOpen,
+          autoMoveDir,
         });
         for (const act of actions) {
           this.combat.handlePlayerAction(act, this.enemies, this.world);
@@ -1148,6 +1197,7 @@ class HD2DActionRPG {
 
         // 4. Player Defeat Check
         if (!this.playerDefeated && !this.player.alive) {
+          this.autoNav.cancel();
           this.playerDefeated = true;
           this.hud.showOutcome(false);
           this.syncTouchControlsVisibility();
@@ -1184,6 +1234,7 @@ class HD2DActionRPG {
       this.world,
       this.spawner.getZoneBossName(),
       this.engine.cameraController.currentYaw,
+      this.autoNav.getHudState(),
     );
     this.touchControls.update(this.player, brokenTargetNearby, this.progression, nearbyNpc);
     this.engine.render(rawDt);
@@ -1191,6 +1242,8 @@ class HD2DActionRPG {
     this.input.endFrame();
   };
 }
+
+const _tmpManualMoveVec = new THREE.Vector3();
 
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));

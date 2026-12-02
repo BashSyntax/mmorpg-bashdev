@@ -8,6 +8,7 @@ import type { FloatingNumberEvent } from '../combat/CombatSystem';
 import type { DayNightState, TimePhaseId } from '../systems/DayNightCycle';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import type { QuestSystem } from '../systems/QuestSystem';
+import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
@@ -56,6 +57,7 @@ export interface HUDCallbacks {
   onToggleQuests: () => void;
   onToggleWorldMap: () => void;
   onResetCamera: () => void;
+  onCancelAutoNav: () => void;
   onTalkToNPC: (npc: WorldNPC) => void;
   onSetControlMode: (mode: ControlModeSetting) => void;
   onToggleFullscreen: () => void;
@@ -108,10 +110,14 @@ export class HUD {
   private questTrackerCollapsed = false;
   private lastQuestTrackerSig = '';
 
-  // PC Floating NPC Proximity Interaction Pill
+  // PC Floating NPC Proximity Interaction Pill & Auto-Walk Status Pill
   private readonly npcPromptBtn: HTMLButtonElement;
   private readonly npcPromptNameEl: HTMLSpanElement;
   private activePromptNpc: WorldNPC | null = null;
+  private readonly autoNavPillEl: HTMLDivElement;
+  private readonly autoNavTextEl: HTMLSpanElement;
+  private readonly autoNavViaEl: HTMLSpanElement;
+  private readonly autoNavCancelBtn: HTMLButtonElement;
 
   // Top-Center Boss HUD & Respawn Pill
   private readonly bossPanel: HTMLDivElement;
@@ -372,6 +378,14 @@ export class HUD {
         <div class="hud-recall-track"><div class="hud-recall-fill" id="hud-recall-fill"></div></div>
       </div>
 
+      <!-- PC & MOBILE: COMPACT AUTO-WALK STATUS PILL ABOVE HOTBAR / POTION DOCK -->
+      <div class="hud-autonav-pill hidden" id="hud-autonav-pill" role="status" aria-live="polite">
+        <span class="autonav-compass" aria-hidden="true">🧭</span>
+        <span class="autonav-label" id="hud-autonav-text">Auto-Walking to Emerald Meadow</span>
+        <span class="autonav-via hidden" id="hud-autonav-via">via Aetheria Town</span>
+        <button class="autonav-cancel-btn" id="hud-autonav-cancel" type="button" title="Cancel Auto-Walk (Esc / WASD)">Cancel</button>
+      </div>
+
       <!-- PC MODE: FLOATING NPC PROXIMITY INTERACTION PILL ABOVE HOTBAR -->
       <button class="hud-npc-prompt kb-only hidden" id="hud-npc-prompt" type="button">
         <kbd class="npc-prompt-key">F</kbd>
@@ -513,6 +527,10 @@ export class HUD {
     this.questTrackerBodyEl = this.root.querySelector('#hud-qt-body')!;
     this.npcPromptBtn = this.root.querySelector('#hud-npc-prompt')!;
     this.npcPromptNameEl = this.root.querySelector('#hud-npc-prompt-name')!;
+    this.autoNavPillEl = this.root.querySelector('#hud-autonav-pill')!;
+    this.autoNavTextEl = this.root.querySelector('#hud-autonav-text')!;
+    this.autoNavViaEl = this.root.querySelector('#hud-autonav-via')!;
+    this.autoNavCancelBtn = this.root.querySelector('#hud-autonav-cancel')!;
 
     this.bossPanel = this.root.querySelector('#hud-boss-panel')!;
     this.bossNameEl = this.root.querySelector('#hud-boss-name')!;
@@ -637,6 +655,11 @@ export class HUD {
       if (this.activePromptNpc) {
         callbacks.onTalkToNPC(this.activePromptNpc);
       }
+    });
+
+    this.autoNavCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onCancelAutoNav();
     });
 
     this.root.querySelector('#hud-menu-time')!.addEventListener('click', (e) => {
@@ -890,6 +913,7 @@ export class HUD {
     world?: WorldManager,
     bossName: string | null = null,
     cameraYaw = 0,
+    autoNavState: AutoNavHudState | null = null,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -1094,9 +1118,22 @@ export class HUD {
       }
     }
 
-    // 3b. Top-Right Minimap Live Update
+    // 3b. Top-Right Minimap Live Update & Auto-Walk Status Pill
     if (world) {
-      this.minimap.update(world, player, enemies, npcs, quests, cameraYaw);
+      this.minimap.update(world, player, enemies, npcs, quests, cameraYaw, autoNavState);
+    }
+
+    if (autoNavState && autoNavState.active && !uiOpen && player?.alive) {
+      this.autoNavPillEl.classList.remove('hidden');
+      this.autoNavTextEl.textContent = `Auto-Walking to ${autoNavState.targetZoneName}`;
+      if (autoNavState.viaZoneName) {
+        this.autoNavViaEl.textContent = `via ${autoNavState.viaZoneName}`;
+        this.autoNavViaEl.classList.remove('hidden');
+      } else {
+        this.autoNavViaEl.classList.add('hidden');
+      }
+    } else {
+      this.autoNavPillEl.classList.add('hidden');
     }
 
     // 4. World-projected minion HP + Break bars
@@ -1260,8 +1297,9 @@ export class HUD {
       }
     }
 
-    // 4c. PC Floating Proximity Prompt (`[F] Talk to <NPC Name>`)
-    this.activePromptNpc = !uiOpen && player && player.alive ? nearbyNpc : null;
+    // 4c. PC Floating Proximity Prompt (`[F] Talk to <NPC Name>`) — suppressed during Auto-Walk to avoid overlap
+    this.activePromptNpc =
+      !uiOpen && player && player.alive && !(autoNavState && autoNavState.active) ? nearbyNpc : null;
     if (this.activePromptNpc) {
       this.npcPromptNameEl.textContent = this.activePromptNpc.name;
       this.npcPromptBtn.classList.remove('hidden');
