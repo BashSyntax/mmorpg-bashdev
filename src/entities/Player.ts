@@ -75,6 +75,8 @@ export type PlayerActionRequest =
       direction: THREE.Vector3;
       direction8: Direction8;
       targetPos: THREE.Vector3;
+      /** Optional strictly locked target from Auto-Combat (prevents mid-fight switching) */
+      lockedTarget?: Enemy | null;
     };
 
 export interface PlayerClassVisualSpec {
@@ -166,13 +168,15 @@ export interface PlayerUpdateContext {
   enemies: Enemy[];
   hasBrokenEnemyNearby: boolean;
   uiOpen: boolean;
-  /** Optional world-space normalized walk direction driven by AutoNavigationSystem */
+  /** Optional world-space normalized walk direction driven by AutoNavigationSystem / AutoCombatSystem */
   autoMoveDir?: THREE.Vector3 | null;
-  /** Optional world-space target aim direction during Auto-Hunt */
+  /** Optional world-space target aim direction during Auto-Hunt / Auto-Combat */
   autoAimDir?: THREE.Vector3 | null;
-  /** Trigger basic attack automatically during Auto-Hunt */
+  /** Optional strictly locked target enemy for Auto-Combat (ensures no mid-fight aim switch) */
+  autoTarget?: Enemy | null;
+  /** Trigger basic attack automatically during Auto-Hunt / Auto-Combat */
   autoBasicAttack?: boolean;
-  /** Trigger an active skill slot (0, 1, or 2) automatically during Auto-Hunt */
+  /** Trigger an active skill slot (0, 1, or 2) automatically during Auto-Hunt / Auto-Combat */
   autoSkillSlot?: 0 | 1 | 2 | null;
 }
 
@@ -238,6 +242,7 @@ export class Player extends Entity {
   private readonly dashDir = new THREE.Vector3(0, 0, -1);
   private actionAnimTimer = 0;
   private attackFacingLockTimer = 0;
+  private onDamagedListener: ((attacker: Enemy, amount: number) => void) | null = null;
   private readonly selectionRing: THREE.Mesh;
   private readonly holyShieldMesh: THREE.Mesh;
 
@@ -388,6 +393,28 @@ export class Player extends Entity {
     this.combatCooldownTimer = Math.max(this.combatCooldownTimer, duration);
   }
 
+  setOnDamagedListener(listener: ((attacker: Enemy, amount: number) => void) | null): void {
+    this.onDamagedListener = listener;
+  }
+
+  /** Record direct HP damage taken from an optional enemy attacker and notify Auto-Combat retaliation tracking */
+  takeDamage(amount: number, attacker?: Enemy | null): number {
+    const dmg = Math.max(0, amount);
+    this.timeSinceLastHit = 0;
+    this.hp = Math.max(0, this.hp - dmg);
+    if (attacker && attacker.alive) {
+      this.onDamagedListener?.(attacker, dmg);
+    }
+    return dmg;
+  }
+
+  /** Notify attacker tracking when an enemy hit connects (e.g. absorbed by Holy Shield) */
+  notifyAttackedBy(attacker?: Enemy | null): void {
+    if (attacker && attacker.alive) {
+      this.onDamagedListener?.(attacker, 0);
+    }
+  }
+
   reviveAtTown(): void {
     this.alive = true;
     this.hp = this.maxHp;
@@ -449,28 +476,34 @@ export class Player extends Entity {
     camera: THREE.Camera,
     maxLockDist: number,
     preferBroken: boolean,
+    forcedTarget?: Enemy | null,
   ): { worldDir: THREE.Vector3; dir8: Direction8; target: Enemy | null } {
     const hasMoveInput = moveWorld.lengthSq() > 0.01;
     let lockedTarget: Enemy | null = null;
-    let bestScore = Infinity;
 
-    for (const enemy of enemies) {
-      if (!enemy.alive) continue;
-      if (preferBroken && !enemy.isBroken) continue;
-      const dx = enemy.position.x - this.position.x;
-      const dz = enemy.position.z - this.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > maxLockDist + enemy.radius) continue;
+    if (forcedTarget && forcedTarget.alive) {
+      lockedTarget = forcedTarget;
+    } else {
+      let bestScore = Infinity;
 
-      if (hasMoveInput && !preferBroken && dist > 0.01) {
-        const dot = (dx * moveWorld.x + dz * moveWorld.z) / dist;
-        if (dot < 0.25) continue;
-      }
+      for (const enemy of enemies) {
+        if (!enemy.alive) continue;
+        if (preferBroken && !enemy.isBroken) continue;
+        const dx = enemy.position.x - this.position.x;
+        const dz = enemy.position.z - this.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > maxLockDist + enemy.radius) continue;
 
-      const score = enemy.isBroken ? dist * 0.45 : dist;
-      if (score < bestScore) {
-        bestScore = score;
-        lockedTarget = enemy;
+        if (hasMoveInput && !preferBroken && dist > 0.01) {
+          const dot = (dx * moveWorld.x + dz * moveWorld.z) / dist;
+          if (dot < 0.25) continue;
+        }
+
+        const score = enemy.isBroken ? dist * 0.45 : dist;
+        if (score < bestScore) {
+          bestScore = score;
+          lockedTarget = enemy;
+        }
       }
     }
 
@@ -643,7 +676,9 @@ export class Player extends Entity {
         const sk = getSkillDef(skillId);
         if (!sk) continue;
 
-        const isFinishTrigger = slotIdx === 0 && hasBrokenEnemyNearby;
+        const forcedAutoTarget = !manualPress && autoPress ? ctx.autoTarget ?? null : null;
+        const isFinishTrigger =
+          slotIdx === 0 && (forcedAutoTarget ? forcedAutoTarget.isBroken : hasBrokenEnemyNearby);
         const ready = this.skillCooldowns[slotIdx] <= 0 || isFinishTrigger;
         if (!ready) continue;
 
@@ -671,6 +706,7 @@ export class Player extends Entity {
           camera,
           lockDist,
           isFinishTrigger,
+          forcedAutoTarget,
         );
         this.attackCooldown = 0.3 / this.attackSpeedMult;
         this.actionAnimTimer = 0.36;
@@ -690,20 +726,23 @@ export class Player extends Entity {
           direction: worldDir,
           direction8: dir8,
           targetPos,
+          lockedTarget: forcedAutoTarget,
         });
         castedSkill = true;
         break;
       }
     }
 
-    // Basic Attack (`J` / LMB / Touch Hold-to-Combo / Auto-Hunt)
+    // Basic Attack (`J` / LMB / Touch Hold-to-Combo / Auto-Hunt / Auto-Combat)
+    const manualBasicPress = input.consumeAttack();
     if (
       !castedSkill &&
-      (input.consumeAttack() || Boolean(ctx.autoBasicAttack)) &&
+      (manualBasicPress || Boolean(ctx.autoBasicAttack)) &&
       this.attackCooldown <= 0 &&
       !this.status.isIncapacitated()
     ) {
       this.markInCombat();
+      const forcedAutoTarget = !manualBasicPress && ctx.autoBasicAttack ? ctx.autoTarget ?? null : null;
       const lockDist = (this.isMeleeRole ? 4.9 : 12.2) * this.attackRangeMult;
       const { worldDir, dir8 } = this.resolveLockedAttackDirection(
         moveMag > 0.05 ? moveWorld : _zeroVec,
@@ -711,6 +750,7 @@ export class Player extends Entity {
         camera,
         lockDist,
         false,
+        forcedAutoTarget,
       );
 
       if (this.role === 'warrior') {

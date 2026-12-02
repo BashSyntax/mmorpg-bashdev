@@ -30,6 +30,7 @@ import {
 import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
 import { ProgressionSystem } from './systems/ProgressionSystem';
 import { AutoNavigationSystem } from './systems/AutoNavigationSystem';
+import { AutoCombatSystem } from './systems/AutoCombatSystem';
 import {
   QuestSystem,
   type QuestDefinition,
@@ -64,6 +65,7 @@ class HD2DActionRPG {
   private readonly progression: ProgressionSystem;
   private readonly quests: QuestSystem;
   private readonly autoNav = new AutoNavigationSystem();
+  private readonly autoCombat = new AutoCombatSystem();
   private readonly loot: LootSystem;
   private readonly spawner: SpawnerSystem;
 
@@ -129,6 +131,7 @@ class HD2DActionRPG {
           this.input.triggerVirtualSkill(slot);
         }
       },
+      onToggleAutoCombat: () => this.handleToggleAutoCombat(),
       onHotbarDash: () => {
         if (!this.isAnyModalOpen()) {
           this.cancelAutoNavigation(false);
@@ -175,6 +178,7 @@ class HD2DActionRPG {
       onUseHealthPotion: () => this.handleUseQuickPotion('hp'),
       onUseManaPotion: () => this.handleUseQuickPotion('mp'),
       onTalkNPC: () => this.handleTalkToNearbyNPC(),
+      onToggleAutoCombat: () => this.handleToggleAutoCombat(),
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -329,16 +333,23 @@ class HD2DActionRPG {
     });
 
     this.blacksmithModal = new BlacksmithModal(hudRoot, this.progression, {
+      onOpen: () => {
+        const notices = this.quests.syncEnhanceObjectives();
+        this.notifyQuestUpdates(notices);
+      },
       onEnhance: (target) => {
         this.syncVitalsToProgression();
         const res = this.progression.enhanceEquipment(target);
         if (res.ok && res.succeeded) {
           this.audio.playForgeSuccess();
           this.syncStatsFromProgression(false);
-          const notices = this.quests.onGearEnhanced(res.newLevel);
-          this.notifyQuestUpdates(notices);
+          const talkNotices = this.quests.onTalkToNpc('blacksmith');
+          const enhNotices = this.quests.onGearEnhanced(res.newLevel);
+          const syncNotices = this.quests.syncEnhanceObjectives();
+          this.notifyQuestUpdates([...talkNotices, ...enhNotices, ...syncNotices]);
           if (this.equipmentModal.openState) this.equipmentModal.render();
           if (this.inventoryModal.openState) this.inventoryModal.render();
+          if (this.questModal.openState) this.questModal.render();
         } else if (res.ok && !res.succeeded) {
           this.audio.playForgeFail();
         } else {
@@ -421,12 +432,13 @@ class HD2DActionRPG {
     this.applyControlMode();
     this.settings.onChange(() => this.applyControlMode());
 
-    // Combat System with single-player kill hook
+    // Combat System with single-player kill & Auto-Combat hit hooks
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
       onFloatingText: (evt) => this.hud.spawnFloatingNumber(evt),
       onBanner: (type, worldPos) => this.hud.spawnBanner(type, worldPos),
       onComboUpdate: (count) => this.hud.setCombo(count),
       onEnemyKilled: (enemy) => this.handleEnemyKilled(enemy),
+      onPlayerHitEnemy: (enemy) => this.autoCombat.onPlayerHitEnemy(enemy),
     });
 
     // 2.5D Loot Drop System
@@ -498,6 +510,7 @@ class HD2DActionRPG {
         progression: this.progression,
         quests: this.quests,
         autoNav: this.autoNav,
+        autoCombat: this.autoCombat,
         world: this.world,
         loot: this.loot,
         spawner: this.spawner,
@@ -528,6 +541,7 @@ class HD2DActionRPG {
     const ch = this.progression.character;
     if (!ch) return;
     this.player = new Player(ch, this.assets);
+    this.player.setOnDamagedListener((attacker) => this.autoCombat.onPlayerDamaged(attacker));
     this.engine.scene.add(this.player.group);
     this.playerDefeated = false;
     this.hud.hideOutcome();
@@ -678,6 +692,7 @@ class HD2DActionRPG {
   }
 
   private handleEnemyKilled(enemy: Enemy): void {
+    this.autoCombat.onEnemyKilled(enemy);
     if (!this.player) return;
     this.syncVitalsToProgression();
 
@@ -814,6 +829,8 @@ class HD2DActionRPG {
 
   private handleResetToCharSelect(): void {
     this.autoNav.cancel();
+    this.autoCombat.disable(true);
+    this.hud.setAutoCombatActive(false);
     this.progression.resetSave();
     this.quests.reset();
     this.loot.clearAll();
@@ -959,6 +976,8 @@ class HD2DActionRPG {
     this.hud.updateTownRecallProgress(0, 1);
 
     const zone = this.world.loadZone(gridX, gridY, this.dayNight.state);
+    this.autoCombat.onZoneChanged(this.world);
+    this.hud.setAutoCombatActive(this.autoCombat.isEnabled);
     syncNPCsForZone(this.npcs, this.world);
     this.spawner.loadZone(zone, this.enemies);
     this.progression.setCurrentZone(zone.gridX, zone.gridY);
@@ -1022,6 +1041,8 @@ class HD2DActionRPG {
     ) {
       return;
     }
+    this.autoCombat.disable(false);
+    this.hud.setAutoCombatActive(false);
     const res = this.autoNav.startTravelToZone(zone.key, this.world, this.player.position);
     if (res.ok) {
       this.audio.playSwitch();
@@ -1041,10 +1062,47 @@ class HD2DActionRPG {
     }
   }
 
+  private handleToggleAutoCombat(): void {
+    if (
+      !this.player ||
+      !this.player.alive ||
+      this.playerDefeated ||
+      this.inCharacterSelect ||
+      this.isTransitioningZone ||
+      this.isAnyModalOpen()
+    ) {
+      return;
+    }
+
+    const res = this.autoCombat.toggle(this.world, this.player.position);
+    this.hud.setAutoCombatActive(res.enabled);
+    this.touchControls.setAutoCombatActive(res.enabled);
+
+    if (!res.ok) {
+      this.audio.playDenied();
+      this.hud.showBannerToast(
+        res.message ?? 'No monsters in Town — enter a Hunting Zone to use Auto-Combat',
+        'info',
+        2.8,
+      );
+      return;
+    }
+
+    this.audio.playSwitch();
+    if (res.enabled) {
+      this.cancelAutoNavigation(false);
+      this.hud.showBannerToast('Auto-Combat ON', 'gold', 1.6);
+    } else {
+      this.hud.showBannerToast('Auto-Combat OFF', 'info', 1.4);
+    }
+  }
+
   private handleStartQuestAutoNav(questId: string | null): void {
     if (!this.player || !this.player.alive || this.playerDefeated || this.isTransitioningZone) {
       return;
     }
+    this.autoCombat.disable(false);
+    this.hud.setAutoCombatActive(false);
 
     if (!questId) {
       if (this.quests.getElderMarkerState() === 'available') {
@@ -1112,6 +1170,8 @@ class HD2DActionRPG {
   private reviveAndRespawn(): void {
     if (!this.player) return;
     this.autoNav.cancel();
+    this.autoCombat.disable(true);
+    this.hud.setAutoCombatActive(false);
     this.playerDefeated = false;
     this.hud.hideOutcome();
     this.combat.reset();
@@ -1171,6 +1231,7 @@ class HD2DActionRPG {
       if (this.input.consumeHealthPotion()) this.handleUseQuickPotion('hp');
       if (this.input.consumeManaPotion()) this.handleUseQuickPotion('mp');
       if (this.input.consumeInteract()) this.handleInteract();
+      if (this.input.consumeAutoCombatToggle()) this.handleToggleAutoCombat();
     }
 
     const dayNightState = this.dayNight.update(rawDt);
@@ -1188,10 +1249,12 @@ class HD2DActionRPG {
 
     if (simDt > 0) {
       if (this.player && !this.inCharacterSelect) {
+        const manualVec = !uiOpen ? this.input.getMoveVector(_tmpManualMoveVec) : _tmpManualMoveVec.set(0, 0, 0);
+        const manualMoveHeld = manualVec.lengthSq() > 0.0025;
+
         // Instant manual override: any WASD / Mobile Virtual Joystick input cancels auto-walk & auto-hunt cleanly
         if (!uiOpen && this.autoNav.isActive) {
-          const manualVec = this.input.getMoveVector(_tmpManualMoveVec);
-          if (manualVec.lengthSq() > 0.0025 || !this.player.alive) {
+          if (manualMoveHeld || !this.player.alive) {
             this.cancelAutoNavigation(false);
           }
         }
@@ -1214,6 +1277,12 @@ class HD2DActionRPG {
           );
         }
 
+        // Dedicated Full-Map Auto-Combat (runs when Auto-Navigation is not active; pauses cleanly while manual movement is held)
+        const combatStep =
+          !uiOpen && this.player.alive && !this.autoNav.isActive && this.autoCombat.isEnabled
+            ? this.autoCombat.step(simDt, this.player, this.world, this.enemies, manualMoveHeld)
+            : null;
+
         // 1. Update Single Player Hero
         const actions = this.player.updatePlayer({
           dt: simDt,
@@ -1223,10 +1292,11 @@ class HD2DActionRPG {
           enemies: this.enemies,
           hasBrokenEnemyNearby: brokenTargetNearby,
           uiOpen,
-          autoMoveDir: navStep.moveDir,
-          autoAimDir: navStep.aimDir,
-          autoBasicAttack: navStep.triggerBasicAttack,
-          autoSkillSlot: navStep.triggerSkillSlot,
+          autoMoveDir: navStep.moveDir ?? combatStep?.moveDir ?? null,
+          autoAimDir: navStep.aimDir ?? combatStep?.aimDir ?? null,
+          autoTarget: combatStep?.lockedTarget ?? null,
+          autoBasicAttack: Boolean(navStep.triggerBasicAttack || combatStep?.triggerBasicAttack),
+          autoSkillSlot: navStep.triggerSkillSlot ?? combatStep?.triggerSkillSlot ?? null,
         });
         for (const act of actions) {
           this.combat.handlePlayerAction(act, this.enemies, this.world);
@@ -1276,6 +1346,8 @@ class HD2DActionRPG {
         // 4. Player Defeat Check
         if (!this.playerDefeated && !this.player.alive) {
           this.autoNav.cancel();
+          this.autoCombat.disable(true);
+          this.hud.setAutoCombatActive(false);
           this.playerDefeated = true;
           this.hud.showOutcome(false);
           this.syncTouchControlsVisibility();
@@ -1298,6 +1370,7 @@ class HD2DActionRPG {
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
     this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
     this.hud.updateTimeOfDay(dayNightState);
+    this.hud.setAutoCombatActive(this.autoCombat.isEnabled);
     this.hud.update(
       rawDt,
       this.player,
@@ -1313,8 +1386,15 @@ class HD2DActionRPG {
       this.spawner.getZoneBossName(),
       this.engine.cameraController.currentYaw,
       this.autoNav.getHudState(),
+      this.autoCombat.getMinimapOverlayState(this.world),
     );
-    this.touchControls.update(this.player, brokenTargetNearby, this.progression, nearbyNpc);
+    this.touchControls.update(
+      this.player,
+      brokenTargetNearby,
+      this.progression,
+      nearbyNpc,
+      this.autoCombat.isEnabled,
+    );
     this.engine.render(rawDt);
 
     this.input.endFrame();

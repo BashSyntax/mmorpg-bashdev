@@ -264,6 +264,10 @@ export class InputManager {
     return this.wasPressed('KeyT');
   }
 
+  consumeAutoCombatToggle(): boolean {
+    return this.wasPressed('KeyZ');
+  }
+
   endFrame(): void {
     this.keysPressed.clear();
     this.mouseLeftPressed = false;

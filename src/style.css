@@ -4515,13 +4515,13 @@ body,
   touch-action: none;
 }
 
-/* Right Side: 5-Button Thumb-Friendly Combat Arc */
+/* Right Side: Thumb-Friendly Combat Arc (Attack + 3 Skills + AUTO + Dash) */
 .touch-action-cluster {
   position: fixed;
   right: max(14px, env(safe-area-inset-right, 0px));
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  width: 204px;
-  height: 196px;
+  width: 232px;
+  height: 198px;
   pointer-events: none;
   touch-action: none;
 }
@@ -4795,8 +4795,8 @@ body,
   }
 
   .touch-action-cluster {
-    width: 194px;
-    height: 186px;
+    width: 220px;
+    height: 190px;
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -8846,5 +8846,220 @@ body,
     width: 22px;
     height: 22px;
     font-size: 12px;
+  }
+}
+
+/* ============================================================================
+ * DEDICATED AUTO-COMBAT TOGGLE BUTTON (PC HOTBAR & MOBILE SKILL ARC)
+ * ==========================================================================*/
+@keyframes autoSpinRing {
+  0% { transform: translate(-50%, -50%) rotate(0deg); }
+  100% { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes autoGlowPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px rgba(14, 9, 5, 0.92),
+      0 0 12px rgba(82, 240, 162, 0.45),
+      0 0 22px rgba(255, 218, 86, 0.35),
+      inset 0 0 12px rgba(82, 240, 162, 0.22);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(14, 9, 5, 0.92),
+      0 0 18px rgba(82, 240, 162, 0.72),
+      0 0 30px rgba(255, 224, 102, 0.52),
+      inset 0 0 16px rgba(255, 224, 102, 0.32);
+  }
+}
+
+.auto-swords-svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
+}
+
+.auto-spin-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 155%;
+  height: 155%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 224, 102, 0.0) 0deg,
+    rgba(255, 224, 102, 0.88) 72deg,
+    rgba(86, 240, 165, 0.92) 140deg,
+    rgba(86, 240, 165, 0.0) 205deg,
+    rgba(255, 224, 102, 0.0) 360deg
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.2s ease;
+}
+
+/* PC Hotbar AUTO Slot (docked right beside Active Skills K / L / U) */
+.hotbar-slot.slot-auto {
+  width: 68px;
+  background: linear-gradient(180deg, #342214, #1b110a);
+  border: 2px solid #c99d4c;
+  color: #f4dfae;
+  box-shadow:
+    inset 0 0 10px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 226, 150, 0.2),
+    0 2px 8px rgba(0, 0, 0, 0.58);
+}
+
+.hotbar-slot.slot-auto::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(44, 28, 17, 0.94), rgba(22, 13, 8, 0.96));
+  z-index: 1;
+  pointer-events: none;
+}
+
+.hotbar-slot.slot-auto .auto-btn-icon,
+.hotbar-slot.slot-auto .auto-btn-label {
+  position: relative;
+  z-index: 2;
+}
+
+.hotbar-slot.slot-auto .auto-btn-icon {
+  margin-top: 8px;
+  color: #ebd08c;
+  transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.hotbar-slot.slot-auto .auto-btn-label {
+  color: #f4dfae;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.hotbar-slot.slot-auto:hover {
+  border-color: #ffe284;
+}
+
+.hotbar-slot.slot-auto.is-auto-on {
+  border-color: #5cf2a9;
+  animation: autoGlowPulse 1.5s ease-in-out infinite;
+}
+
+.hotbar-slot.slot-auto.is-auto-on::after {
+  background: radial-gradient(circle at 50% 35%, rgba(28, 72, 50, 0.95), rgba(16, 32, 22, 0.97));
+}
+
+.hotbar-slot.slot-auto.is-auto-on .auto-spin-ring {
+  opacity: 1;
+  animation: autoSpinRing 2.1s linear infinite;
+}
+
+.hotbar-slot.slot-auto.is-auto-on .auto-btn-icon {
+  color: #82ffbe;
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 6px rgba(92, 242, 169, 0.65));
+}
+
+.hotbar-slot.slot-auto.is-auto-on .auto-btn-label {
+  color: #ffe87a;
+  text-shadow: 0 0 8px rgba(92, 242, 169, 0.65);
+}
+
+/* Mobile Landscape Circular AUTO Button (inboard/above 3-Skill Arc, zero overlap) */
+.touch-btn-auto {
+  right: 168px;
+  bottom: 136px;
+  width: 54px;
+  height: 54px;
+  border: 2.5px solid #c99d4c;
+  background: radial-gradient(circle at 35% 28%, rgba(56, 35, 20, 0.95), rgba(22, 13, 8, 0.97));
+  box-shadow:
+    0 0 0 2px rgba(16, 9, 5, 0.9),
+    inset 0 2px 6px rgba(255, 232, 168, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.68);
+}
+
+.touch-auto-inner {
+  position: relative;
+  z-index: 2;
+  width: calc(100% - 5px);
+  height: calc(100% - 5px);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  background: radial-gradient(circle at 35% 28%, rgba(52, 32, 18, 0.96), rgba(20, 12, 7, 0.98));
+  pointer-events: none;
+}
+
+.touch-btn-auto .auto-swords-svg {
+  width: 18px;
+  height: 18px;
+  color: #ebd08c;
+}
+
+.touch-auto-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #f4dfae;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+}
+
+.touch-btn-auto.is-auto-on {
+  border-color: #5cf2a9;
+  animation: autoGlowPulse 1.5s ease-in-out infinite;
+}
+
+.touch-btn-auto.is-auto-on .auto-spin-ring {
+  opacity: 1;
+  animation: autoSpinRing 2.1s linear infinite;
+}
+
+.touch-btn-auto.is-auto-on .touch-auto-inner {
+  background: radial-gradient(circle at 35% 28%, rgba(26, 74, 52, 0.96), rgba(14, 32, 22, 0.98));
+}
+
+.touch-btn-auto.is-auto-on .auto-swords-svg {
+  color: #82ffbe;
+  filter: drop-shadow(0 0 6px rgba(92, 242, 169, 0.72));
+}
+
+.touch-btn-auto.is-auto-on .touch-auto-label {
+  color: #ffe87a;
+  font-size: 7.2px;
+  text-shadow: 0 0 6px rgba(92, 242, 169, 0.75);
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  .touch-btn-auto {
+    right: 158px;
+    bottom: 132px;
+    width: 50px;
+    height: 50px;
+  }
+
+  .touch-btn-auto .auto-swords-svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .touch-auto-label {
+    font-size: 7.5px;
+  }
+
+  .touch-btn-auto.is-auto-on .touch-auto-label {
+    font-size: 6.8px;
   }
 }

@@ -10,7 +10,10 @@ export interface TouchControlsCallbacks {
   onUseHealthPotion: () => void;
   onUseManaPotion: () => void;
   onTalkNPC: () => void;
+  onToggleAutoCombat: () => void;
 }
+
+const AUTO_SWORDS_SVG = `<svg class="auto-swords-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></svg>`;
 
 interface TouchSkillUI {
   btn: HTMLButtonElement;
@@ -37,6 +40,8 @@ export class TouchControls {
   private readonly attackBtn: HTMLButtonElement;
   private readonly attackIcon: HTMLElement;
   private readonly skillBtns: [TouchSkillUI, TouchSkillUI, TouchSkillUI];
+  private readonly autoBtn: HTMLButtonElement;
+  private readonly autoLabel: HTMLSpanElement;
   private readonly dashBtn: HTMLButtonElement;
   private readonly dashCdSweep: HTMLDivElement;
   private readonly dashCdText: HTMLSpanElement;
@@ -94,8 +99,17 @@ export class TouchControls {
         </button>
       </div>
 
-      <!-- RIGHT SIDE: 5-BUTTON THUMB-FRIENDLY COMBAT ARC (ATTACK + 3 SKILLS + DASH) -->
+      <!-- RIGHT SIDE: THUMB-FRIENDLY COMBAT ARC (ATTACK + 3 SKILLS + AUTO + DASH) -->
       <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
+        <!-- Dedicated AUTO Combat Toggle (Inboard/Above 3-Skill Arc, clear of Attack/Dash/Potions) -->
+        <button class="touch-btn touch-btn-auto" id="touch-btn-auto" type="button" aria-label="Toggle Auto-Combat" aria-pressed="false">
+          <span class="auto-spin-ring" aria-hidden="true"></span>
+          <span class="touch-auto-inner">
+            <span class="auto-btn-icon" aria-hidden="true">${AUTO_SWORDS_SVG}</span>
+            <span class="touch-auto-label" id="touch-auto-label">AUTO</span>
+          </span>
+        </button>
+
         <!-- Skill 1 (Lower-Left Arc) -->
         <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
           <span class="pixel-icon touch-skill-art" id="touch-skill-0-icon"></span>
@@ -154,6 +168,8 @@ export class TouchControls {
       cdText: this.root.querySelector<HTMLSpanElement>(`#touch-skill-${i}-cd-text`)!,
     })) as [TouchSkillUI, TouchSkillUI, TouchSkillUI];
 
+    this.autoBtn = this.root.querySelector('#touch-btn-auto')!;
+    this.autoLabel = this.root.querySelector('#touch-auto-label')!;
     this.dashBtn = this.root.querySelector('#touch-btn-dash')!;
     this.dashCdSweep = this.root.querySelector('#touch-dash-cd')!;
     this.dashCdText = this.root.querySelector('#touch-dash-cd-text')!;
@@ -271,6 +287,18 @@ export class TouchControls {
       btn.addEventListener('pointerleave', rel);
     });
 
+    // Dedicated AUTO Combat Toggle
+    this.autoBtn.addEventListener('pointerdown', (e: PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.autoBtn.classList.add('is-pressed');
+      this.callbacks.onToggleAutoCombat();
+    });
+    const relAuto = () => this.autoBtn.classList.remove('is-pressed');
+    this.autoBtn.addEventListener('pointerup', relAuto);
+    this.autoBtn.addEventListener('pointercancel', relAuto);
+    this.autoBtn.addEventListener('pointerleave', relAuto);
+
     // Dash
     this.dashBtn.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
@@ -331,12 +359,20 @@ export class TouchControls {
     }
   }
 
+  setAutoCombatActive(active: boolean): void {
+    this.autoBtn.classList.toggle('is-auto-on', active);
+    this.autoBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    this.autoLabel.textContent = active ? 'AUTO ON' : 'AUTO';
+  }
+
   update(
     player: Player | null,
     hasBrokenEnemyInRange: boolean,
     progression: ProgressionSystem,
     nearbyNpc: WorldNPC | null = null,
+    autoCombatActive = false,
   ): void {
+    this.setAutoCombatActive(autoCombatActive);
     if (!this.visible || !player) return;
 
     // 0. Contextual NPC Talk Button above Potion Dock

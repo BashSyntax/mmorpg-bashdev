@@ -1,4 +1,4 @@
-import { getItemDef, type ItemDefinition } from './Items';
+import { ALL_EQUIP_SLOTS, clampEnhanceLevel, getItemDef, type ItemDefinition } from './Items';
 import type { LevelUpEvent, ProgressionSystem } from './ProgressionSystem';
 import type { PlayerClass } from './SkillsSystem';
 
@@ -134,9 +134,9 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
     giverRole: 'quest',
     giverName: 'Elder Kael',
     description:
-      'You have arrived in Aetheria Town Plaza. Speak with Elder Kael in front of the Guild Hall to receive your sanctuary briefing.',
+      'You have arrived in Aetheria Town Plaza. Speak with Elder Kael in front of the Guild Hall to receive your sanctuary briefing and starter forging supplies.',
     dialoguePrompt:
-      '"Welcome, young adventurer! Aetheria Town is a safe sanctuary. Beyond our four gates lie dangerous hunting grounds — prepare well before stepping out!"',
+      '"Welcome, young adventurer! Aetheria Town is a safe sanctuary. Take these Iron Ingots, Gold, and Potions — visit Blacksmith Doran to strengthen your weapon before stepping beyond the gates!"',
     objectives: [
       {
         id: 'talk_kael',
@@ -148,8 +148,11 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
       },
     ],
     rewardExp: 50,
-    rewardGold: 100,
-    rewardItems: [{ itemId: 'health_potion', quantity: 3 }],
+    rewardGold: 150,
+    rewardItems: [
+      { itemId: 'iron_ingot', quantity: 3 },
+      { itemId: 'health_potion', quantity: 3 },
+    ],
   },
   {
     id: 'main_gear_up',
@@ -160,9 +163,9 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
     giverRole: 'blacksmith',
     giverName: 'Blacksmith Doran',
     description:
-      'Visit Blacksmith Doran at the Eastern Forge in Town and enhance any piece of weapon or armor to +1.',
+      'Visit Blacksmith Doran at the Eastern Forge in Town and use your Iron Ingots to enhance your weapon to +1.',
     dialoguePrompt:
-      '"Good steel saves lives out in the meadow! Bring me Gold and Iron Ingots whenever you want to temper your gear."',
+      '"Good steel saves lives out in the meadow! Use the Iron Ingots and Gold Elder Kael gave you at my anvil to temper your weapon to +1."',
     objectives: [
       {
         id: 'talk_doran',
@@ -174,7 +177,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
       },
       {
         id: 'enhance_1',
-        label: 'Enhance any gear to +1',
+        label: 'Use your Iron Ingots at Blacksmith Doran to enhance your weapon to +1',
         kind: 'enhance',
         minEnhanceLevel: 1,
         target: 1,
@@ -520,6 +523,7 @@ export class QuestSystem {
     this.deserialize(this.progression.getLoadedQuestsData());
     if (this.progression.character) {
       this.syncAutoUnlockMainQuests(this.progression.character.level, false);
+      this.syncEnhanceObjectives(false);
     }
   }
 
@@ -637,10 +641,13 @@ export class QuestSystem {
       const progress: Record<string, number> = {};
       for (const obj of def.objectives) progress[obj.id] = 0;
 
-      // If a visit_zone objective matches the player's current zone, auto-credit it
+      // Auto-credit visit_zone if already in zone, and anti-softlock auto-credit enhance if player already owns >= +N gear
       const curZoneKey = `${this.progression.currentZone.x},${this.progression.currentZone.y}`;
+      const maxOwnedEnhance = this.getMaxOwnedEnhanceLevel();
       for (const obj of def.objectives) {
         if (obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey) {
+          progress[obj.id] = obj.target;
+        } else if (obj.kind === 'enhance' && maxOwnedEnhance >= (obj.minEnhanceLevel ?? 1)) {
           progress[obj.id] = obj.target;
         }
       }
@@ -809,8 +816,15 @@ export class QuestSystem {
 
     const progress: Record<string, number> = {};
     const curZoneKey = `${this.progression.currentZone.x},${this.progression.currentZone.y}`;
+    const maxOwnedEnhance = this.getMaxOwnedEnhanceLevel();
     for (const obj of def.objectives) {
-      progress[obj.id] = obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey ? obj.target : 0;
+      if (obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey) {
+        progress[obj.id] = obj.target;
+      } else if (obj.kind === 'enhance' && maxOwnedEnhance >= (obj.minEnhanceLevel ?? 1)) {
+        progress[obj.id] = obj.target;
+      } else {
+        progress[obj.id] = 0;
+      }
     }
 
     const allDone = def.objectives.every((o) => (progress[o.id] ?? 0) >= o.target);
@@ -931,13 +945,48 @@ export class QuestSystem {
     return this.advanceMatchingObjectives((obj) => obj.kind === 'collect', Math.max(1, quantity));
   }
 
-  /** Hook: Gear enhanced at Blacksmith Doran */
+  /** Hook: Gear enhanced at Blacksmith Doran (equipped OR bag gear) */
   onGearEnhanced(newLevel: number): QuestUpdateNotice[] {
-    if (newLevel < 1) return [];
+    const effectiveMax = Math.max(clampEnhanceLevel(newLevel), this.getMaxOwnedEnhanceLevel());
+    if (effectiveMax < 1) return [];
     return this.advanceMatchingObjectives(
-      (obj) => obj.kind === 'enhance' && newLevel >= (obj.minEnhanceLevel ?? 1),
+      (obj) => obj.kind === 'enhance' && effectiveMax >= (obj.minEnhanceLevel ?? 1),
       1,
     );
+  }
+
+  /**
+   * Anti-softlock check: scans both equipped gear and inventory bag gear and auto-completes
+   * any active `enhance` objective the player already satisfies (e.g. enhanced before/during quest).
+   */
+  syncEnhanceObjectives(persist = true): QuestUpdateNotice[] {
+    const maxOwned = this.getMaxOwnedEnhanceLevel();
+    if (maxOwned < 1) return [];
+    return this.advanceMatchingObjectives(
+      (obj) => obj.kind === 'enhance' && maxOwned >= (obj.minEnhanceLevel ?? 1),
+      1,
+      persist,
+    );
+  }
+
+  /** Highest enhancement level across all currently equipped and bag equipment items */
+  getMaxOwnedEnhanceLevel(): number {
+    let maxLvl = 0;
+    const ch = this.progression.character;
+    if (ch) {
+      for (const eqSlot of ALL_EQUIP_SLOTS) {
+        if (!ch.equipment[eqSlot]) continue;
+        const lvl = clampEnhanceLevel(ch.equipmentEnhance[eqSlot]);
+        if (lvl > maxLvl) maxLvl = lvl;
+      }
+    }
+    for (const slot of this.progression.inventory) {
+      const def = getItemDef(slot.itemId);
+      if (!def || def.category !== 'equipment') continue;
+      const lvl = clampEnhanceLevel(slot.enhanceLevel);
+      if (lvl > maxLvl) maxLvl = lvl;
+    }
+    return maxLvl;
   }
 
   /** Check if an NPC has an active `talk_npc` objective or ready quest or available side quest */
@@ -956,6 +1005,7 @@ export class QuestSystem {
   private advanceMatchingObjectives(
     predicate: (obj: QuestObjectiveDef) => boolean,
     delta: number,
+    persist = true,
   ): QuestUpdateNotice[] {
     const notices: QuestUpdateNotice[] = [];
     let dirty = false;
@@ -998,7 +1048,7 @@ export class QuestSystem {
     }
 
     if (dirty) {
-      this.progression.save();
+      if (persist) this.progression.save();
       this.emitChange();
     }
     return notices;

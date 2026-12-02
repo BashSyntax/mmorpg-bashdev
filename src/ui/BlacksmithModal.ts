@@ -21,6 +21,7 @@ export interface BlacksmithModalCallbacks {
   onEnhance: (
     target: { kind: 'equipped'; slot: EquipSlot } | { kind: 'bag'; uid: string },
   ) => EnhanceAttemptResult;
+  onOpen?: () => void;
   onClose: () => void;
 }
 
@@ -130,6 +131,7 @@ export class BlacksmithModal {
     this.isForging = false;
     this.resultBanner = null;
     this.root.classList.remove('hidden');
+    this.callbacks.onOpen?.();
     this.render();
   }
 

@@ -25,6 +25,8 @@ const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
 
 const CONTROL_MODE_CYCLE: readonly ControlModeSetting[] = ['auto', 'pc', 'mobile'];
 
+const AUTO_SWORDS_SVG = `<svg class="auto-swords-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></svg>`;
+
 interface FloatingItem {
   el: HTMLDivElement;
   worldPos: THREE.Vector3;
@@ -48,6 +50,7 @@ export interface HUDCallbacks {
   onAdvanceTime: () => void;
   onHotbarBasicAttack: () => void;
   onHotbarSkill: (slotIndex: 0 | 1 | 2) => void;
+  onToggleAutoCombat: () => void;
   onHotbarDash: () => void;
   onUseHealthPotion: () => void;
   onUseManaPotion: () => void;
@@ -157,6 +160,8 @@ export class HUD {
   private readonly slotBasicIcon: HTMLElement;
   private readonly slotBasicName: HTMLSpanElement;
   private readonly skillSlots: [SkillSlotUI, SkillSlotUI, SkillSlotUI];
+  private readonly slotAutoBtn: HTMLButtonElement;
+  private readonly slotAutoLabel: HTMLSpanElement;
   private readonly slotDashBtn: HTMLButtonElement;
   private readonly slotDashCdSweep: HTMLDivElement;
   private readonly slotDashCdText: HTMLSpanElement;
@@ -441,6 +446,13 @@ export class HUD {
           </div>
         </button>
 
+        <button class="hotbar-slot slot-auto" id="slot-auto" type="button" title="Toggle Auto-Combat (Z)" aria-pressed="false">
+          <span class="auto-spin-ring" aria-hidden="true"></span>
+          <span class="slot-key">Z</span>
+          <span class="auto-btn-icon" aria-hidden="true">${AUTO_SWORDS_SVG}</span>
+          <span class="slot-label auto-btn-label" id="slot-auto-label">AUTO</span>
+        </button>
+
         <div class="hotbar-divider"></div>
 
         <button class="hotbar-slot slot-dash" id="slot-dash" title="Dash (Space)">
@@ -473,7 +485,7 @@ export class HUD {
       <div class="controls-guide">
         <div class="ctrl-title">CONTROLS</div>
         <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
-        <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span></div>
+        <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span> <kbd>Z</kbd> <span>Auto</span></div>
         <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span> <kbd>F</kbd> <span>Talk</span> <kbd>M</kbd> <span>Map</span></div>
         <div class="ctrl-row"><kbd>RMB</kbd> <span>Orbit 360°</span> <kbd>Scroll</kbd> <span>Zoom</span> <kbd>←→</kbd> <span>Turn</span></div>
         <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span> <kbd>N</kbd> <span>Quest</span></div>
@@ -580,6 +592,8 @@ export class HUD {
       cdText: this.root.querySelector<HTMLSpanElement>(`#slot-skill-${i}-cd-text`)!,
     })) as [SkillSlotUI, SkillSlotUI, SkillSlotUI];
 
+    this.slotAutoBtn = this.root.querySelector('#slot-auto')!;
+    this.slotAutoLabel = this.root.querySelector('#slot-auto-label')!;
     this.slotDashBtn = this.root.querySelector('#slot-dash')!;
     this.slotDashCdSweep = this.root.querySelector('#slot-dash-cd')!;
     this.slotDashCdText = this.root.querySelector('#slot-dash-cd-text')!;
@@ -713,6 +727,10 @@ export class HUD {
     this.skillSlots[0].btn.addEventListener('click', () => callbacks.onHotbarSkill(0));
     this.skillSlots[1].btn.addEventListener('click', () => callbacks.onHotbarSkill(1));
     this.skillSlots[2].btn.addEventListener('click', () => callbacks.onHotbarSkill(2));
+    this.slotAutoBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onToggleAutoCombat();
+    });
     this.slotDashBtn.addEventListener('click', callbacks.onHotbarDash);
     this.slotHpPotBtn.addEventListener('click', callbacks.onUseHealthPotion);
     this.slotMpPotBtn.addEventListener('click', callbacks.onUseManaPotion);
@@ -759,6 +777,12 @@ export class HUD {
   updateFullscreenState(isFullscreen: boolean): void {
     this.menuFsValEl.textContent = isFullscreen ? 'On' : 'Off';
     this.menuFsValEl.classList.toggle('is-on', isFullscreen);
+  }
+
+  setAutoCombatActive(active: boolean): void {
+    this.slotAutoBtn.classList.toggle('is-auto-on', active);
+    this.slotAutoBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    this.slotAutoLabel.textContent = active ? 'AUTO ON' : 'AUTO';
   }
 
   showBannerToast(message: string, variant: 'boss' | 'gold' | 'info' = 'info', duration = 3.4): void {
@@ -929,6 +953,7 @@ export class HUD {
     bossName: string | null = null,
     cameraYaw = 0,
     autoNavState: AutoNavHudState | null = null,
+    autoCombatMapState: AutoNavHudState | null = null,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -1135,7 +1160,7 @@ export class HUD {
 
     // 3b. Top-Right Minimap Live Update & Auto-Walk Status Pill
     if (world) {
-      this.minimap.update(world, player, enemies, npcs, quests, cameraYaw, autoNavState);
+      this.minimap.update(world, player, enemies, npcs, quests, cameraYaw, autoNavState ?? autoCombatMapState);
     }
 
     if (autoNavState && autoNavState.active && !uiOpen && player?.alive) {

@@ -35,6 +35,7 @@ export interface CombatCallbacks {
   onBanner: (type: 'BREAK' | 'FINISH', worldPos: THREE.Vector3) => void;
   onComboUpdate: (comboCount: number) => void;
   onEnemyKilled?: (enemy: Enemy) => void;
+  onPlayerHitEnemy?: (enemy: Enemy, damage: number) => void;
 }
 
 interface Projectile {
@@ -425,8 +426,13 @@ export class CombatSystem {
 
     if (action.type === 'class-skill') {
       // Slot 0 ([K]) triggers dramatic FINISH! if a BREAK! enemy is in range
+      // When Auto-Combat provides a lockedTarget, only execute FINISH! on that locked target to prevent mid-fight switching
       if (action.slotIndex === 0) {
-        const brokenTarget = this.findBrokenFinisherTarget(actor, enemies, 8.4);
+        const brokenTarget = action.lockedTarget
+          ? action.lockedTarget.alive && action.lockedTarget.isBroken
+            ? action.lockedTarget
+            : null
+          : this.findBrokenFinisherTarget(actor, enemies, 8.4);
         if (brokenTarget) {
           this.executeFinishAttack(actor, brokenTarget, enemies);
           return;
@@ -1471,7 +1477,7 @@ export class CombatSystem {
         : dist <= evt.radius + player.radius;
 
     if (inHitZone) {
-      this.applyDamageToPlayer(player, evt.origin, evt.damage, evt.knockback, isBoss);
+      this.applyDamageToPlayer(player, evt.origin, evt.damage, evt.knockback, isBoss, undefined, evt.attacker);
     }
   }
 
@@ -1482,6 +1488,7 @@ export class CombatSystem {
     knockback: number,
     isBoss: boolean,
     statusEffect?: { type: StatusType; duration: number; tickDamage?: number },
+    attacker?: Enemy,
   ): void {
     if (!player.alive || player.invulnTimer > 0) return;
 
@@ -1513,6 +1520,7 @@ export class CombatSystem {
       }
       this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe97a, 10, 6.0);
       if (remainingDamage <= 0) {
+        player.notifyAttackedBy(attacker);
         this.audio.playSwitch();
         this.callbacks.onFloatingText({
           worldPos: player.position.clone().add(new THREE.Vector3(0, player.height * 0.95, 0)),
@@ -1523,8 +1531,7 @@ export class CombatSystem {
       }
     }
 
-    player.timeSinceLastHit = 0;
-    player.hp = Math.max(0, player.hp - remainingDamage);
+    player.takeDamage(remainingDamage, attacker);
     player.sprite.triggerHitFlash(0.16);
     player.triggerHurtRecoil(0.24);
 
@@ -1627,6 +1634,7 @@ export class CombatSystem {
     }
 
     enemy.hp = Math.max(0, enemy.hp - finalDamage);
+    this.callbacks.onPlayerHitEnemy?.(enemy, finalDamage);
     enemy.sprite.triggerHitFlash(opts.heavy ? 0.16 : 0.1);
     enemy.triggerHurtRecoil(opts.heavy ? 0.28 : 0.16);
     enemy.applyKnockback(hitDir, opts.knockback);
@@ -1922,6 +1930,7 @@ export class CombatSystem {
             ep.knockback,
             ep.attacker.isBoss,
             statusEffect,
+            ep.attacker,
           );
         }
       }
