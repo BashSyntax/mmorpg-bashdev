@@ -4,7 +4,7 @@ import { EXPECTED_SPRITE_SHEETS, loadGameAssets, type GameAssets } from './asset
 import { Engine } from './core/Engine';
 import { InputManager } from './core/Input';
 import { AudioSynth } from './core/AudioSynth';
-import { WorldManager, type PortalDirection } from './world/WorldManager';
+import { WorldManager, type PortalDirection, type ZoneDefinition } from './world/WorldManager';
 import { Player } from './entities/Player';
 import type { Enemy } from './entities/Enemy';
 import { createSanctuaryNPCs, syncNPCsForZone, type WorldNPC } from './entities/NPC';
@@ -89,9 +89,6 @@ class HD2DActionRPG {
   private vitalsSaveTimer = 0;
   private isTransitioningZone = false;
   private portalCooldownTimer = 0;
-  private townRecallCastTimer = 0;
-  private readonly townRecallCastDuration = 3.0;
-  private townRecallCooldown = 0;
 
   constructor(core: CoreServices, assets: GameAssets) {
     this.assets = assets;
@@ -397,8 +394,9 @@ class HD2DActionRPG {
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
-    this.worldMapModal = new WorldMapModal(hudRoot, this.world, this.quests, {
-      onReturnToTown: () => this.startTownRecall(),
+    this.worldMapModal = new WorldMapModal(hudRoot, this.world, this.quests, this.progression, {
+      onTravelToZone: (zone) => this.fastTravelToZone(zone),
+      isPlayerAlive: () => Boolean(this.player?.alive && !this.playerDefeated),
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
@@ -939,13 +937,13 @@ class HD2DActionRPG {
     this.loot.clearAll();
     this.combat.reset();
     this.hud.clearWorldBars();
-    this.townRecallCastTimer = 0;
-    this.hud.updateTownRecallProgress(0, this.townRecallCastDuration);
+    this.hud.updateTownRecallProgress(0, 1);
 
     const zone = this.world.loadZone(gridX, gridY, this.dayNight.state);
     syncNPCsForZone(this.npcs, this.world);
     this.spawner.loadZone(zone, this.enemies);
     this.progression.setCurrentZone(zone.gridX, zone.gridY);
+    this.progression.save();
 
     if (this.player) {
       const arrival = this.world.getSpawnPointForArrival(enteredFromDir);
@@ -986,13 +984,18 @@ class HD2DActionRPG {
     }, 200);
   }
 
-  private startTownRecall(): void {
-    if (this.world.currentZone.key === '0,0' || this.townRecallCooldown > 0 || this.isTransitioningZone) {
+  private fastTravelToZone(zone: ZoneDefinition): void {
+    if (
+      !this.player ||
+      !this.player.alive ||
+      this.playerDefeated ||
+      this.isTransitioningZone ||
+      this.world.currentZone.key === zone.key
+    ) {
       return;
     }
-    this.townRecallCastTimer = this.townRecallCastDuration;
     this.audio.playMagic();
-    this.hud.showBannerToast('Channeling Return to Aetheria Town (3s)...', 'info', 2.4);
+    this.transitionToZone(zone.gridX, zone.gridY, undefined);
   }
 
   private handleTalkToNearbyNPC(): void {
@@ -1062,10 +1065,6 @@ class HD2DActionRPG {
     if (this.portalCooldownTimer > 0) {
       this.portalCooldownTimer = Math.max(0, this.portalCooldownTimer - rawDt);
     }
-    if (this.townRecallCooldown > 0) {
-      this.townRecallCooldown = Math.max(0, this.townRecallCooldown - rawDt);
-      this.worldMapModal.setTownRecallCooldown(this.townRecallCooldown);
-    }
 
     const uiOpen = this.isAnyModalOpen() || this.isTransitioningZone;
     this.engine.cameraController.setEnabled(!uiOpen);
@@ -1131,26 +1130,11 @@ class HD2DActionRPG {
         this.loot.update(simDt, this.player, this.engine.camera, this.world);
         this.spawner.update(simDt, this.enemies);
 
-        // 3b. Portal Zone Transitions & Return-to-Town 3s Recall Channel
+        // 3b. Portal Zone Transitions
         if (!this.isTransitioningZone && this.player.alive && this.portalCooldownTimer <= 0 && !uiOpen) {
           const hitPortal = this.world.checkPortalTrigger(this.player.position);
           if (hitPortal) {
             this.transitionToZone(hitPortal.targetX, hitPortal.targetY, hitPortal.direction);
-          }
-        }
-
-        if (this.townRecallCastTimer > 0 && !this.isTransitioningZone) {
-          if (!this.player.alive) {
-            this.townRecallCastTimer = 0;
-            this.hud.updateTownRecallProgress(0, this.townRecallCastDuration);
-          } else {
-            this.townRecallCastTimer = Math.max(0, this.townRecallCastTimer - simDt);
-            this.hud.updateTownRecallProgress(this.townRecallCastTimer, this.townRecallCastDuration);
-            if (this.townRecallCastTimer <= 0) {
-              this.townRecallCooldown = 10;
-              this.worldMapModal.setTownRecallCooldown(this.townRecallCooldown);
-              this.transitionToZone(0, 0, undefined);
-            }
           }
         }
 

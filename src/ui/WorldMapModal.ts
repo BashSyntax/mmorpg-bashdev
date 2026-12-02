@@ -1,26 +1,88 @@
+import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import type { QuestSystem } from '../systems/QuestSystem';
 import {
   WORLD_GRID_CELLS,
   type WorldGridCell,
   type WorldManager,
+  type ZoneDefinition,
 } from '../world/WorldManager';
 
 export interface WorldMapModalCallbacks {
-  onReturnToTown: () => void;
+  onTravelToZone: (zone: ZoneDefinition) => void;
+  isPlayerAlive: () => boolean;
   onClose: () => void;
+}
+
+export interface WorldMapTravelAction {
+  kind: 'current' | 'travel' | 'locked';
+  label: string;
+  disabled: boolean;
+  dangerWarning: string | null;
+}
+
+/**
+ * Pure zone-aware travel button resolver for the World Map Inspector:
+ * - Locked / Coming Soon tile -> disabled `"Area Locked"`
+ * - Selected === Current Zone -> disabled `"Current Location"`
+ * - Selected !== Current Zone -> active `"Travel to <Zone Name>"` (or disabled while defeated),
+ *   plus an amber level-warning when the player is below the zone's recommended minimum level.
+ */
+export function resolveWorldMapTravelAction(
+  cell: WorldGridCell,
+  currentKey: string,
+  playerLevel: number,
+  isPlayerAlive: boolean,
+): WorldMapTravelAction {
+  if (!cell.zone) {
+    return {
+      kind: 'locked',
+      label: 'Area Locked',
+      disabled: true,
+      dangerWarning: null,
+    };
+  }
+
+  const z = cell.zone;
+  if (z.key === currentKey) {
+    return {
+      kind: 'current',
+      label: 'Current Location',
+      disabled: true,
+      dangerWarning: null,
+    };
+  }
+
+  if (!isPlayerAlive) {
+    return {
+      kind: 'travel',
+      label: 'Cannot Travel While Defeated',
+      disabled: true,
+      dangerWarning: null,
+    };
+  }
+
+  const dangerWarning =
+    !z.isSafeZone && playerLevel < z.minLevel
+      ? `⚠ Recommended ${z.levelRange} — High Danger!`
+      : null;
+
+  return {
+    kind: 'travel',
+    label: `Travel to ${z.name}`,
+    disabled: false,
+    dangerWarning,
+  };
 }
 
 /**
  * Expandable Full 3×3 Square Grid World Map Modal (`M` key or Tap Minimap).
  * Displays Aetheria Town (0,0) at center + 4 connected hunting zones + 4 locked corner cloud tiles,
- * pulsing Player Current Zone pin, Active Quest Pins, Zone Inspector, and a "Return to Town"
- * fast-travel button with 3s cast/cooldown indicator.
+ * pulsing Player Current Zone pin, Active Quest Pins, Zone Inspector, and dynamic fast-travel.
  */
 export class WorldMapModal {
   private readonly root: HTMLDivElement;
   private isOpen = false;
   private selectedKey = '0,0';
-  private townRecallCooldown = 0;
 
   private readonly gridEl: HTMLElement;
   private readonly inspectorEl: HTMLElement;
@@ -29,6 +91,7 @@ export class WorldMapModal {
     parent: HTMLElement,
     private readonly world: WorldManager,
     private readonly quests: QuestSystem,
+    private readonly progression: ProgressionSystem,
     private readonly callbacks: WorldMapModalCallbacks,
   ) {
     this.root = document.createElement('div');
@@ -43,7 +106,7 @@ export class WorldMapModal {
             <span class="npc-header-crest" aria-hidden="true">🗺️</span>
             <div class="npc-header-titles">
               <h2 class="npc-modal-title">Aetheria World Map</h2>
-              <span class="npc-modal-sub">3×3 Grid Atlas · Click any zone to inspect monsters, drops &amp; active quests</span>
+              <span class="npc-modal-sub">3×3 Grid Atlas · Select any zone to inspect monsters, drops &amp; fast-travel</span>
             </div>
           </div>
         </header>
@@ -62,7 +125,7 @@ export class WorldMapModal {
             </div>
           </section>
 
-          <!-- RIGHT: SELECTED ZONE INSPECTOR & RETURN TO TOWN -->
+          <!-- RIGHT: SELECTED ZONE INSPECTOR & DYNAMIC FAST-TRAVEL -->
           <aside class="md-inspector-col wmap-inspector-col" id="wmap-inspector-col"></aside>
         </div>
       </div>
@@ -88,14 +151,6 @@ export class WorldMapModal {
 
   get openState(): boolean {
     return this.isOpen;
-  }
-
-  setTownRecallCooldown(secondsRemaining: number): void {
-    const rounded = Math.ceil(Math.max(0, secondsRemaining));
-    if (rounded !== this.townRecallCooldown) {
-      this.townRecallCooldown = rounded;
-      if (this.isOpen) this.render();
-    }
   }
 
   open(): void {
@@ -193,14 +248,25 @@ export class WorldMapModal {
     currentKey: string,
     questPins: Map<string, Array<{ questId: string; title: string; type: string; ready: boolean }>>,
   ): void {
-    const inTown = currentKey === '0,0';
-    const onCd = this.townRecallCooldown > 0;
-    const recallDisabled = inTown || onCd;
-    const recallText = inTown
-      ? '✓ Already in Aetheria Town'
-      : onCd
-        ? `Return to Town (${this.townRecallCooldown}s)`
-        : '✦ Return to Town (3s Cast)';
+    const playerLevel = this.progression.character?.level ?? 1;
+    const isAlive = this.callbacks.isPlayerAlive();
+    const action = resolveWorldMapTravelAction(cell, currentKey, playerLevel, isAlive);
+
+    const dangerHtml = action.dangerWarning
+      ? `<div class="wmap-danger-warn">${action.dangerWarning}</div>`
+      : '';
+
+    const footerHtml = `
+      <div class="wmap-insp-footer">
+        ${dangerHtml}
+        <button
+          class="md-scroll-btn ${action.kind === 'travel' && !action.disabled ? 'btn-forge' : ''} wmap-travel-btn is-${action.kind}"
+          id="wmap-travel-btn"
+          type="button"
+          ${action.disabled ? 'disabled' : ''}
+        >${action.kind === 'travel' && !action.disabled ? '✦ ' : ''}${action.label}</button>
+      </div>
+    `;
 
     if (!cell.zone) {
       this.inspectorEl.innerHTML = `
@@ -210,11 +276,7 @@ export class WorldMapModal {
             <span class="md-rarity-pill pill-common">Locked · Coming Soon</span>
           </div>
           <p class="md-item-desc">Mists shroud this corner of the Aetheria frontier. Future expansions will unlock new dungeons, raids, and world bosses here.</p>
-          <div class="wmap-insp-footer">
-            <button class="md-scroll-btn btn-forge" id="wmap-return-town-btn" type="button" ${
-              recallDisabled ? 'disabled' : ''
-            }>${recallText}</button>
-          </div>
+          ${footerHtml}
         </div>
       `;
     } else {
@@ -268,19 +330,18 @@ export class WorldMapModal {
             </ul>
           </div>
 
-          <div class="wmap-insp-footer">
-            <button class="md-scroll-btn btn-forge" id="wmap-return-town-btn" type="button" ${
-              recallDisabled ? 'disabled' : ''
-            }>${recallText}</button>
-          </div>
+          ${footerHtml}
         </div>
       `;
     }
 
-    this.inspectorEl.querySelector('#wmap-return-town-btn')?.addEventListener('click', () => {
-      if (recallDisabled) return;
-      this.close();
-      this.callbacks.onReturnToTown();
-    });
+    const travelBtn = this.inspectorEl.querySelector<HTMLButtonElement>('#wmap-travel-btn');
+    if (travelBtn && cell.zone && !action.disabled) {
+      const targetZone = cell.zone;
+      travelBtn.addEventListener('click', () => {
+        this.close();
+        this.callbacks.onTravelToZone(targetZone);
+      });
+    }
   }
 }

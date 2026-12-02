@@ -405,15 +405,27 @@ export class WorldManager {
     position: THREE.Vector3;
     facing: THREE.Vector3;
   } {
-    if (!enteredFromDir) {
-      // Grand Alun-Alun south terrace facing the fountain & districts
+    const inset = this.arenaHalfSize - 11.5;
+
+    // Determine which map edge to place the hero on
+    let arriveEdge: PortalDirection | null = null;
+    if (enteredFromDir) {
+      arriveEdge = getOppositePortalDirection(enteredFromDir);
+    } else if (!this.currentZone.isSafeZone) {
+      // Fast-traveling or loading into a hunting zone spawns safely at its Town-facing entrance gate!
+      const townPortal =
+        this.currentZone.portals.find((p) => p.targetX === 0 && p.targetY === 0) ??
+        this.currentZone.portals[0];
+      arriveEdge = townPortal?.direction ?? null;
+    }
+
+    if (!arriveEdge) {
+      // Aetheria Town (0, 0): Grand Alun-Alun south terrace facing the fountain & districts
       return {
         position: new THREE.Vector3(0, 0.08, 7.2),
         facing: new THREE.Vector3(0, 0, -1),
       };
     }
-    const arriveEdge = getOppositePortalDirection(enteredFromDir);
-    const inset = this.arenaHalfSize - 11.5;
     if (arriveEdge === 'south') {
       return { position: new THREE.Vector3(0, 0.08, inset), facing: new THREE.Vector3(0, 0, -1) };
     }
