@@ -230,6 +230,9 @@ export class Player extends Entity {
   public passiveSlots: [string | null, string | null] = [null, null];
   public readonly skillCooldowns: [number, number, number] = [0, 0, 0];
   public readonly skillMaxCooldowns: [number, number, number] = [1, 1, 1];
+  public readonly skillCooldownById = new Map<string, number>();
+  public hpPotionCooldown = 0;
+  public mpPotionCooldown = 0;
 
   public readonly baseDashCooldown = 0.85;
   public dashCooldown = 0;
@@ -337,6 +340,19 @@ export class Player extends Entity {
     return this.combatCooldownTimer <= 0;
   }
 
+  /** Synchronized remaining & max cooldown for any Active Skill (whether in K/L/U or Quick-Slot Bar) */
+  getSkillCooldown(skillId: string): { remain: number; max: number } {
+    const sk = getSkillDef(skillId);
+    const max = Math.max(0.1, sk?.cooldown ?? 1);
+    const slotIdx = this.activeSlots.indexOf(skillId);
+    const slotCd = slotIdx >= 0 ? this.skillCooldowns[slotIdx] : 0;
+    const mapCd = this.skillCooldownById.get(skillId) ?? 0;
+    return {
+      remain: Math.max(slotCd, mapCd),
+      max: slotIdx >= 0 ? Math.max(0.1, this.skillMaxCooldowns[slotIdx]) : max,
+    };
+  }
+
   grantHolyShield(amount: number, duration: number): void {
     const val = Math.max(1, Math.round(amount));
     this.holyShieldAmount = Math.max(this.holyShieldAmount, val);
@@ -432,6 +448,9 @@ export class Player extends Entity {
     this.skillCooldowns[0] = 0;
     this.skillCooldowns[1] = 0;
     this.skillCooldowns[2] = 0;
+    this.skillCooldownById.clear();
+    this.hpPotionCooldown = 0;
+    this.mpPotionCooldown = 0;
     this.dashCooldown = 0;
     this.dashTimer = 0;
     this.invulnTimer = 0.6;
@@ -543,10 +562,17 @@ export class Player extends Entity {
     // Tick cooldowns
     if (this.attackCooldown > 0) this.attackCooldown = Math.max(0, this.attackCooldown - dt);
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.hpPotionCooldown > 0) this.hpPotionCooldown = Math.max(0, this.hpPotionCooldown - dt);
+    if (this.mpPotionCooldown > 0) this.mpPotionCooldown = Math.max(0, this.mpPotionCooldown - dt);
     for (let i = 0; i < 3; i++) {
       if (this.skillCooldowns[i] > 0) {
         this.skillCooldowns[i] = Math.max(0, this.skillCooldowns[i] - dt);
       }
+    }
+    for (const [sid, rem] of this.skillCooldownById.entries()) {
+      const next = Math.max(0, rem - dt);
+      if (next <= 0) this.skillCooldownById.delete(sid);
+      else this.skillCooldownById.set(sid, next);
     }
     if (this.actionAnimTimer > 0) this.actionAnimTimer = Math.max(0, this.actionAnimTimer - dt);
     if (this.attackFacingLockTimer > 0) {
@@ -665,21 +691,24 @@ export class Player extends Entity {
       });
     }
 
-    // Check 3 Active Skill Slots: [K] Slot 0, [L] Slot 1, [U] Slot 2 (plus Auto-Hunt skill trigger)
+    // Check 3 Active Skill Slots: [K] Slot 0, [L] Slot 1, [U] Slot 2 (plus Auto-Hunt & Quick-Slot Bar skill trigger)
     let castedSkill = false;
+    const quickSkillId = input.consumeVirtualSkillById();
     if (!this.status.isIncapacitated()) {
       for (const slotIdx of [0, 1, 2] as const) {
-        const manualPress = input.consumeSkillSlot(slotIdx);
+        const skillId = this.activeSlots[slotIdx];
+        const manualPress =
+          input.consumeSkillSlot(slotIdx) || (quickSkillId !== null && quickSkillId === skillId);
         const autoPress = ctx.autoSkillSlot === slotIdx;
         if (!manualPress && !autoPress) continue;
-        const skillId = this.activeSlots[slotIdx];
         const sk = getSkillDef(skillId);
         if (!sk) continue;
 
         const forcedAutoTarget = !manualPress && autoPress ? ctx.autoTarget ?? null : null;
         const isFinishTrigger =
           slotIdx === 0 && (forcedAutoTarget ? forcedAutoTarget.isBroken : hasBrokenEnemyNearby);
-        const ready = this.skillCooldowns[slotIdx] <= 0 || isFinishTrigger;
+        const cdInfo = this.getSkillCooldown(sk.id);
+        const ready = cdInfo.remain <= 0 || isFinishTrigger;
         if (!ready) continue;
 
         if (!isFinishTrigger && this.mp < sk.mpCost) {
@@ -692,9 +721,12 @@ export class Player extends Entity {
           this.mp = Math.max(0, this.mp - sk.mpCost);
           this.skillCooldowns[slotIdx] = sk.cooldown;
           this.skillMaxCooldowns[slotIdx] = sk.cooldown;
+          this.skillCooldownById.set(sk.id, sk.cooldown);
         } else {
-          this.skillCooldowns[slotIdx] = Math.min(sk.cooldown, 2.5);
+          const finCd = Math.min(sk.cooldown, 2.5);
+          this.skillCooldowns[slotIdx] = finCd;
           this.skillMaxCooldowns[slotIdx] = sk.cooldown;
+          this.skillCooldownById.set(sk.id, finCd);
         }
 
         this.markInCombat();
@@ -730,6 +762,59 @@ export class Player extends Entity {
         });
         castedSkill = true;
         break;
+      }
+
+      // Direct Quick-Slot Bar skill cast for unlocked Active Skills not currently in activeSlots[0..2]
+      if (!castedSkill && quickSkillId !== null && !this.activeSlots.includes(quickSkillId)) {
+        const sk = getSkillDef(quickSkillId);
+        if (sk && sk.kind === 'active' && sk.role === this.role && this.level >= sk.unlockLevel) {
+          const cdInfo = this.getSkillCooldown(sk.id);
+          if (cdInfo.remain <= 0) {
+            if (this.mp < sk.mpCost) {
+              actions.push({ type: 'no-mp', actor: this });
+              castedSkill = true;
+            } else {
+              this.mp = Math.max(0, this.mp - sk.mpCost);
+              this.skillCooldownById.set(sk.id, sk.cooldown);
+              this.markInCombat();
+              const isLongRangeSkill =
+                !this.isMeleeRole ||
+                sk.id === 'shadow_step' ||
+                sk.id === 'pukulan_tenaga_dalam' ||
+                sk.id === 'venom_fan';
+              const lockDist = (isLongRangeSkill ? 12.2 : 7.8) * this.attackRangeMult;
+              const { worldDir, dir8, target } = this.resolveLockedAttackDirection(
+                moveMag > 0.05 ? moveWorld : _zeroVec,
+                enemies,
+                camera,
+                lockDist,
+                false,
+                null,
+              );
+              this.attackCooldown = 0.3 / this.attackSpeedMult;
+              this.actionAnimTimer = 0.36;
+              this.attackFacingLockTimer = 0.3;
+              this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+
+              const targetPos = target
+                ? target.position.clone()
+                : this.position.clone().addScaledVector(worldDir, this.isMeleeRole ? 3.2 : 5.8);
+
+              actions.push({
+                type: 'class-skill',
+                actor: this,
+                slotIndex: 1,
+                skillId: sk.id,
+                origin: this.getProjectileOrigin(worldDir),
+                direction: worldDir,
+                direction8: dir8,
+                targetPos,
+                lockedTarget: null,
+              });
+              castedSkill = true;
+            }
+          }
+        }
       }
     }
 

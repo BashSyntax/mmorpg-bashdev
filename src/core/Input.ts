@@ -17,6 +17,7 @@ export class InputManager {
   private touchAttackHeld = false;
   private virtualAttackPressed = false;
   private readonly virtualSkillsPressed: [boolean, boolean, boolean] = [false, false, false];
+  private virtualSkillByIdPressed: string | null = null;
   private virtualDashPressed = false;
   private virtualInteractPressed = false;
   private pointerAttackEnabled = true;
@@ -105,6 +106,7 @@ export class InputManager {
     this.virtualSkillsPressed[0] = false;
     this.virtualSkillsPressed[1] = false;
     this.virtualSkillsPressed[2] = false;
+    this.virtualSkillByIdPressed = null;
     this.virtualDashPressed = false;
     this.virtualInteractPressed = false;
   };
@@ -216,6 +218,25 @@ export class InputManager {
     this.virtualSkillsPressed[slotIndex] = true;
   }
 
+  triggerVirtualSkillById(skillId: string): void {
+    this.virtualSkillByIdPressed = skillId;
+  }
+
+  consumeVirtualSkillById(): string | null {
+    const id = this.virtualSkillByIdPressed;
+    this.virtualSkillByIdPressed = null;
+    return id;
+  }
+
+  consumeQuickSlotKey(): 0 | 1 | 2 | 3 | 4 | null {
+    if (this.wasPressed('Digit1')) return 0;
+    if (this.wasPressed('Digit2')) return 1;
+    if (this.wasPressed('Digit3')) return 2;
+    if (this.wasPressed('Digit4')) return 3;
+    if (this.wasPressed('Digit5')) return 4;
+    return null;
+  }
+
   triggerVirtualDash(): void {
     this.virtualDashPressed = true;
   }
@@ -276,6 +297,7 @@ export class InputManager {
     this.virtualSkillsPressed[0] = false;
     this.virtualSkillsPressed[1] = false;
     this.virtualSkillsPressed[2] = false;
+    this.virtualSkillByIdPressed = null;
     this.virtualDashPressed = false;
     this.virtualInteractPressed = false;
   }

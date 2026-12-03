@@ -18,6 +18,7 @@ import {
   type PBRPixelTileset,
 } from './EnvironmentTexturePainter';
 import { generateVfxAssets, type VfxAssets } from './VfxTexturePainter';
+import { EnvironmentAssetLoader } from '../world/EnvironmentAssetLoader';
 import type { JobType } from '../systems/SkillsSystem';
 
 export type {
@@ -54,6 +55,7 @@ export interface GameAssets {
     minotaur: CharacterAtlasSet;
   };
   env: EnvironmentAssets;
+  envManual: EnvironmentAssetLoader;
   vfx: VfxAssets;
 }
 
@@ -79,6 +81,7 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
   };
 
   const loaderOpts = { manager };
+  const envManual = new EnvironmentAssetLoader();
   const [warrior, mage, archer, silat, support, assassin, goblin, minotaur] = await Promise.all([
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.warrior, createKnightAtlasSet64, loaderOpts),
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.mage, createMageAtlasSet64, loaderOpts),
@@ -88,6 +91,7 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.assassin, createArcherAtlasSet64, loaderOpts),
     loadCharacterAtlasSet('goblin', createGoblinAtlasSet64, loaderOpts),
     loadCharacterAtlasSet('boss-orc-horn', createMinotaurAtlasSet128, loaderOpts),
+    envManual.preloadAll(),
   ]);
 
   callbacks?.onProceduralStart?.();
@@ -104,6 +108,7 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
       minotaur,
     },
     env: generateEnvironmentAssets(),
+    envManual,
     vfx: generateVfxAssets(),
   };
 }

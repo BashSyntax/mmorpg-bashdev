@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
 import type { DayNightState } from '../systems/DayNightCycle';
+import {
+  resolveEnvSpriteDirection8,
+  type DirectionalEnvSprite,
+} from './EnvironmentAssetLoader';
 import { buildGrandAetheriaTown } from './TownBuilder';
 
 export type PortalDirection = 'north' | 'east' | 'south' | 'west';
@@ -302,13 +306,13 @@ interface BrazierAnim {
   fireMesh: THREE.Mesh;
   fireMat: THREE.MeshBasicMaterial;
   fireTex: THREE.CanvasTexture;
-  coalMat: THREE.MeshBasicMaterial;
+  coalMat?: THREE.MeshBasicMaterial;
   light: THREE.PointLight;
   phase: number;
 }
 
 interface LanternAnim {
-  glassMat: THREE.MeshStandardMaterial;
+  glassMat?: THREE.MeshStandardMaterial;
   light: THREE.PointLight;
   phase: number;
   alwaysWarm?: boolean;
@@ -383,6 +387,11 @@ export class WorldManager {
   private readonly footprints: FootprintItem[] = [];
 
   private billboardProps: THREE.Mesh[] = [];
+  private directionalEnvSprites: DirectionalEnvSprite[] = [];
+  private lastEnvDirCamYaw = Number.NaN;
+  private lastEnvDirCamX = Number.NaN;
+  private lastEnvDirCamZ = Number.NaN;
+  private readonly tmpCamForward = new THREE.Vector3();
   private swayingFoliage: Array<{ mesh: THREE.Mesh; phase: number; amp: number }> = [];
   private braziers: BrazierAnim[] = [];
   private lanterns: LanternAnim[] = [];
@@ -451,6 +460,10 @@ export class WorldManager {
     this.portals = [];
     this.minimapBuildings = [];
     this.billboardProps = [];
+    this.directionalEnvSprites = [];
+    this.lastEnvDirCamYaw = Number.NaN;
+    this.lastEnvDirCamX = Number.NaN;
+    this.lastEnvDirCamZ = Number.NaN;
     this.swayingFoliage = [];
     this.braziers = [];
     this.lanterns = [];
@@ -471,6 +484,7 @@ export class WorldManager {
         boxObstacles: this.boxObstacles,
         minimapBuildings: this.minimapBuildings,
         billboardProps: this.billboardProps,
+        directionalEnvSprites: this.directionalEnvSprites,
         swayingFoliage: this.swayingFoliage,
         lanterns: this.lanterns,
         setFountainWaterMat: (m) => {
@@ -518,28 +532,45 @@ export class WorldManager {
   // (0, -1) EMERALD MEADOW — 140×140 LV. 1-10 SUNLIT GRASSLANDS
   // ============================================================================
   private buildEmeraldMeadow(zg: THREE.Group): void {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
-      makeTilesetMaterial(this.assets.env.grassTileset, 0.07, 0.94, 0.02),
-    );
+    const envManual = this.assets.envManual;
+    const groundMat =
+      envManual.createTiledMaterial('ground', 'meadow-grass', 50, 50, {
+        roughness: 0.94,
+        metalness: 0.02,
+      }) ?? makeTilesetMaterial(this.assets.env.grassTileset, 0.07, 0.94, 0.02);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     zg.add(ground);
 
     // Winding Dirt Hunting Trails branching from South Town Gate
-    const dirtMat = makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.08, 0.95, 0.02);
-    const trailMain = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.05, 118), dirtMat);
+    const makeDirtMat = (w: number, d: number) =>
+      envManual.createTiledMaterial('ground', 'dirt-path', w / 4.2, d / 4.2, {
+        roughness: 0.95,
+        metalness: 0.02,
+      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.08, 0.95, 0.02);
+
+    const trailMain = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 0.05, 118),
+      makeDirtMat(6.8, 118),
+    );
     trailMain.position.set(0, 0.025, 4);
     trailMain.receiveShadow = true;
     zg.add(trailMain);
 
-    const trailCross = new THREE.Mesh(new THREE.BoxGeometry(88, 0.05, 5.6), dirtMat);
+    const trailCross = new THREE.Mesh(
+      new THREE.BoxGeometry(88, 0.05, 5.6),
+      makeDirtMat(88, 5.6),
+    );
     trailCross.position.set(0, 0.025, -8);
     trailCross.receiveShadow = true;
     zg.add(trailCross);
 
-    // Sparkling Meadow Pond with Reeds in West Clearing (-26, 8)
-    const pondBank = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.6, 0.08, 22), dirtMat);
+    // Sparkling Meadow Pond with Reeds in West Clearing (-28, 10)
+    const pondBank = new THREE.Mesh(
+      new THREE.CylinderGeometry(11.5, 12.6, 0.08, 22),
+      makeDirtMat(24, 24),
+    );
     pondBank.position.set(-28, 0.03, 10);
     pondBank.receiveShadow = true;
     zg.add(pondBank);
@@ -554,6 +585,9 @@ export class WorldManager {
     pondWater.position.set(-28, 0.09, 10);
     zg.add(pondWater);
     this.obstacles.push({ x: -28, z: 10, radius: 9.2 });
+
+    // Pond-Edge Reeds ringing the shoreline (uses public/environment/plants/reeds.png if present)
+    this.addPondReeds(zg, -28, 10, 10.2, 14);
 
     // Wooden Pasture Fences near South Entrance & East Glade
     this.addWoodenFenceRow(zg, -18, 42, 6, 0);
@@ -570,10 +604,24 @@ export class WorldManager {
       [73.5, 2.8, 0, 7, 5.6, 150],
     ]);
 
-    // Instanced Mossy Boulders & Trees + Wildflowers for 60 FPS
-    this.addInstancedBoulders(zg, 26, 1103, 14, 62, (x, z) => Math.hypot(x + 28, z - 10) < 13);
-    this.addInstancedTrees(zg, 46, 2207, '#2d7a3c', '#3c994a', (x, z) =>
-      Math.abs(x) < 9 || Math.hypot(x + 28, z - 10) < 13,
+    // Mossy Boulders, Oak/Pine Trees & Wildflowers (2.5D PNG sprites with seamless 3D fallback)
+    this.addInstancedBoulders(
+      zg,
+      26,
+      1103,
+      14,
+      62,
+      (x, z) => Math.hypot(x + 28, z - 10) < 13,
+      'mossy-boulder',
+    );
+    this.addInstancedTrees(
+      zg,
+      46,
+      2207,
+      '#2d7a3c',
+      '#3c994a',
+      (x, z) => Math.abs(x) < 9 || Math.hypot(x + 28, z - 10) < 13,
+      ['oak-tree', 'pine-tree'],
     );
     this.addWildFoliage(zg, 110, 7011, 62);
   }
@@ -582,70 +630,136 @@ export class WorldManager {
   // (1, 0) WHISPERING WOODS — 140×140 LV. 11-20 AUTUMN & EMERALD FOREST
   // ============================================================================
   private buildWhisperingWoods(zg: THREE.Group): void {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
-      makeTilesetMaterial(this.assets.env.grassTileset, 0.08, 0.94, 0.02, '#6d966d'),
-    );
+    const envManual = this.assets.envManual;
+    const groundMat =
+      envManual.createTiledMaterial('ground', 'woods-floor', 50, 50, {
+        roughness: 0.94,
+        metalness: 0.02,
+      }) ?? makeTilesetMaterial(this.assets.env.grassTileset, 0.08, 0.94, 0.02, '#6d966d');
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     zg.add(ground);
 
     // Mossy Forest Path from West Town Gate to Deep Ancient Shrine
-    const pathMat = makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.88, 0.05, '#869982');
-    const pathEW = new THREE.Mesh(new THREE.BoxGeometry(114, 0.05, 6.4), pathMat);
+    const makePathMat = (w: number, d: number) =>
+      envManual.createTiledMaterial('ground', ['stone-path', 'town-cobble'], w / 4.0, d / 4.0, {
+        tintHex: '#b8ccb4',
+        roughness: 0.88,
+        metalness: 0.04,
+      }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.88, 0.05, '#869982');
+
+    const pathEW = new THREE.Mesh(new THREE.BoxGeometry(114, 0.05, 6.4), makePathMat(114, 6.4));
     pathEW.position.set(-4, 0.025, 0);
     pathEW.receiveShadow = true;
     zg.add(pathEW);
 
-    const centralGlade = new THREE.Mesh(new THREE.CylinderGeometry(16.5, 17.5, 0.08, 24), pathMat);
+    const centralGlade = new THREE.Mesh(
+      new THREE.CylinderGeometry(16.5, 17.5, 0.08, 24),
+      makePathMat(34, 34),
+    );
     centralGlade.position.set(10, 0.04, 0);
     centralGlade.receiveShadow = true;
     zg.add(centralGlade);
 
     // Ancient Carved Rune Monoliths around the Central Woodland Shrine
-    this.addAncientPillars(zg, [
-      { x: -4, z: -14, h: 4.8 },
-      { x: 24, z: -14, h: 5.0 },
-      { x: -4, z: 14, h: 4.6 },
-      { x: 24, z: 14, h: 4.8 },
-      { x: 42, z: -26, h: 5.2 },
-      { x: 42, z: 26, h: 5.2 },
-    ]);
+    this.addAncientPillars(
+      zg,
+      [
+        { x: -4, z: -14, h: 4.8 },
+        { x: 24, z: -14, h: 5.0 },
+        { x: -4, z: 14, h: 4.6 },
+        { x: 24, z: 14, h: 4.8 },
+        { x: 42, z: -26, h: 5.2 },
+        { x: 42, z: 26, h: 5.2 },
+      ],
+      ['stone-monolith'],
+    );
 
-    // Glowing Forest Mushrooms & Fallen Mossy Logs
+    // Glowing Forest Mushrooms & Fallen Mossy Logs (auto-swaps to fallen-log.png & glowing-mushroom.png)
     const rand = makeSeededRand(4419);
-    const logGeo = new THREE.CylinderGeometry(0.65, 0.72, 5.4, 8);
-    logGeo.rotateZ(Math.PI / 2);
-    const logMat = new THREE.MeshStandardMaterial({ color: '#4f3a26', roughness: 0.92 });
-    const mushCapGeo = new THREE.ConeGeometry(0.45, 0.32, 7);
-    const mushCapMat = new THREE.MeshBasicMaterial({ color: '#5effc9' });
-    const logInst = new THREE.InstancedMesh(logGeo, logMat, 14);
-    const mushInst = new THREE.InstancedMesh(mushCapGeo, mushCapMat, 36);
+    const manualLog = envManual.createSharedSpriteTemplate({
+      category: 'props',
+      name: 'fallen-log',
+      baseHeight: 2.0,
+      baseShadowRadius: 1.55,
+      shadowOpacity: 0.34,
+    });
+    const manualMush = envManual.createSharedSpriteTemplate({
+      category: 'plants',
+      name: 'glowing-mushroom',
+      baseHeight: 1.15,
+      baseShadowRadius: 0.45,
+      shadowOpacity: 0.25,
+      emissive: '#38ffd0',
+      emissiveIntensity: 0.32,
+    });
+
+    const logGeo = manualLog ? null : new THREE.CylinderGeometry(0.65, 0.72, 5.4, 8);
+    if (logGeo) logGeo.rotateZ(Math.PI / 2);
+    const logMat = manualLog
+      ? null
+      : new THREE.MeshStandardMaterial({ color: '#4f3a26', roughness: 0.92 });
+    const logInst = logGeo && logMat ? new THREE.InstancedMesh(logGeo, logMat, 14) : null;
+
+    const mushCapGeo = manualMush ? null : new THREE.ConeGeometry(0.45, 0.32, 7);
+    const mushCapMat = manualMush ? null : new THREE.MeshBasicMaterial({ color: '#5effc9' });
+    const mushInst =
+      mushCapGeo && mushCapMat ? new THREE.InstancedMesh(mushCapGeo, mushCapMat, 36) : null;
     const dummy = new THREE.Object3D();
 
+    let logsPlaced = 0;
     for (let i = 0; i < 14; i++) {
       const lx = -48 + rand() * 98;
       const lz = -54 + rand() * 108;
       if (Math.abs(lz) < 8) continue;
-      dummy.position.set(lx, 0.48, lz);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      dummy.scale.setScalar(0.85 + rand() * 0.45);
-      dummy.updateMatrix();
-      logInst.setMatrixAt(i, dummy.matrix);
+      const rot = rand() * Math.PI;
+      const sc = 0.85 + rand() * 0.45;
+      if (manualLog) {
+        const built = manualLog.spawn(lx, lz, sc, 0.02, rot * 2);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+      } else if (logInst) {
+        dummy.position.set(lx, 0.48, lz);
+        dummy.rotation.set(0, rot, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        logInst.setMatrixAt(logsPlaced, dummy.matrix);
+      }
       this.obstacles.push({ x: lx, z: lz, radius: 1.5 });
+      logsPlaced++;
     }
+
     for (let i = 0; i < 36; i++) {
       const mx = -54 + rand() * 108;
       const mz = -56 + rand() * 112;
-      dummy.position.set(mx, 0.34, mz);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      dummy.scale.setScalar(0.75 + rand() * 0.8);
-      dummy.updateMatrix();
-      mushInst.setMatrixAt(i, dummy.matrix);
+      const rot = rand() * Math.PI;
+      const sc = 0.75 + rand() * 0.8;
+      if (manualMush) {
+        const built = manualMush.spawn(mx, mz, sc, 0.02, rot * 2);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+      } else if (mushInst) {
+        dummy.position.set(mx, 0.34, mz);
+        dummy.rotation.set(0, rot, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        mushInst.setMatrixAt(i, dummy.matrix);
+      }
     }
-    logInst.castShadow = true;
-    logInst.receiveShadow = true;
-    zg.add(logInst, mushInst);
+    if (logInst) {
+      logInst.count = logsPlaced;
+      logInst.castShadow = true;
+      logInst.receiveShadow = true;
+      zg.add(logInst);
+    }
+    if (mushInst) {
+      zg.add(mushInst);
+    }
 
     this.addLanternPost(zg, -52, -4.5, 0);
     this.addLanternPost(zg, -52, 4.5, 1);
@@ -656,10 +770,34 @@ export class WorldManager {
       [0, 3.0, 73.5, 152, 6.0, 7],
     ]);
 
-    // Multi-tone Deep Green & Autumn Amber Forest Canopy (Instanced for 60 FPS)
-    this.addInstancedTrees(zg, 42, 3301, '#1d5c3a', '#2c7d4b', (x, z) => Math.abs(z) < 9 && x < 26);
-    this.addInstancedTrees(zg, 26, 3389, '#a65424', '#d47f2a', (x, z) => Math.abs(z) < 9 && x < 26);
-    this.addInstancedBoulders(zg, 22, 3411, 16, 62, (_x, z) => Math.abs(z) < 8);
+    // Multi-tone Deep Green & Autumn Amber Forest Canopy
+    this.addInstancedTrees(
+      zg,
+      42,
+      3301,
+      '#1d5c3a',
+      '#2c7d4b',
+      (x, z) => Math.abs(z) < 9 && x < 26,
+      ['pine-tree'],
+    );
+    this.addInstancedTrees(
+      zg,
+      26,
+      3389,
+      '#a65424',
+      '#d47f2a',
+      (x, z) => Math.abs(z) < 9 && x < 26,
+      ['autumn-tree'],
+    );
+    this.addInstancedBoulders(
+      zg,
+      22,
+      3411,
+      16,
+      62,
+      (_x, z) => Math.abs(z) < 8,
+      'mossy-boulder',
+    );
     this.addWildFoliage(zg, 95, 8831, 62);
   }
 
@@ -667,23 +805,38 @@ export class WorldManager {
   // (0, 1) CRIMSON RUINS — 140×140 LV. 21-30 WARLORD STRONGHOLD (BOSS ZONE)
   // ============================================================================
   private buildCrimsonRuins(zg: THREE.Group): void {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
-      makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.12, 0.94, 0.05, '#59423d'),
-    );
+    const envManual = this.assets.envManual;
+    const groundMat =
+      envManual.createTiledMaterial('ground', 'ruins-basalt', 50, 50, {
+        roughness: 0.94,
+        metalness: 0.04,
+      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.12, 0.94, 0.05, '#59423d');
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     zg.add(ground);
 
     // Grand Circular Warlord Boss Arena at (0, 14) with Glowing Crimson Runes
-    const arenaMat = makeTilesetMaterial(this.assets.env.cobbleTileset, 0.13, 0.85, 0.08, '#665350');
-    const bossArena = new THREE.Mesh(new THREE.CylinderGeometry(20, 21.5, 0.12, 28), arenaMat);
+    const makeArenaMat = (w: number, d: number) =>
+      envManual.createTiledMaterial('ground', ['stone-path', 'ruins-basalt'], w / 4.2, d / 4.2, {
+        tintHex: '#8d7572',
+        roughness: 0.85,
+        metalness: 0.07,
+      }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.13, 0.85, 0.08, '#665350');
+
+    const bossArena = new THREE.Mesh(
+      new THREE.CylinderGeometry(20, 21.5, 0.12, 28),
+      makeArenaMat(42, 42),
+    );
     bossArena.position.set(0, 0.06, 14);
     bossArena.receiveShadow = true;
     zg.add(bossArena);
 
     // Cracked Basalt Road from North Town Gate straight to the Boss Arena
-    const roadN = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.06, 66), arenaMat);
+    const roadN = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 0.06, 66),
+      makeArenaMat(7.2, 66),
+    );
     roadN.position.set(0, 0.03, -32);
     roadN.receiveShadow = true;
     zg.add(roadN);
@@ -702,19 +855,28 @@ export class WorldManager {
     zg.add(bossRune);
 
     // Broken Stone Pillars & Ruined Wall Segments framing the Boss Arena & Stronghold
-    this.addAncientPillars(zg, [
-      { x: -18, z: -2, h: 5.2 },
-      { x: 18, z: -2, h: 5.2 },
-      { x: -18, z: 30, h: 5.4 },
-      { x: 18, z: 30, h: 5.4 },
-      { x: -38, z: -24, h: 4.5 },
-      { x: 38, z: -24, h: 4.5 },
-      { x: -38, z: 36, h: 4.2 },
-      { x: 38, z: 36, h: 4.2 },
-    ]);
+    this.addAncientPillars(
+      zg,
+      [
+        { x: -18, z: -2, h: 5.2 },
+        { x: 18, z: -2, h: 5.2 },
+        { x: -18, z: 30, h: 5.4 },
+        { x: 18, z: 30, h: 5.4 },
+        { x: -38, z: -24, h: 4.5 },
+        { x: 38, z: -24, h: 4.5 },
+        { x: -38, z: 36, h: 4.2 },
+        { x: 38, z: 36, h: 4.2 },
+      ],
+      ['ruined-pillar'],
+    );
 
     // Ruined fortress wall fragments
-    const ruinWallMat = makeTilesetMaterial(this.assets.env.cliffWallTileset, 0.14, 0.9, 0.06, '#5c4946');
+    const ruinWallMat =
+      envManual.createTiledMaterial('buildings', ['ruined-wall', 'stone-wall'], 3.5, 1.0, {
+        tintHex: '#8c7572',
+        roughness: 0.9,
+        metalness: 0.05,
+      }) ?? makeTilesetMaterial(this.assets.env.cliffWallTileset, 0.14, 0.9, 0.06, '#5c4946');
     const ruinWalls: Array<[number, number, number, number]> = [
       [-30, -38, 12, 2.0],
       [30, -38, 12, 2.0],
@@ -747,39 +909,69 @@ export class WorldManager {
       [6, -38],
     ]);
 
-    this.addCliffBlocks(zg, [
-      [-73.5, 3.6, 0, 7, 7.2, 150],
-      [73.5, 3.6, 0, 7, 7.2, 150],
-      [0, 3.8, 73.5, 152, 7.6, 7],
-    ]);
+    this.addCliffBlocks(
+      zg,
+      [
+        [-73.5, 3.6, 0, 7, 7.2, 150],
+        [73.5, 3.6, 0, 7, 7.2, 150],
+        [0, 3.8, 73.5, 152, 7.6, 7],
+      ],
+      ['ruined-wall', 'stone-wall'],
+    );
 
     // Scorched Trees & Basalt Boulders
-    this.addInstancedTrees(zg, 26, 5501, '#3b2926', '#523832', (x, z) =>
-      Math.hypot(x, z - 14) < 25 || Math.abs(x) < 10,
+    this.addInstancedTrees(
+      zg,
+      26,
+      5501,
+      '#3b2926',
+      '#523832',
+      (x, z) => Math.hypot(x, z - 14) < 25 || Math.abs(x) < 10,
+      ['scorched-tree'],
     );
-    this.addInstancedBoulders(zg, 30, 5603, 24, 64, (x, z) => Math.hypot(x, z - 14) < 24);
+    this.addInstancedBoulders(
+      zg,
+      30,
+      5603,
+      24,
+      64,
+      (x, z) => Math.hypot(x, z - 14) < 24,
+      'highland-crag',
+    );
   }
 
   // ============================================================================
   // (-1, 0) MISTY HIGHLANDS — 140×140 LV. 31-40 CRYSTAL PEAKS (BOSS ZONE)
   // ============================================================================
   private buildMistyHighlands(zg: THREE.Group): void {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(200, 200),
-      makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.9, 0.08, '#6e7794'),
-    );
+    const envManual = this.assets.envManual;
+    const groundMat =
+      envManual.createTiledMaterial('ground', 'highlands-rock', 50, 50, {
+        roughness: 0.9,
+        metalness: 0.06,
+      }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.9, 0.08, '#6e7794');
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     zg.add(ground);
 
-    const ridgeMat = makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.1, 0.9, 0.06, '#7f89a6');
-    const roadE = new THREE.Mesh(new THREE.BoxGeometry(66, 0.06, 7.0), ridgeMat);
+    const makeRidgeMat = (w: number, d: number) =>
+      envManual.createTiledMaterial('ground', ['stone-path', 'highlands-rock'], w / 4.2, d / 4.2, {
+        tintHex: '#a5b2d6',
+        roughness: 0.9,
+        metalness: 0.05,
+      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.1, 0.9, 0.06, '#7f89a6');
+
+    const roadE = new THREE.Mesh(new THREE.BoxGeometry(66, 0.06, 7.0), makeRidgeMat(66, 7.0));
     roadE.position.set(32, 0.03, 0);
     roadE.receiveShadow = true;
     zg.add(roadE);
 
     // Highland Guardian Boss Sanctum Arena at (-18, 0)
-    const sanctum = new THREE.Mesh(new THREE.CylinderGeometry(20, 21.5, 0.12, 28), ridgeMat);
+    const sanctum = new THREE.Mesh(
+      new THREE.CylinderGeometry(20, 21.5, 0.12, 28),
+      makeRidgeMat(42, 42),
+    );
     sanctum.position.set(-18, 0.06, 0);
     sanctum.receiveShadow = true;
     zg.add(sanctum);
@@ -797,56 +989,101 @@ export class WorldManager {
     ring.position.set(-18, 0.14, 0);
     zg.add(ring);
 
-    // Instanced Glowing Cyan & Amethyst Crystal Clusters across the Highlands
-    const crystalGeo = new THREE.OctahedronGeometry(0.95, 0);
-    crystalGeo.scale(0.72, 2.35, 0.72);
-    const amethystMat = new THREE.MeshStandardMaterial({
-      color: '#a57cff',
-      emissive: new THREE.Color('#6b3fd9'),
-      emissiveIntensity: 0.72,
-      roughness: 0.22,
-      metalness: 0.25,
+    // Glowing Cyan & Amethyst Crystal Clusters across the Highlands
+    // (auto-swaps to public/environment/rocks/crystal-cluster.png if present)
+    const manualCrystalA = envManual.createSharedSpriteTemplate({
+      category: 'rocks',
+      name: 'crystal-cluster',
+      baseHeight: 3.5,
+      baseShadowRadius: 1.05,
+      shadowOpacity: 0.34,
+      emissive: '#6b3fd9',
+      emissiveIntensity: 0.25,
     });
-    const cyanMat = new THREE.MeshStandardMaterial({
-      color: '#6ce8ff',
-      emissive: new THREE.Color('#1c94c9'),
-      emissiveIntensity: 0.72,
-      roughness: 0.22,
-      metalness: 0.25,
+    const manualCrystalB = envManual.createSharedSpriteTemplate({
+      category: 'rocks',
+      name: 'crystal-cluster',
+      baseHeight: 3.5,
+      baseShadowRadius: 1.05,
+      shadowOpacity: 0.34,
+      tintHex: '#d8f8ff',
+      emissive: '#1c94c9',
+      emissiveIntensity: 0.28,
     });
 
     const rand = makeSeededRand(9901);
-    const cInstA = new THREE.InstancedMesh(crystalGeo, amethystMat, 22);
-    const cInstB = new THREE.InstancedMesh(crystalGeo, cyanMat, 22);
+    let cInstA: THREE.InstancedMesh | null = null;
+    let cInstB: THREE.InstancedMesh | null = null;
     const dummy = new THREE.Object3D();
 
+    if (!manualCrystalA || !manualCrystalB) {
+      const crystalGeo = new THREE.OctahedronGeometry(0.95, 0);
+      crystalGeo.scale(0.72, 2.35, 0.72);
+      const amethystMat = new THREE.MeshStandardMaterial({
+        color: '#a57cff',
+        emissive: new THREE.Color('#6b3fd9'),
+        emissiveIntensity: 0.72,
+        roughness: 0.22,
+        metalness: 0.25,
+      });
+      const cyanMat = new THREE.MeshStandardMaterial({
+        color: '#6ce8ff',
+        emissive: new THREE.Color('#1c94c9'),
+        emissiveIntensity: 0.72,
+        roughness: 0.22,
+        metalness: 0.25,
+      });
+      cInstA = new THREE.InstancedMesh(crystalGeo, amethystMat, 22);
+      cInstB = new THREE.InstancedMesh(crystalGeo, cyanMat, 22);
+    }
+
     for (let i = 0; i < 22; i++) {
-      for (const inst of [cInstA, cInstB]) {
+      for (let variant = 0; variant < 2; variant++) {
         let cx = -58 + rand() * 114;
         let cz = -58 + rand() * 116;
         if (Math.hypot(cx + 18, cz) < 23 || (Math.abs(cz) < 9 && cx > 0)) {
           cz = cz >= 0 ? 32 + rand() * 24 : -32 - rand() * 24;
         }
         const s = 0.85 + rand() * 1.1;
-        dummy.position.set(cx, 1.5 * s, cz);
-        dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI, (rand() - 0.5) * 0.25);
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
+        const rx = (rand() - 0.5) * 0.25;
+        const ry = rand() * Math.PI;
+        const rz = (rand() - 0.5) * 0.25;
+
+        const tpl = variant === 0 ? manualCrystalA : manualCrystalB;
+        if (tpl) {
+          const built = tpl.spawn(cx, cz, s, 0.02, ry * 2);
+          zg.add(built.mesh);
+          if (built.shadowMesh) zg.add(built.shadowMesh);
+          this.billboardProps.push(built.mesh);
+          if (built.directional) this.directionalEnvSprites.push(built.directional);
+        } else {
+          const inst = variant === 0 ? cInstA! : cInstB!;
+          dummy.position.set(cx, 1.5 * s, cz);
+          dummy.rotation.set(rx, ry, rz);
+          dummy.scale.setScalar(s);
+          dummy.updateMatrix();
+          inst.setMatrixAt(i, dummy.matrix);
+        }
         this.obstacles.push({ x: cx, z: cz, radius: 0.9 * s });
       }
     }
-    cInstA.castShadow = true;
-    cInstB.castShadow = true;
-    zg.add(cInstA, cInstB);
+    if (cInstA && cInstB) {
+      cInstA.castShadow = true;
+      cInstB.castShadow = true;
+      zg.add(cInstA, cInstB);
+    }
 
     // Ancient Highland Shrines around the Boss Sanctum
-    this.addAncientPillars(zg, [
-      { x: -34, z: -14, h: 5.5 },
-      { x: -34, z: 14, h: 5.5 },
-      { x: -2, z: -14, h: 5.0 },
-      { x: -2, z: 14, h: 5.0 },
-    ]);
+    this.addAncientPillars(
+      zg,
+      [
+        { x: -34, z: -14, h: 5.5 },
+        { x: -34, z: 14, h: 5.5 },
+        { x: -2, z: -14, h: 5.0 },
+        { x: -2, z: 14, h: 5.0 },
+      ],
+      ['highland-shrine', 'stone-monolith'],
+    );
 
     this.addCliffBlocks(zg, [
       [-73.5, 4.2, 0, 7, 8.4, 150],
@@ -854,15 +1091,97 @@ export class WorldManager {
       [0, 3.6, 73.5, 152, 7.2, 7],
     ]);
 
-    this.addInstancedTrees(zg, 28, 7711, '#335263', '#466f82', (x, z) =>
-      Math.hypot(x + 18, z) < 24 || (Math.abs(z) < 9 && x > 0),
+    this.addInstancedTrees(
+      zg,
+      28,
+      7711,
+      '#335263',
+      '#466f82',
+      (x, z) => Math.hypot(x + 18, z) < 24 || (Math.abs(z) < 9 && x > 0),
+      ['highland-pine'],
     );
-    this.addInstancedBoulders(zg, 28, 7793, 24, 62, (x, z) => Math.hypot(x + 18, z) < 23);
+    this.addInstancedBoulders(
+      zg,
+      28,
+      7793,
+      24,
+      62,
+      (x, z) => Math.hypot(x + 18, z) < 23,
+      'highland-crag',
+    );
   }
 
   // ============================================================================
   // SHARED INSTANCED SCENERY & GLOWING DIRECTIONAL PORTALS
   // ============================================================================
+  private addPondReeds(
+    zg: THREE.Group,
+    cx: number,
+    cz: number,
+    radius: number,
+    count: number,
+  ): void {
+    const manualReeds = this.assets.envManual.createSharedSpriteTemplate({
+      category: 'plants',
+      name: 'reeds',
+      baseHeight: 1.65,
+      baseShadowRadius: 0.42,
+      shadowOpacity: 0.24,
+    });
+    const rand = makeSeededRand(6143);
+
+    if (manualReeds) {
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.22;
+        const r = radius + (rand() - 0.5) * 1.1;
+        const rx = cx + Math.cos(ang) * r;
+        const rz = cz + Math.sin(ang) * r;
+        const sc = 0.85 + rand() * 0.4;
+        const built = manualReeds.spawn(rx, rz, sc, 0.03, ang);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+        this.swayingFoliage.push({ mesh: built.mesh, phase: rand() * Math.PI * 2, amp: 0.045 });
+      }
+      return;
+    }
+
+    // Lightweight procedural 3D reed stalks fallback
+    const stalkGeo = new THREE.CylinderGeometry(0.04, 0.06, 1.35, 5);
+    const stalkMat = new THREE.MeshStandardMaterial({ color: '#3c7a38', roughness: 0.9 });
+    const tipGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.3, 5);
+    const tipMat = new THREE.MeshStandardMaterial({ color: '#6b4226', roughness: 0.92 });
+    const stalkInst = new THREE.InstancedMesh(stalkGeo, stalkMat, count * 3);
+    const tipInst = new THREE.InstancedMesh(tipGeo, tipMat, count);
+    const dummy = new THREE.Object3D();
+
+    let sIdx = 0;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.22;
+      const r = radius + (rand() - 0.5) * 1.1;
+      const bx = cx + Math.cos(ang) * r;
+      const bz = cz + Math.sin(ang) * r;
+      for (let k = 0; k < 3; k++) {
+        const ox = bx + (rand() - 0.5) * 0.55;
+        const oz = bz + (rand() - 0.5) * 0.55;
+        const hSc = 0.75 + rand() * 0.5;
+        dummy.position.set(ox, 0.65 * hSc, oz);
+        dummy.rotation.set((rand() - 0.5) * 0.16, rand() * Math.PI, (rand() - 0.5) * 0.16);
+        dummy.scale.set(1, hSc, 1);
+        dummy.updateMatrix();
+        stalkInst.setMatrixAt(sIdx++, dummy.matrix);
+        if (k === 0) {
+          dummy.position.set(ox, 1.2 * hSc, oz);
+          dummy.scale.setScalar(1);
+          dummy.updateMatrix();
+          tipInst.setMatrixAt(i, dummy.matrix);
+        }
+      }
+    }
+    zg.add(stalkInst, tipInst);
+  }
+
   private addInstancedTrees(
     zg: THREE.Group,
     count: number,
@@ -870,19 +1189,40 @@ export class WorldManager {
     colorDark: string,
     colorLight: string,
     excludeFn: (x: number, z: number) => boolean,
+    spriteNames: readonly string[] = ['oak-tree', 'pine-tree'],
   ): void {
     const rand = makeSeededRand(seed);
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 2.6, 7);
-    const crownLowerGeo = new THREE.ConeGeometry(2.2, 3.4, 8);
-    const crownUpperGeo = new THREE.ConeGeometry(1.55, 2.8, 8);
+    const envManual = this.assets.envManual;
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#4d311b', roughness: 0.92 });
-    const crownMatA = new THREE.MeshStandardMaterial({ color: colorDark, roughness: 0.88 });
-    const crownMatB = new THREE.MeshStandardMaterial({ color: colorLight, roughness: 0.86 });
+    // Collect any available manual 2.5D tree sprite templates for this biome
+    const manualTemplates = spriteNames
+      .map((name) =>
+        envManual.createSharedSpriteTemplate({
+          category: 'trees',
+          name,
+          baseHeight: 6.4,
+          baseShadowRadius: 1.75,
+          shadowOpacity: 0.34,
+        }),
+      )
+      .filter((t): t is NonNullable<typeof t> => t !== null);
 
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const crownsA = new THREE.InstancedMesh(crownLowerGeo, crownMatA, count);
-    const crownsB = new THREE.InstancedMesh(crownUpperGeo, crownMatB, count);
+    let trunks: THREE.InstancedMesh | null = null;
+    let crownsA: THREE.InstancedMesh | null = null;
+    let crownsB: THREE.InstancedMesh | null = null;
+    if (manualTemplates.length === 0) {
+      const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 2.6, 7);
+      const crownLowerGeo = new THREE.ConeGeometry(2.2, 3.4, 8);
+      const crownUpperGeo = new THREE.ConeGeometry(1.55, 2.8, 8);
+
+      const trunkMat = new THREE.MeshStandardMaterial({ color: '#4d311b', roughness: 0.92 });
+      const crownMatA = new THREE.MeshStandardMaterial({ color: colorDark, roughness: 0.88 });
+      const crownMatB = new THREE.MeshStandardMaterial({ color: colorLight, roughness: 0.86 });
+
+      trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+      crownsA = new THREE.InstancedMesh(crownLowerGeo, crownMatA, count);
+      crownsB = new THREE.InstancedMesh(crownUpperGeo, crownMatB, count);
+    }
     const dummy = new THREE.Object3D();
 
     let placed = 0;
@@ -896,30 +1236,42 @@ export class WorldManager {
       const sc = 0.85 + rand() * 0.55;
       const rot = rand() * Math.PI * 2;
 
-      dummy.position.set(tx, 1.3 * sc, tz);
-      dummy.rotation.set(0, rot, 0);
-      dummy.scale.setScalar(sc);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(placed, dummy.matrix);
+      if (manualTemplates.length > 0) {
+        const tpl = manualTemplates[placed % manualTemplates.length];
+        const built = tpl.spawn(tx, tz, sc, 0.02, rot);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+        this.swayingFoliage.push({ mesh: built.mesh, phase: rot, amp: 0.014 });
+      } else if (trunks && crownsA && crownsB) {
+        dummy.position.set(tx, 1.3 * sc, tz);
+        dummy.rotation.set(0, rot, 0);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(placed, dummy.matrix);
 
-      dummy.position.set(tx, 3.6 * sc, tz);
-      dummy.updateMatrix();
-      crownsA.setMatrixAt(placed, dummy.matrix);
+        dummy.position.set(tx, 3.6 * sc, tz);
+        dummy.updateMatrix();
+        crownsA.setMatrixAt(placed, dummy.matrix);
 
-      dummy.position.set(tx, 5.4 * sc, tz);
-      dummy.updateMatrix();
-      crownsB.setMatrixAt(placed, dummy.matrix);
+        dummy.position.set(tx, 5.4 * sc, tz);
+        dummy.updateMatrix();
+        crownsB.setMatrixAt(placed, dummy.matrix);
+      }
 
       this.obstacles.push({ x: tx, z: tz, radius: 0.85 * sc });
       placed++;
     }
-    trunks.count = placed;
-    crownsA.count = placed;
-    crownsB.count = placed;
-    trunks.castShadow = true;
-    crownsA.castShadow = true;
-    crownsB.castShadow = true;
-    zg.add(trunks, crownsA, crownsB);
+    if (trunks && crownsA && crownsB) {
+      trunks.count = placed;
+      crownsA.count = placed;
+      crownsB.count = placed;
+      trunks.castShadow = true;
+      crownsA.castShadow = true;
+      crownsB.castShadow = true;
+      zg.add(trunks, crownsA, crownsB);
+    }
   }
 
   private addInstancedBoulders(
@@ -929,11 +1281,23 @@ export class WorldManager {
     minDistCenter: number,
     maxCoord: number,
     excludeFn: (x: number, z: number) => boolean,
+    spriteName = 'mossy-boulder',
   ): void {
     const rand = makeSeededRand(seed);
-    const geo = new THREE.DodecahedronGeometry(1.15, 0);
-    const mat = makeTilesetMaterial(this.assets.env.boulderTileset, 0.14, 0.92, 0.03);
-    const inst = new THREE.InstancedMesh(geo, mat, count);
+    const manualBoulder = this.assets.envManual.createSharedSpriteTemplate({
+      category: 'rocks',
+      name: spriteName,
+      baseHeight: 2.35,
+      baseShadowRadius: 1.25,
+      shadowOpacity: 0.34,
+    });
+
+    let inst: THREE.InstancedMesh | null = null;
+    if (!manualBoulder) {
+      const geo = new THREE.DodecahedronGeometry(1.15, 0);
+      const mat = makeTilesetMaterial(this.assets.env.boulderTileset, 0.14, 0.92, 0.03);
+      inst = new THREE.InstancedMesh(geo, mat, count);
+    }
     const dummy = new THREE.Object3D();
 
     let placed = 0;
@@ -946,18 +1310,29 @@ export class WorldManager {
       if (Math.abs(bz) < 6 && Math.abs(bx) > 48) continue;
 
       const s = 0.8 + rand() * 0.9;
-      dummy.position.set(bx, s * 0.55, bz);
-      dummy.rotation.set(0.2, rand() * Math.PI * 2, 0.15);
-      dummy.scale.set(s * 1.18, s * 0.78, s);
-      dummy.updateMatrix();
-      inst.setMatrixAt(placed, dummy.matrix);
+      const rot = rand() * Math.PI * 2;
+      if (manualBoulder) {
+        const built = manualBoulder.spawn(bx, bz, s, 0.02, rot);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+      } else if (inst) {
+        dummy.position.set(bx, s * 0.55, bz);
+        dummy.rotation.set(0.2, rot, 0.15);
+        dummy.scale.set(s * 1.18, s * 0.78, s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(placed, dummy.matrix);
+      }
       this.obstacles.push({ x: bx, z: bz, radius: s * 1.1 });
       placed++;
     }
-    inst.count = placed;
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-    zg.add(inst);
+    if (inst) {
+      inst.count = placed;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      zg.add(inst);
+    }
   }
 
   private addWoodenFenceRow(
@@ -967,6 +1342,30 @@ export class WorldManager {
     segments: number,
     rotY: number,
   ): void {
+    const manualFence = this.assets.envManual.createSharedSpriteTemplate({
+      category: 'props',
+      name: 'wooden-fence',
+      baseHeight: 1.45,
+      baseShadowRadius: 0.95,
+      shadowOpacity: 0.28,
+    });
+    if (manualFence) {
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+      const spriteCount = Math.max(1, segments - 1);
+      for (let i = 0; i < spriteCount; i++) {
+        const localX = (i - (spriteCount - 1) * 0.5) * 2.4;
+        const wx = startX + localX * cosR;
+        const wz = startZ - localX * sinR;
+        const built = manualFence.spawn(wx, wz, 1.0, 0.02, rotY);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+      }
+      return;
+    }
+
     const woodMat = new THREE.MeshStandardMaterial({ color: '#784c28', roughness: 0.9 });
     const g = new THREE.Group();
     g.position.set(startX, 0, startZ);
@@ -989,7 +1388,11 @@ export class WorldManager {
   }
 
   private buildPortals(zg: THREE.Group, zone: ZoneDefinition): void {
-    const stoneMat = makeTilesetMaterial(this.assets.env.pillarTileset, 0.12, 0.85, 0.06);
+    const stoneMat =
+      this.assets.envManual.createTiledMaterial('buildings', 'stone-wall', 1.2, 2.0, {
+        roughness: 0.85,
+        metalness: 0.06,
+      }) ?? makeTilesetMaterial(this.assets.env.pillarTileset, 0.12, 0.85, 0.06);
     const edge = zone.halfSize - 4.0;
 
     for (const p of zone.portals) {
@@ -1079,8 +1482,13 @@ export class WorldManager {
   private addCliffBlocks(
     zg: THREE.Group,
     blocks: Array<[number, number, number, number, number, number]>,
+    wallCandidates: readonly string[] = ['stone-wall'],
   ): void {
-    const sideMat = makeTilesetMaterial(this.assets.env.cliffWallTileset, 0.14, 0.94, 0.02);
+    const sideMat =
+      this.assets.envManual.createTiledMaterial('buildings', wallCandidates, 24, 1.5, {
+        roughness: 0.94,
+        metalness: 0.02,
+      }) ?? makeTilesetMaterial(this.assets.env.cliffWallTileset, 0.14, 0.94, 0.02);
     const topMat = makeTilesetMaterial(this.assets.env.cliffTopTileset, 0.08, 0.94, 0.02);
     const mats = [sideMat, sideMat, topMat, sideMat, sideMat, sideMat];
     for (const [x, y, z, w, h, d] of blocks) {
@@ -1092,7 +1500,44 @@ export class WorldManager {
     }
   }
 
-  private addAncientPillars(zg: THREE.Group, spots: Array<{ x: number; z: number; h: number }>): void {
+  private addAncientPillars(
+    zg: THREE.Group,
+    spots: Array<{ x: number; z: number; h: number }>,
+    spriteCandidates: readonly string[] = ['stone-monolith', 'ruined-pillar'],
+  ): void {
+    const envManual = this.assets.envManual;
+    let chosenSpriteName: string | null = null;
+    for (const name of spriteCandidates) {
+      if (envManual.has('rocks', name)) {
+        chosenSpriteName = name;
+        break;
+      }
+    }
+
+    if (chosenSpriteName) {
+      for (const p of spots) {
+        const built = envManual.createBillboardSprite({
+          category: 'rocks',
+          name: chosenSpriteName,
+          x: p.x,
+          z: p.z,
+          worldHeight: p.h + 0.65,
+          worldFacingYaw: Math.atan2(-p.x, -p.z),
+          yOffset: 0.02,
+          shadowRadius: 1.25,
+          shadowOpacity: 0.36,
+        });
+        if (built) {
+          zg.add(built.mesh);
+          if (built.shadowMesh) zg.add(built.shadowMesh);
+          this.billboardProps.push(built.mesh);
+          if (built.directional) this.directionalEnvSprites.push(built.directional);
+        }
+        this.obstacles.push({ x: p.x, z: p.z, radius: 1.05 });
+      }
+      return;
+    }
+
     const pillarMat = makeTilesetMaterial(this.assets.env.pillarTileset, 0.13, 0.85, 0.06);
     for (const p of spots) {
       const base = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 1.8), pillarMat);
@@ -1126,29 +1571,48 @@ export class WorldManager {
   }
 
   private addBraziers(zg: THREE.Group, coords: Array<[number, number]>): void {
-    const ironMat = new THREE.MeshStandardMaterial({
-      color: '#343c54',
-      roughness: 0.62,
-      metalness: 0.55,
+    const manualBrazier = this.assets.envManual.createSharedSpriteTemplate({
+      category: 'props',
+      name: 'iron-brazier',
+      baseHeight: 1.85,
+      baseShadowRadius: 0.85,
+      shadowOpacity: 0.34,
     });
+    const ironMat = manualBrazier
+      ? null
+      : new THREE.MeshStandardMaterial({
+          color: '#343c54',
+          roughness: 0.62,
+          metalness: 0.55,
+        });
     const fireGeo = new THREE.PlaneGeometry(1.25, 1.35);
     fireGeo.translate(0, 0.6, 0);
 
     coords.forEach(([bx, bz], idx) => {
-      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 1.1, 8), ironMat);
-      ped.position.set(bx, 0.55, bz);
-      ped.castShadow = true;
-      zg.add(ped);
+      let coalMat: THREE.MeshBasicMaterial | undefined;
+      if (manualBrazier) {
+        const facingArenaYaw = Math.atan2(-bx, 14 - bz);
+        const built = manualBrazier.spawn(bx, bz, 1.0, 0.02, facingArenaYaw);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        this.billboardProps.push(built.mesh);
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+      } else if (ironMat) {
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 1.1, 8), ironMat);
+        ped.position.set(bx, 0.55, bz);
+        ped.castShadow = true;
+        zg.add(ped);
 
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.4, 0.36, 8), ironMat);
-      bowl.position.set(bx, 1.25, bz);
-      bowl.castShadow = true;
-      zg.add(bowl);
+        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.4, 0.36, 8), ironMat);
+        bowl.position.set(bx, 1.25, bz);
+        bowl.castShadow = true;
+        zg.add(bowl);
 
-      const coalMat = new THREE.MeshBasicMaterial({ color: COAL_OFF_COLOR.clone() });
-      const coal = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 8), coalMat);
-      coal.position.set(bx, 1.42, bz);
-      zg.add(coal);
+        coalMat = new THREE.MeshBasicMaterial({ color: COAL_OFF_COLOR.clone() });
+        const coal = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 8), coalMat);
+        coal.position.set(bx, 1.42, bz);
+        zg.add(coal);
+      }
 
       const fireTex = this.assets.env.brazierFireSheet.clone();
       fireTex.needsUpdate = true;
@@ -1186,6 +1650,34 @@ export class WorldManager {
     idx: number,
     alwaysWarm = false,
   ): void {
+    const inward = lx < 0 ? 1 : -1;
+    const manualLamp = this.assets.envManual.createBillboardSprite({
+      category: 'props',
+      name: 'streetlamp',
+      x: lx,
+      z: lz,
+      worldHeight: 3.35,
+      // Point lantern arm inward toward the main avenue / central plaza
+      worldFacingYaw: inward > 0 ? Math.PI / 2 : -Math.PI / 2,
+      yOffset: 0.04,
+      shadowRadius: 0.62,
+      shadowOpacity: 0.3,
+    });
+    if (manualLamp) {
+      zg.add(manualLamp.mesh);
+      if (manualLamp.shadowMesh) zg.add(manualLamp.shadowMesh);
+      this.billboardProps.push(manualLamp.mesh);
+      if (manualLamp.directional) this.directionalEnvSprites.push(manualLamp.directional);
+
+      const light = new THREE.PointLight('#ffb854', alwaysWarm && idx < 6 ? 1.5 : 0, 14, 1.5);
+      light.position.set(lx, 2.6, lz);
+      if (idx < 6) zg.add(light);
+
+      this.lanterns.push({ light, phase: idx * 2.1 + 0.5, alwaysWarm: alwaysWarm && idx < 6 });
+      this.obstacles.push({ x: lx, z: lz, radius: 0.38 });
+      return;
+    }
+
     const ironMat = new THREE.MeshStandardMaterial({
       color: '#343c54',
       roughness: 0.58,
@@ -1196,7 +1688,6 @@ export class WorldManager {
     post.castShadow = true;
     zg.add(post);
 
-    const inward = lx < 0 ? 1 : -1;
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.09, 0.09), ironMat);
     arm.position.set(lx + inward * 0.28, 2.72, lz);
     zg.add(arm);
@@ -1227,6 +1718,26 @@ export class WorldManager {
   }
 
   private addWoodenSignpost(zg: THREE.Group, sx: number, sz: number): void {
+    const manualSign = this.assets.envManual.createBillboardSprite({
+      category: 'props',
+      name: 'signpost',
+      x: sx,
+      z: sz,
+      worldHeight: 2.3,
+      worldFacingYaw: Math.PI * 0.18,
+      yOffset: 0.04,
+      shadowRadius: 0.65,
+      shadowOpacity: 0.32,
+    });
+    if (manualSign) {
+      zg.add(manualSign.mesh);
+      if (manualSign.shadowMesh) zg.add(manualSign.shadowMesh);
+      this.billboardProps.push(manualSign.mesh);
+      if (manualSign.directional) this.directionalEnvSprites.push(manualSign.directional);
+      this.obstacles.push({ x: sx, z: sz, radius: 0.48 });
+      return;
+    }
+
     const signGeo = new THREE.PlaneGeometry(1.9, 2.3);
     signGeo.translate(0, 1.12, 0);
     const sign = new THREE.Mesh(
@@ -1247,7 +1758,8 @@ export class WorldManager {
 
   private addWildFoliage(zg: THREE.Group, count: number, seedStart: number, spread: number): void {
     const rand = makeSeededRand(seedStart);
-    const makeMat = (tex: THREE.CanvasTexture) =>
+    const envManual = this.assets.envManual;
+    const makeProcMat = (tex: THREE.CanvasTexture) =>
       new THREE.MeshStandardMaterial({
         map: tex,
         alphaTest: 0.5,
@@ -1255,12 +1767,33 @@ export class WorldManager {
         roughness: 0.88,
       });
 
-    const tuftMats = [
-      makeMat(this.assets.env.grassTuftA),
-      makeMat(this.assets.env.grassTuftB),
-      makeMat(this.assets.env.wildflowerPatch),
-      makeMat(this.assets.env.fernCluster),
+    // Per-plant-type manual sprite override (gracefully mixes PNG + procedural if only some exist!)
+    const manualGrass = envManual.createSharedSpriteTemplate({
+      category: 'plants',
+      name: 'grass-tuft',
+      baseHeight: 1.05,
+      castShadow: false,
+    });
+    const manualFlowers = envManual.createSharedSpriteTemplate({
+      category: 'plants',
+      name: 'wildflowers',
+      baseHeight: 1.05,
+      castShadow: false,
+    });
+    const manualFern = envManual.createSharedSpriteTemplate({
+      category: 'plants',
+      name: 'fern-bush',
+      baseHeight: 1.15,
+      castShadow: false,
+    });
+
+    const procTuftMats = [
+      makeProcMat(this.assets.env.grassTuftA),
+      makeProcMat(this.assets.env.grassTuftB),
+      makeProcMat(this.assets.env.wildflowerPatch),
+      makeProcMat(this.assets.env.fernCluster),
     ];
+    const manualSlotTemplates = [manualGrass, manualGrass, manualFlowers, manualFern];
 
     const tuftGeo = new THREE.PlaneGeometry(1.1, 1.0);
     tuftGeo.translate(0, 0.48, 0);
@@ -1271,13 +1804,25 @@ export class WorldManager {
       if (Math.abs(x) < 4 && Math.abs(z) > spread - 12) continue;
       if (Math.abs(z) < 4 && Math.abs(x) > spread - 12) continue;
 
-      const idx = Math.floor(rand() * tuftMats.length);
-      const mesh = new THREE.Mesh(tuftGeo, tuftMats[idx]);
-      mesh.scale.setScalar(0.85 + rand() * 0.65);
-      mesh.position.set(x, 0.03, z);
+      const idx = Math.floor(rand() * procTuftMats.length);
+      const sc = 0.85 + rand() * 0.65;
+      const swayPhase = rand() * Math.PI * 2;
+      const swayAmp = 0.055 + rand() * 0.04;
+
+      const manualTpl = manualSlotTemplates[idx];
+      let mesh: THREE.Mesh;
+      if (manualTpl) {
+        const built = manualTpl.spawn(x, z, sc, 0.03, swayPhase);
+        mesh = built.mesh;
+        if (built.directional) this.directionalEnvSprites.push(built.directional);
+      } else {
+        mesh = new THREE.Mesh(tuftGeo, procTuftMats[idx]);
+        mesh.scale.setScalar(sc);
+        mesh.position.set(x, 0.03, z);
+      }
       zg.add(mesh);
       this.billboardProps.push(mesh);
-      this.swayingFoliage.push({ mesh, phase: rand() * Math.PI * 2, amp: 0.055 + rand() * 0.04 });
+      this.swayingFoliage.push({ mesh, phase: swayPhase, amp: swayAmp });
     }
   }
 
@@ -1400,7 +1945,7 @@ export class WorldManager {
       const lit = glow > 0.03 || this.currentZone.theme === 'crimson';
       const effGlow = this.currentZone.theme === 'crimson' ? Math.max(0.75, glow) : glow;
       b.fireMesh.visible = lit;
-      b.coalMat.color.copy(COAL_OFF_COLOR).lerp(COAL_LIT_COLOR, effGlow);
+      b.coalMat?.color.copy(COAL_OFF_COLOR).lerp(COAL_LIT_COLOR, effGlow);
       if (lit) {
         const frame = Math.floor(this.elapsed * 9 + b.phase * 3) % 4;
         b.fireTex.offset.x = frame * 0.25;
@@ -1416,13 +1961,13 @@ export class WorldManager {
 
     for (const l of this.lanterns) {
       const eff = l.alwaysWarm ? Math.max(0.32, glow) : glow;
-      l.glassMat.color.copy(LANTERN_GLASS_OFF).lerp(LANTERN_GLASS_LIT, eff);
+      l.glassMat?.color.copy(LANTERN_GLASS_OFF).lerp(LANTERN_GLASS_LIT, eff);
       if (eff > 0.03) {
         const flicker = Math.sin(this.elapsed * 11 + l.phase) * 0.3;
-        l.glassMat.emissiveIntensity = eff * (2.0 + flicker * 0.3);
+        if (l.glassMat) l.glassMat.emissiveIntensity = eff * (2.0 + flicker * 0.3);
         l.light.intensity = Math.max(0, eff * (4.8 + flicker));
       } else {
-        l.glassMat.emissiveIntensity = 0;
+        if (l.glassMat) l.glassMat.emissiveIntensity = 0;
         l.light.intensity = 0;
       }
     }
@@ -1448,6 +1993,49 @@ export class WorldManager {
       const dx = camera.position.x - prop.position.x;
       const dz = camera.position.z - prop.position.z;
       prop.rotation.y = Math.atan2(dx, dz);
+    }
+
+    // Dynamic 8-direction (S, SW, W, NW, N, NE, E, SE) slicing for 4×2 turnaround environment sheets.
+    // Dirty-checked against horizontal camera yaw & position so stationary frames do zero work (60 FPS on Android).
+    if (this.directionalEnvSprites.length > 0) {
+      camera.getWorldDirection(this.tmpCamForward);
+      const camYaw = Math.atan2(this.tmpCamForward.x, this.tmpCamForward.z);
+      const camX = camera.position.x;
+      const camZ = camera.position.z;
+
+      let shouldUpdate = Number.isNaN(this.lastEnvDirCamYaw);
+      if (!shouldUpdate) {
+        let yawDiff = Math.abs(camYaw - this.lastEnvDirCamYaw);
+        if (yawDiff > Math.PI) yawDiff = Math.PI * 2 - yawDiff;
+        const dxCam = camX - this.lastEnvDirCamX;
+        const dzCam = camZ - this.lastEnvDirCamZ;
+        if (yawDiff > 0.015 || dxCam * dxCam + dzCam * dzCam > 2.25) {
+          shouldUpdate = true;
+        }
+      }
+
+      if (shouldUpdate) {
+        this.lastEnvDirCamYaw = camYaw;
+        this.lastEnvDirCamX = camX;
+        this.lastEnvDirCamZ = camZ;
+
+        for (let i = 0; i < this.directionalEnvSprites.length; i++) {
+          const entry = this.directionalEnvSprites[i];
+          const dir = resolveEnvSpriteDirection8(
+            entry.facingX,
+            entry.facingZ,
+            entry.mesh.position.x,
+            entry.mesh.position.z,
+            camX,
+            camZ,
+          );
+          if (dir !== entry.currentDir) {
+            entry.currentDir = dir;
+            entry.mesh.material = entry.materials[dir];
+            entry.mesh.customDepthMaterial = entry.depthMaterials[dir];
+          }
+        }
+      }
     }
 
     for (const f of this.swayingFoliage) {
@@ -1539,6 +2127,23 @@ export class WorldManager {
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();
 
+    // Dispose all 8 shared direction-bucket materials & depthMaterials owned by this zone
+    for (const entry of this.directionalEnvSprites) {
+      for (const m of entry.materials) {
+        if (!disposedMats.has(m)) {
+          disposedMats.add(m);
+          m.dispose();
+        }
+      }
+      for (const dm of entry.depthMaterials) {
+        if (!disposedMats.has(dm)) {
+          disposedMats.add(dm);
+          dm.dispose();
+        }
+      }
+    }
+    this.directionalEnvSprites = [];
+
     this.zoneGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.InstancedMesh) {
         if (obj.geometry && !disposedGeos.has(obj.geometry)) {
@@ -1551,6 +2156,10 @@ export class WorldManager {
             disposedMats.add(m);
             m.dispose();
           }
+        }
+        if (obj.customDepthMaterial && !disposedMats.has(obj.customDepthMaterial)) {
+          disposedMats.add(obj.customDepthMaterial);
+          obj.customDepthMaterial.dispose();
         }
       }
     });

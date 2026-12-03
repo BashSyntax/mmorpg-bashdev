@@ -14,7 +14,10 @@
     "gen:attack": "tsx scripts/generate-hero.ts --only=attack --force",
     "stitch:warrior": "tsx scripts/generate-hero.ts --stitch-only",
     "gen:char": "tsx scripts/generate-character.ts",
-    "generate:prompt": "tsx scripts/prompt-generator/cli.ts"
+    "generate:prompt": "tsx scripts/prompt-generator/cli.ts",
+    "generate:prompt:missing": "tsx scripts/prompt-generator/generate-missing.ts",
+    "generate:prompt:env": "tsx scripts/prompt-generator/generate-env-prompts.ts",
+    "clean:env": "tsx scripts/clean-env.ts"
   },
   "dependencies": {
     "postprocessing": "^6.36.4",

@@ -20,6 +20,7 @@ import {
 import { getSkillDef } from './SkillsSystem';
 import { ZONE_ROSTERS } from './SpawnerSystem';
 import type { LootSystem, WorldLootDropInfo } from './LootSystem';
+import type { AutoSettingsConfig } from './AutoSettings';
 
 export interface NavPoint2D {
   x: number;
@@ -1150,8 +1151,9 @@ export class AutoNavigationSystem {
   }
 
   /** Trigger immediate post-kill LOOTING sub-state during Auto-Hunt (`kill` & `collect` quests) */
-  onEnemyKilled(enemy: Enemy): void {
-    if (this.active && this.mode === 'hunt' && this.inHuntEngagement) {
+  onEnemyKilled(enemy: Enemy, autoLoot = true): void {
+    const shouldLoot = autoLoot || this.activeObjectiveKind === 'collect';
+    if (shouldLoot && this.active && this.mode === 'hunt' && this.inHuntEngagement) {
       this.lootCtrl.beginPostKillLoot(enemy.position);
     }
   }
@@ -1196,16 +1198,23 @@ export class AutoNavigationSystem {
     enemies: readonly Enemy[],
     quests: QuestSystem,
     loot: LootSystem | null = null,
+    autoSettings?: AutoSettingsConfig,
   ): AutoNavStepResult {
     if (!this.active || !player.alive) {
       return { moveDir: null };
     }
 
+    const allowSkills = autoSettings?.autoUseSkills ?? true;
+    const allowLoot = (autoSettings?.autoLoot ?? true) || this.activeObjectiveKind === 'collect';
+
     // 0. Post-Kill LOOTING Phase during Auto-Hunt (always collects drops from the final blow BEFORE completing/switching!)
     let lootToast: string | undefined;
-    if (this.mode === 'hunt' && this.inHuntEngagement && this.lootCtrl.isLooting) {
+    if (!allowLoot && this.lootCtrl.isLooting) {
+      this.lootCtrl.interrupt();
+    }
+    if (allowLoot && this.mode === 'hunt' && this.inHuntEngagement && this.lootCtrl.isLooting) {
       // Support Smart Auto-Heal still protects the hero while looting
-      if (player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
+      if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
         const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
         if (healSlot !== null) {
           return { moveDir: null, triggerSkillSlot: healSlot };
@@ -1267,7 +1276,7 @@ export class AutoNavigationSystem {
     // 4. Inside target zone — Case B: Smart Class-Aware AUTO_HUNT
     if (this.mode === 'hunt') {
       this.inHuntEngagement = true;
-      const huntRes = this.stepAutoHunt(dt, player, world, enemies, loot);
+      const huntRes = this.stepAutoHunt(dt, player, world, enemies, loot, allowSkills);
       if (lootToast && !huntRes.toastMessage) {
         huntRes.toastMessage = lootToast;
       }
@@ -1345,9 +1354,10 @@ export class AutoNavigationSystem {
     world: WorldManager,
     enemies: readonly Enemy[],
     loot: LootSystem | null,
+    allowSkills = true,
   ): AutoNavStepResult {
     // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60%
-    if (player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
+    if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
       const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
       if (healSlot !== null) {
         return { moveDir: null, triggerSkillSlot: healSlot };
@@ -1466,12 +1476,12 @@ export class AutoNavigationSystem {
     const aimDir = dist > 0.001 ? this.outAim.set(dx / dist, 0, dz / dist) : this.outAim.set(0, 0, 1);
 
     // 1. Trigger FINISH! on Slot 0 if target is BREAK!
-    if (target.isBroken && player.activeSlots[0]) {
+    if (allowSkills && target.isBroken && player.activeSlots[0]) {
       return { moveDir: null, aimDir, triggerSkillSlot: 0 };
     }
 
     // 2. Cast unlocked/equipped offensive Active Skills when off cooldown & MP sufficient
-    const readySkill = this.pickBestOffensiveSkillSlot(player);
+    const readySkill = allowSkills ? this.pickBestOffensiveSkillSlot(player) : null;
     if (readySkill !== null && player.attackCooldown <= 0.05) {
       return { moveDir: null, aimDir, triggerSkillSlot: readySkill };
     }

@@ -7,13 +7,8 @@ import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 
 export interface TouchControlsCallbacks {
-  onUseHealthPotion: () => void;
-  onUseManaPotion: () => void;
   onTalkNPC: () => void;
-  onToggleAutoCombat: () => void;
 }
-
-const AUTO_SWORDS_SVG = `<svg class="auto-swords-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></svg>`;
 
 interface TouchSkillUI {
   btn: HTMLButtonElement;
@@ -42,15 +37,9 @@ export class TouchControls {
   private readonly attackBtn: HTMLButtonElement;
   private readonly attackIcon: HTMLElement;
   private readonly skillBtns: [TouchSkillUI, TouchSkillUI, TouchSkillUI];
-  private readonly autoBtn: HTMLButtonElement;
-  private readonly autoLabel: HTMLSpanElement;
   private readonly dashBtn: HTMLButtonElement;
   private readonly dashCdSweep: HTMLDivElement;
   private readonly dashCdText: HTMLSpanElement;
-  private readonly hpPotBtn: HTMLButtonElement;
-  private readonly hpPotCount: HTMLSpanElement;
-  private readonly mpPotBtn: HTMLButtonElement;
-  private readonly mpPotCount: HTMLSpanElement;
   private readonly talkBtn: HTMLButtonElement;
   private readonly talkLabelEl: HTMLSpanElement;
 
@@ -80,36 +69,11 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- BOTTOM-CENTER: CONTEXTUAL NPC TALK BUTTON ABOVE UTILITY DOCK (ZERO OVERLAP) -->
+      <!-- BOTTOM-CENTER: CONTEXTUAL NPC TALK BUTTON ABOVE QUICK-SLOT DOCK (ZERO OVERLAP) -->
       <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Talk to NPC">
         <span class="touch-talk-icon" aria-hidden="true">💬</span>
         <span class="touch-talk-label" id="touch-talk-label">Talk</span>
       </button>
-
-      <!-- BOTTOM-CENTER: UNIFIED UTILITY DOCK ([ HP ] [ MP ] | [ AUTO ]) -->
-      <div class="touch-potion-dock" id="touch-potion-dock" aria-label="Quick Potions and Auto-Combat">
-        <button class="touch-btn touch-btn-pot touch-btn-hp-pot" id="touch-btn-hp-pot" type="button" aria-label="Use Health Potion">
-          ${renderIconHtml('health_potion', 'touch-pot-sprite')}
-          <span class="touch-pot-tag tag-hp">HP</span>
-          <span class="touch-pot-count" id="touch-hp-count">x3</span>
-        </button>
-
-        <button class="touch-btn touch-btn-pot touch-btn-mp-pot" id="touch-btn-mp-pot" type="button" aria-label="Use Mana Potion">
-          ${renderIconHtml('mana_potion', 'touch-pot-sprite')}
-          <span class="touch-pot-tag tag-mp">MP</span>
-          <span class="touch-pot-count" id="touch-mp-count">x3</span>
-        </button>
-
-        <div class="touch-dock-divider" aria-hidden="true"></div>
-
-        <button class="touch-btn touch-btn-auto" id="touch-btn-auto" type="button" aria-label="Toggle Auto-Combat" aria-pressed="false">
-          <span class="auto-spin-ring" aria-hidden="true"></span>
-          <span class="touch-auto-inner">
-            <span class="auto-btn-icon" aria-hidden="true">${AUTO_SWORDS_SVG}</span>
-            <span class="touch-auto-label" id="touch-auto-label">AUTO</span>
-          </span>
-        </button>
-      </div>
 
       <!-- RIGHT SIDE: HONOR OF KINGS 90° QUARTER-CIRCLE THUMB ARC + FLICKER DASH -->
       <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
@@ -171,15 +135,9 @@ export class TouchControls {
       cdText: this.root.querySelector<HTMLSpanElement>(`#touch-skill-${i}-cd-text`)!,
     })) as [TouchSkillUI, TouchSkillUI, TouchSkillUI];
 
-    this.autoBtn = this.root.querySelector('#touch-btn-auto')!;
-    this.autoLabel = this.root.querySelector('#touch-auto-label')!;
     this.dashBtn = this.root.querySelector('#touch-btn-dash')!;
     this.dashCdSweep = this.root.querySelector('#touch-dash-cd')!;
     this.dashCdText = this.root.querySelector('#touch-dash-cd-text')!;
-    this.hpPotBtn = this.root.querySelector('#touch-btn-hp-pot')!;
-    this.hpPotCount = this.root.querySelector('#touch-hp-count')!;
-    this.mpPotBtn = this.root.querySelector('#touch-btn-mp-pot')!;
-    this.mpPotCount = this.root.querySelector('#touch-mp-count')!;
     this.talkBtn = this.root.querySelector('#touch-btn-talk')!;
     this.talkLabelEl = this.root.querySelector('#touch-talk-label')!;
 
@@ -324,17 +282,10 @@ export class TouchControls {
       bindIsolatedTap(this.skillBtns[idx].btn, () => this.input.triggerVirtualSkill(idx));
     });
 
-    // Dedicated AUTO Combat Toggle (Bottom-Center Utility Dock)
-    bindIsolatedTap(this.autoBtn, () => this.callbacks.onToggleAutoCombat());
-
     // Dash / Battle Spell ("Flicker" outer-left of Skill 1)
     bindIsolatedTap(this.dashBtn, () => this.input.triggerVirtualDash());
 
-    // Quick-Use Bottom-Center HP & MP Potions
-    bindIsolatedTap(this.hpPotBtn, () => this.callbacks.onUseHealthPotion());
-    bindIsolatedTap(this.mpPotBtn, () => this.callbacks.onUseManaPotion());
-
-    // Contextual NPC Talk Button (safely above bottom-center Utility Dock)
+    // Contextual NPC Talk Button (safely above bottom-center Quick-Slot Dock)
     bindIsolatedTap(this.talkBtn, () => this.callbacks.onTalkNPC());
   }
 
@@ -350,20 +301,12 @@ export class TouchControls {
     }
   }
 
-  setAutoCombatActive(active: boolean): void {
-    this.autoBtn.classList.toggle('is-auto-on', active);
-    this.autoBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    this.autoLabel.textContent = 'AUTO';
-  }
-
   update(
     player: Player | null,
     hasBrokenEnemyInRange: boolean,
     progression: ProgressionSystem,
     nearbyNpc: WorldNPC | null = null,
-    autoCombatActive = false,
   ): void {
-    this.setAutoCombatActive(autoCombatActive);
     if (!this.visible || !player) return;
 
     // 0. Contextual NPC Talk Button above Potion Dock
@@ -458,17 +401,6 @@ export class TouchControls {
       this.dashCdSweep.classList.add('hidden');
       this.dashCdText.textContent = '';
     }
-
-    // 4. Bottom-Center Quick-Use HP & MP Potions
-    const hpPots = progression.getTotalHealthPotionCount();
-    const mpPots = progression.getTotalManaPotionCount();
-    this.hpPotCount.textContent = `x${hpPots}`;
-    this.hpPotBtn.classList.toggle('is-empty', hpPots === 0);
-    this.hpPotBtn.disabled = hpPots === 0;
-
-    this.mpPotCount.textContent = `x${mpPots}`;
-    this.mpPotBtn.classList.toggle('is-empty', mpPots === 0);
-    this.mpPotBtn.disabled = mpPots === 0;
   }
 
   dispose(): void {

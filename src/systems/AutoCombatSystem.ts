@@ -9,6 +9,7 @@ import {
   type NavPoint2D,
 } from './AutoNavigationSystem';
 import type { LootSystem } from './LootSystem';
+import type { AutoSettingsConfig } from './AutoSettings';
 import { getSkillDef } from './SkillsSystem';
 import { ZONE_ROSTERS } from './SpawnerSystem';
 
@@ -156,8 +157,9 @@ export class AutoCombatSystem {
    *   do NOT switch mid-fight/mid-loot — record `attacker` for Priority 1 lowest-HP retaliation next!
    * - Rule 2: If idle or walking to a far monster (not yet attacking), immediately switch to `attacker` and retaliate.
    */
-  onPlayerDamaged(attacker: Enemy | null | undefined): void {
+  onPlayerDamaged(attacker: Enemy | null | undefined, autoRetaliate = true): void {
     if (!attacker || !attacker.alive) return;
+    if (!autoRetaliate) return;
     this.aggroAttackers.add(attacker);
 
     if (!this.enabled) return;
@@ -191,7 +193,7 @@ export class AutoCombatSystem {
    * Remove dead monsters from `aggroAttackers`, release target lock if `currentTarget` died,
    * and immediately enter the post-kill `LOOTING` phase so dropped items are collected before moving on!
    */
-  onEnemyKilled(enemy: Enemy): void {
+  onEnemyKilled(enemy: Enemy, autoLoot = true): void {
     this.aggroAttackers.delete(enemy);
     const wasCurrentTarget = this.currentTarget === enemy;
     if (wasCurrentTarget) {
@@ -201,7 +203,7 @@ export class AutoCombatSystem {
     }
     // Enter LOOTING right after finishing our target (or when idle / already looting);
     // if still locked on another alive target (AoE side-kill), finish current target first and sweep all drops after!
-    if (this.enabled && (wasCurrentTarget || !this.currentTarget || !this.currentTarget.alive)) {
+    if (autoLoot && this.enabled && (wasCurrentTarget || !this.currentTarget || !this.currentTarget.alive)) {
       this.lootCtrl.beginPostKillLoot(enemy.position);
     }
   }
@@ -218,11 +220,15 @@ export class AutoCombatSystem {
    * - Priority 1: Lowest current HP alive monster in `aggroAttackers` (tie-broken by closest distance).
    * - Priority 2: Nearest alive monster across the entire current map.
    */
-  selectNextTarget(playerPos: THREE.Vector3, enemies: readonly Enemy[]): Enemy | null {
+  selectNextTarget(
+    playerPos: THREE.Vector3,
+    enemies: readonly Enemy[],
+    autoRetaliate = true,
+  ): Enemy | null {
     this.pruneDeadAttackers(enemies);
 
     // Priority 1: Retaliate against aggroed attackers (Lowest HP first, tie-broken by closest distance)
-    if (this.aggroAttackers.size > 0) {
+    if (autoRetaliate && this.aggroAttackers.size > 0) {
       let bestAttacker: Enemy | null = null;
       let lowestHp = Infinity;
       let bestDist = Infinity;
@@ -261,6 +267,7 @@ export class AutoCombatSystem {
     enemies: readonly Enemy[],
     manualMoveHeld: boolean,
     loot: LootSystem | null = null,
+    autoSettings?: AutoSettingsConfig,
   ): AutoCombatStepResult {
     if (!this.enabled || !player.alive) {
       return IDLE_RESULT;
@@ -270,6 +277,10 @@ export class AutoCombatSystem {
       this.disable(true);
       return IDLE_RESULT;
     }
+
+    const allowSkills = autoSettings?.autoUseSkills ?? true;
+    const allowLoot = autoSettings?.autoLoot ?? true;
+    const allowRetaliate = autoSettings?.autoRetaliate ?? true;
 
     this.pruneDeadAttackers(enemies);
 
@@ -287,7 +298,7 @@ export class AutoCombatSystem {
     }
 
     // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60% (works during combat & looting)
-    if (player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
+    if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
       const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
       if (healSlot !== null) {
         return {
@@ -307,14 +318,17 @@ export class AutoCombatSystem {
       this.currentTarget = null;
       this.hasAttackedCurrentTarget = false;
       this.clearPath();
-      if (loot) {
+      if (allowLoot && loot) {
         this.lootCtrl.beginPostKillLoot(deadPos);
       }
     }
 
     // Post-Kill LOOTING Sub-State: collect nearby drops BEFORE walking away to the next monster!
     let lootToast: string | undefined;
-    if (!this.currentTarget && this.lootCtrl.isLooting) {
+    if (!allowLoot && this.lootCtrl.isLooting) {
+      this.lootCtrl.interrupt();
+    }
+    if (allowLoot && !this.currentTarget && this.lootCtrl.isLooting) {
       const lootStep = this.lootCtrl.step(dt, player.position, world, loot);
       lootToast = lootStep.toastMessage;
       if (lootStep.active) {
@@ -331,7 +345,7 @@ export class AutoCombatSystem {
 
     // Acquire next target according to Priority 1 (Aggro Lowest-HP) -> Priority 2 (Nearest Full-Map)
     if (!this.currentTarget) {
-      this.currentTarget = this.selectNextTarget(player.position, enemies);
+      this.currentTarget = this.selectNextTarget(player.position, enemies, allowRetaliate);
       this.hasAttackedCurrentTarget = false;
       this.clearPath();
     }
@@ -390,7 +404,7 @@ export class AutoCombatSystem {
     const aimDir = dist > 0.001 ? this.outAim.set(dx / dist, 0, dz / dist) : this.outAim.set(0, 0, 1);
 
     // 1. Trigger FINISH! on Slot 0 if locked target is BREAK!
-    if (target.isBroken && player.activeSlots[0]) {
+    if (allowSkills && target.isBroken && player.activeSlots[0]) {
       return {
         moveDir: null,
         aimDir,
@@ -402,7 +416,7 @@ export class AutoCombatSystem {
     }
 
     // 2. Smartly weave unlocked/equipped offensive Active Skills when off cooldown & MP sufficient
-    const readySkill = this.pickBestOffensiveSkillSlot(player, dist, target.radius);
+    const readySkill = allowSkills ? this.pickBestOffensiveSkillSlot(player, dist, target.radius) : null;
     if (readySkill !== null && player.attackCooldown <= 0.05) {
       return {
         moveDir: null,

@@ -25,8 +25,6 @@ const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
 
 const CONTROL_MODE_CYCLE: readonly ControlModeSetting[] = ['auto', 'pc', 'mobile'];
 
-const AUTO_SWORDS_SVG = `<svg class="auto-swords-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></svg>`;
-
 interface FloatingItem {
   el: HTMLDivElement;
   worldPos: THREE.Vector3;
@@ -50,10 +48,9 @@ export interface HUDCallbacks {
   onAdvanceTime: () => void;
   onHotbarBasicAttack: () => void;
   onHotbarSkill: (slotIndex: 0 | 1 | 2) => void;
-  onToggleAutoCombat: () => void;
   onHotbarDash: () => void;
-  onUseHealthPotion: () => void;
-  onUseManaPotion: () => void;
+  onOpenAutoSettings: () => void;
+  onOpenQuickSlotConfig: () => void;
   onToggleCharacter: () => void;
   onToggleInventory: () => void;
   onToggleSkills: () => void;
@@ -157,20 +154,14 @@ export class HUD {
   private readonly toastEl: HTMLDivElement;
   private toastTimer = 0;
 
-  // Bottom PC Action Bar
+  // Bottom PC Combat Bar (Quick-Slots + AUTO + Settings live in QuickSlotBar)
   private readonly slotBasicBtn: HTMLButtonElement;
   private readonly slotBasicIcon: HTMLElement;
   private readonly slotBasicName: HTMLSpanElement;
   private readonly skillSlots: [SkillSlotUI, SkillSlotUI, SkillSlotUI];
-  private readonly slotAutoBtn: HTMLButtonElement;
-  private readonly slotAutoLabel: HTMLSpanElement;
   private readonly slotDashBtn: HTMLButtonElement;
   private readonly slotDashCdSweep: HTMLDivElement;
   private readonly slotDashCdText: HTMLSpanElement;
-  private readonly slotHpPotBtn: HTMLButtonElement;
-  private readonly slotHpPotCount: HTMLSpanElement;
-  private readonly slotMpPotBtn: HTMLButtonElement;
-  private readonly slotMpPotCount: HTMLSpanElement;
 
   private readonly expBarFill: HTMLDivElement;
   private readonly expBarLabel: HTMLDivElement;
@@ -361,6 +352,16 @@ export class HUD {
                   <kbd class="hud-drawer-kbd kb-only">M</kbd>
                 </button>
 
+                <button class="hud-drawer-item" id="hud-menu-auto-settings" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">⚙️</span>
+                  <span class="hud-drawer-text">Auto-Battle Settings</span>
+                </button>
+
+                <button class="hud-drawer-item" id="hud-menu-quickslots" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">✏️</span>
+                  <span class="hud-drawer-text">Quick-Slot Setup</span>
+                </button>
+
                 <div class="hud-drawer-sep"></div>
 
                 <button class="hud-drawer-item" id="hud-menu-time" type="button" role="menuitem">
@@ -462,13 +463,6 @@ export class HUD {
           </div>
         </button>
 
-        <button class="hotbar-slot slot-auto" id="slot-auto" type="button" title="Toggle Auto-Combat (Z)" aria-pressed="false">
-          <span class="auto-spin-ring" aria-hidden="true"></span>
-          <span class="slot-key">Z</span>
-          <span class="auto-btn-icon" aria-hidden="true">${AUTO_SWORDS_SVG}</span>
-          <span class="slot-label auto-btn-label" id="slot-auto-label">AUTO</span>
-        </button>
-
         <div class="hotbar-divider"></div>
 
         <button class="hotbar-slot slot-dash" id="slot-dash" title="Dash (Space)">
@@ -479,22 +473,6 @@ export class HUD {
             <span class="slot-cd-text" id="slot-dash-cd-text"></span>
           </div>
         </button>
-
-        <div class="hotbar-divider"></div>
-
-        <button class="hotbar-slot slot-hp-pot" id="slot-hp-pot" title="Use Health Potion (Q)">
-          <span class="slot-key">Q</span>
-          <span class="slot-count" id="slot-hp-count">×3</span>
-          ${renderIconHtml('health_potion', 'slot-pixel-icon')}
-          <span class="slot-label">HP POT</span>
-        </button>
-
-        <button class="hotbar-slot slot-mp-pot" id="slot-mp-pot" title="Use Mana Potion (E)">
-          <span class="slot-key">E</span>
-          <span class="slot-count" id="slot-mp-count">×3</span>
-          ${renderIconHtml('mana_potion', 'slot-pixel-icon')}
-          <span class="slot-label">MP POT</span>
-        </button>
       </div>
 
       <!-- BOTTOM RIGHT (PC): COMPACT CONTROLS GUIDE -->
@@ -502,7 +480,7 @@ export class HUD {
         <div class="ctrl-title">CONTROLS</div>
         <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
         <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span> <kbd>Z</kbd> <span>Auto</span></div>
-        <div class="ctrl-row"><kbd>Q</kbd> <span>HP Pot</span> <kbd>E</kbd> <span>MP Pot</span> <kbd>F</kbd> <span>Talk</span> <kbd>M</kbd> <span>Map</span></div>
+        <div class="ctrl-row"><kbd>1-5</kbd> <span>Quick</span> <kbd>Q</kbd><kbd>E</kbd> <span>Pots</span> <kbd>F</kbd> <span>Talk</span> <kbd>M</kbd> <span>Map</span></div>
         <div class="ctrl-row"><kbd>RMB</kbd> <span>Orbit 360°</span> <kbd>Scroll</kbd> <span>Zoom</span> <kbd>←→</kbd> <span>Turn</span></div>
         <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span> <kbd>N</kbd> <span>Quest</span></div>
       </div>
@@ -621,15 +599,9 @@ export class HUD {
       cdText: this.root.querySelector<HTMLSpanElement>(`#slot-skill-${i}-cd-text`)!,
     })) as [SkillSlotUI, SkillSlotUI, SkillSlotUI];
 
-    this.slotAutoBtn = this.root.querySelector('#slot-auto')!;
-    this.slotAutoLabel = this.root.querySelector('#slot-auto-label')!;
     this.slotDashBtn = this.root.querySelector('#slot-dash')!;
     this.slotDashCdSweep = this.root.querySelector('#slot-dash-cd')!;
     this.slotDashCdText = this.root.querySelector('#slot-dash-cd-text')!;
-    this.slotHpPotBtn = this.root.querySelector('#slot-hp-pot')!;
-    this.slotHpPotCount = this.root.querySelector('#slot-hp-count')!;
-    this.slotMpPotBtn = this.root.querySelector('#slot-mp-pot')!;
-    this.slotMpPotCount = this.root.querySelector('#slot-mp-count')!;
 
     this.expBarFill = this.root.querySelector('#hud-exp-fill')!;
     this.expBarLabel = this.root.querySelector('#hud-exp-label')!;
@@ -690,6 +662,18 @@ export class HUD {
       e.stopPropagation();
       this.closeMenu();
       callbacks.onToggleWorldMap();
+    });
+
+    this.root.querySelector('#hud-menu-auto-settings')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onOpenAutoSettings();
+    });
+
+    this.root.querySelector('#hud-menu-quickslots')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onOpenQuickSlotConfig();
     });
 
     // Quest Mini-Tracker collapse/expand toggle & click-to-open
@@ -756,13 +740,7 @@ export class HUD {
     this.skillSlots[0].btn.addEventListener('click', () => callbacks.onHotbarSkill(0));
     this.skillSlots[1].btn.addEventListener('click', () => callbacks.onHotbarSkill(1));
     this.skillSlots[2].btn.addEventListener('click', () => callbacks.onHotbarSkill(2));
-    this.slotAutoBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      callbacks.onToggleAutoCombat();
-    });
     this.slotDashBtn.addEventListener('click', callbacks.onHotbarDash);
-    this.slotHpPotBtn.addEventListener('click', callbacks.onUseHealthPotion);
-    this.slotMpPotBtn.addEventListener('click', callbacks.onUseManaPotion);
   }
 
   private syncMapToggleButton(hidden: boolean): void {
@@ -813,12 +791,6 @@ export class HUD {
   updateFullscreenState(isFullscreen: boolean): void {
     this.menuFsValEl.textContent = isFullscreen ? 'On' : 'Off';
     this.menuFsValEl.classList.toggle('is-on', isFullscreen);
-  }
-
-  setAutoCombatActive(active: boolean): void {
-    this.slotAutoBtn.classList.toggle('is-auto-on', active);
-    this.slotAutoBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    this.slotAutoLabel.textContent = active ? 'AUTO ON' : 'AUTO';
   }
 
   showBannerToast(message: string, variant: 'boss' | 'gold' | 'info' = 'info', duration = 3.4): void {
@@ -1147,13 +1119,7 @@ export class HUD {
         this.slotDashCdSweep.classList.add('hidden');
       }
 
-      // Potions & Menu Gold Counter
-      const hpPots = progression.getTotalHealthPotionCount();
-      const mpPots = progression.getTotalManaPotionCount();
-      this.slotHpPotCount.textContent = `×${hpPots}`;
-      this.slotHpPotBtn.classList.toggle('slot-empty', hpPots === 0);
-      this.slotMpPotCount.textContent = `×${mpPots}`;
-      this.slotMpPotBtn.classList.toggle('slot-empty', mpPots === 0);
+      // Menu Gold Counter
       this.menuGoldValEl.textContent = `${progression.gold}`;
 
       // Full-width bottom EXP Bar

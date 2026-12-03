@@ -26,6 +26,18 @@ import {
   type PlayerClass,
   type SkillDefinition,
 } from './SkillsSystem';
+import {
+  createDefaultAutoSettings,
+  createDefaultQuickSlots,
+  isValidQuickSlotEntry,
+  QUICK_SLOT_COUNT,
+  resolveHpPotionCandidateOrder,
+  resolveMpPotionCandidateOrder,
+  sanitizeAutoSettings,
+  sanitizeQuickSlots,
+  type AutoSettingsConfig,
+  type QuickSlotEntry,
+} from './AutoSettings';
 
 export type { JobType };
 
@@ -218,6 +230,8 @@ export interface PlayerProgressionState {
   equipmentEnhance: EquippedGearEnhance;
   activeSlots: [string | null, string | null, string | null];
   passiveSlots: [string | null, string | null];
+  autoSettings: AutoSettingsConfig;
+  quickSlots: Array<QuickSlotEntry | null>;
 }
 
 export interface LockableItemRef {
@@ -304,9 +318,13 @@ interface SerializedSingleCharSave {
     equipmentEnhance?: Partial<EquippedGearEnhance>;
     activeSlots: [string | null, string | null, string | null];
     passiveSlots: [string | null, string | null];
+    autoSettings?: Partial<AutoSettingsConfig>;
+    quickSlots?: Array<QuickSlotEntry | null>;
   };
   inventory: Array<{ itemId: string; quantity: number; locked?: boolean; enhanceLevel?: number }>;
   quests?: unknown;
+  autoSettings?: Partial<AutoSettingsConfig>;
+  quickSlots?: Array<QuickSlotEntry | null>;
 }
 
 const RARITY_RANK: Record<ItemRarity, number> = {
@@ -490,6 +508,8 @@ export class ProgressionSystem {
       equipmentEnhance: createEmptyEquipmentEnhance(),
       activeSlots: getDefaultActiveLoadout(role, 1),
       passiveSlots: getDefaultPassiveLoadout(role, 1),
+      autoSettings: createDefaultAutoSettings(),
+      quickSlots: createDefaultQuickSlots(),
     };
 
     this.seedStarterBag();
@@ -1167,6 +1187,189 @@ export class ProgressionSystem {
     return this.useInventorySlot(slot.uid);
   }
 
+  /** Consume a specific consumable item from inventory by its catalog itemId */
+  consumeItemById(itemId: string): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+    const def = getItemDef(itemId);
+    if (!def || def.category !== 'consumable') {
+      return { ok: false, message: 'Invalid consumable item.' };
+    }
+    const slot = this.inventory.find((s) => s.itemId === itemId && s.quantity > 0);
+    if (!slot) return { ok: false, message: `Out of ${def.name}!` };
+    return this.useInventorySlot(slot.uid);
+  }
+
+  /** Auto-HP potion consumption honoring the player's AutoSettings potion preference */
+  consumeAutoHealthPotion(): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+    if (ch.hp <= 0) return { ok: false, message: 'Character is defeated!' };
+    if (ch.hp >= ch.maxHp) return { ok: false, message: 'HP is already full!' };
+
+    const candidates = resolveHpPotionCandidateOrder(ch.autoSettings.hpPotionId);
+    for (const id of candidates) {
+      const slot = this.inventory.find((s) => s.itemId === id && s.quantity > 0);
+      if (slot) {
+        return this.useInventorySlot(slot.uid);
+      }
+    }
+    return { ok: false, message: 'No configured HP Potions left!' };
+  }
+
+  /** Auto-MP potion consumption honoring the player's AutoSettings potion preference */
+  consumeAutoManaPotion(): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+    if (ch.hp <= 0) return { ok: false, message: 'Character is defeated!' };
+    if (ch.mp >= ch.maxMp) return { ok: false, message: 'MP is already full!' };
+
+    const candidates = resolveMpPotionCandidateOrder(ch.autoSettings.mpPotionId);
+    for (const id of candidates) {
+      const slot = this.inventory.find((s) => s.itemId === id && s.quantity > 0);
+      if (slot) {
+        return this.useInventorySlot(slot.uid);
+      }
+    }
+    return { ok: false, message: 'No configured MP Potions left!' };
+  }
+
+  /** 1-tap Quick-Equip / Swap an equipment item from bag by its itemId (picks highest +enhance copy) */
+  quickEquipByItemId(itemId: string): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+    const def = getItemDef(itemId);
+    if (!def || def.category !== 'equipment' || !def.slot) {
+      return { ok: false, message: 'Invalid equipment item.' };
+    }
+    if (!canClassEquipItem(def, ch.role)) {
+      const req = getItemJobRequirement(def);
+      const label = req === 'any' ? 'Any' : JOB_CURVES[req].classLabel;
+      return { ok: false, message: `${def.name} requires ${label}!` };
+    }
+
+    // Find best (highest enhanceLevel) copy in inventory
+    let bestSlot: InventorySlot | null = null;
+    let bestEnhance = -1;
+    for (const s of this.inventory) {
+      if (s.itemId !== itemId) continue;
+      const enh = clampEnhanceLevel(s.enhanceLevel);
+      if (enh > bestEnhance) {
+        bestEnhance = enh;
+        bestSlot = s;
+      }
+    }
+
+    const currentlyEquipped = ch.equipment[def.slot] === itemId;
+    if (currentlyEquipped) {
+      const eqEnh = clampEnhanceLevel(ch.equipmentEnhance[def.slot]);
+      if (bestSlot && bestEnhance > eqEnh) {
+        return this.useInventorySlot(bestSlot.uid);
+      }
+      return { ok: false, message: `${formatEnhancedName(def.name, eqEnh)} is already equipped` };
+    }
+
+    if (!bestSlot) {
+      return { ok: false, message: `${def.name} is not in your bag` };
+    }
+
+    return this.useInventorySlot(bestSlot.uid);
+  }
+
+  // ============================================================================
+  // AUTO-BATTLE SETTINGS & 5×3 (15-SLOT) QUICK-SLOT DOCK PERSISTENCE
+  // ============================================================================
+
+  getAutoSettings(): AutoSettingsConfig {
+    return this.character ? this.character.autoSettings : createDefaultAutoSettings();
+  }
+
+  updateAutoSettings(patch: Partial<AutoSettingsConfig>): AutoSettingsConfig {
+    if (!this.character) return createDefaultAutoSettings();
+    this.character.autoSettings = sanitizeAutoSettings({
+      ...this.character.autoSettings,
+      ...patch,
+    });
+    this.save();
+    this.emitChange();
+    return this.character.autoSettings;
+  }
+
+  resetAutoSettings(): AutoSettingsConfig {
+    if (!this.character) return createDefaultAutoSettings();
+    this.character.autoSettings = createDefaultAutoSettings();
+    this.save();
+    this.emitChange();
+    return this.character.autoSettings;
+  }
+
+  getQuickSlots(): ReadonlyArray<QuickSlotEntry | null> {
+    return this.character ? this.character.quickSlots : createDefaultQuickSlots();
+  }
+
+  setQuickSlot(slotIndex: number, entry: QuickSlotEntry | null): ActionResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+    if (slotIndex < 0 || slotIndex >= QUICK_SLOT_COUNT || !Number.isInteger(slotIndex)) {
+      return { ok: false, message: 'Invalid quick slot.' };
+    }
+
+    const rowLabel = `Row ${Math.floor(slotIndex / 5) + 1} · Slot ${(slotIndex % 5) + 1}`;
+
+    if (entry === null) {
+      ch.quickSlots[slotIndex] = null;
+      this.save();
+      this.emitChange();
+      return { ok: true, message: `Cleared ${rowLabel}` };
+    }
+
+    if (!isValidQuickSlotEntry(entry, ch.role)) {
+      return { ok: false, message: 'Cannot assign this entry for your class.' };
+    }
+
+    if (entry.type === 'skill') {
+      const sk = getSkillDef(entry.id);
+      if (!sk || ch.level < sk.unlockLevel) {
+        return { ok: false, message: `Skill unlocks at Level ${sk?.unlockLevel ?? '?'}!` };
+      }
+    }
+
+    // Prevent accidental duplicates by moving cleanly if already assigned to another slot
+    let movedFrom = -1;
+    for (let i = 0; i < QUICK_SLOT_COUNT; i++) {
+      if (i === slotIndex) continue;
+      const cur = ch.quickSlots[i];
+      if (cur && cur.type === entry.type && cur.id === entry.id) {
+        ch.quickSlots[i] = null;
+        movedFrom = i;
+      }
+    }
+
+    ch.quickSlots[slotIndex] = { type: entry.type, id: entry.id };
+    this.save();
+    this.emitChange();
+
+    const label =
+      entry.type === 'skill'
+        ? (getSkillDef(entry.id)?.name ?? entry.id)
+        : (getItemDef(entry.id)?.name ?? entry.id);
+
+    return {
+      ok: true,
+      message:
+        movedFrom >= 0
+          ? `Moved ${label} to ${rowLabel}`
+          : `Assigned ${label} to ${rowLabel}`,
+    };
+  }
+
+  resetQuickSlots(): void {
+    if (!this.character) return;
+    this.character.quickSlots = createDefaultQuickSlots();
+    this.save();
+    this.emitChange();
+  }
+
   useInventorySlot(uid: string): ActionResult {
     const ch = this.character;
     if (!ch) return { ok: false, message: 'No active character.' };
@@ -1563,6 +1766,8 @@ export class ProgressionSystem {
           equipmentEnhance: { ...ch.equipmentEnhance },
           activeSlots: [...ch.activeSlots],
           passiveSlots: [...ch.passiveSlots],
+          autoSettings: { ...ch.autoSettings },
+          quickSlots: ch.quickSlots.map((slot) => (slot ? { ...slot } : null)),
         },
         inventory: this.inventory.map((s) => ({
           itemId: s.itemId,
@@ -1694,6 +1899,8 @@ export class ProgressionSystem {
         equipmentEnhance: loadedEnhance,
         activeSlots,
         passiveSlots,
+        autoSettings: sanitizeAutoSettings(sc.autoSettings ?? parsed.autoSettings),
+        quickSlots: sanitizeQuickSlots(sc.quickSlots ?? parsed.quickSlots, sc.role),
       };
 
       this.recomputeDerivedStats(true);

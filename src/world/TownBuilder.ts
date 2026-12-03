@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
+import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
 import type { BoxObstacle, CircleObstacle, MinimapBuildingRect } from './WorldManager';
 
 export interface TownBuildContext {
@@ -9,9 +10,10 @@ export interface TownBuildContext {
   boxObstacles: BoxObstacle[];
   minimapBuildings: MinimapBuildingRect[];
   billboardProps: THREE.Mesh[];
+  directionalEnvSprites: DirectionalEnvSprite[];
   swayingFoliage: Array<{ mesh: THREE.Mesh; phase: number; amp: number }>;
   lanterns: Array<{
-    glassMat: THREE.MeshStandardMaterial;
+    glassMat?: THREE.MeshStandardMaterial;
     light: THREE.PointLight;
     phase: number;
     alwaysWarm?: boolean;
@@ -50,82 +52,117 @@ function makeTilesetMaterial(
  */
 export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const { assets, zg, obstacles, boxObstacles, minimapBuildings } = ctx;
+  const envManual = assets.envManual;
+
+  // Helper: prefer manual seamless ground tile when present, else procedural PBR tileset
+  const makeCobbleForSize = (w: number, d: number, tintHex?: string): THREE.MeshStandardMaterial =>
+    envManual.createTiledMaterial('ground', 'town-cobble', w / 3.8, d / 3.8, {
+      tintHex,
+      roughness: 0.86,
+      metalness: 0.04,
+    }) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.1, 0.86, 0.05, tintHex);
 
   // 1. Expansive Sunlit Meadow Ground (190×190 so horizon is lush beyond 130×130 walls)
-  const grassMat = makeTilesetMaterial(assets.env.grassTileset, 0.06, 0.94, 0.02);
+  const grassMat =
+    envManual.createTiledMaterial('ground', 'meadow-grass', 48, 48, {
+      roughness: 0.94,
+      metalness: 0.02,
+    }) ?? makeTilesetMaterial(assets.env.grassTileset, 0.06, 0.94, 0.02);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(190, 190), grassMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   zg.add(ground);
 
   // 2. Grand Cobblestone Roads & Open District Courtyards
-  const cobbleMat = makeTilesetMaterial(assets.env.cobbleTileset, 0.1, 0.86, 0.05);
-  const warmPlazaMat = makeTilesetMaterial(assets.env.cobbleTileset, 0.11, 0.84, 0.06, '#f6e7cc');
-  const stoneMat = makeTilesetMaterial(assets.env.pillarTileset, 0.11, 0.84, 0.08);
+  const stoneMat =
+    envManual.createTiledMaterial('buildings', 'stone-wall', 2, 2, {
+      roughness: 0.84,
+      metalness: 0.06,
+    }) ?? makeTilesetMaterial(assets.env.pillarTileset, 0.11, 0.84, 0.08);
   const woodMat = new THREE.MeshStandardMaterial({ color: '#6e4424', roughness: 0.88 });
   const timberMat = new THREE.MeshStandardMaterial({ color: '#462916', roughness: 0.9 });
   const goldMat = new THREE.MeshStandardMaterial({ color: '#e6b85c', roughness: 0.35, metalness: 0.65 });
 
   // Main N-S Avenue (splits gracefully around South-Central Guild Hall at z = 34)
-  const roadNorth = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.06, 78), cobbleMat);
+  const roadNorth = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.06, 78), makeCobbleForSize(7.6, 78));
   roadNorth.position.set(0, 0.03, -24);
   roadNorth.receiveShadow = true;
   zg.add(roadNorth);
 
-  const roadSouthGate = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.06, 22), cobbleMat);
+  const roadSouthGate = new THREE.Mesh(
+    new THREE.BoxGeometry(7.6, 0.06, 22),
+    makeCobbleForSize(7.6, 22),
+  );
   roadSouthGate.position.set(0, 0.03, 52);
   roadSouthGate.receiveShadow = true;
   zg.add(roadSouthGate);
 
   // Courtyard bypass walkways around Guild Hall connecting plaza -> South Gate
+  const bypassCobbleMat = makeCobbleForSize(4.4, 30);
   for (const sx of [-11.5, 11.5]) {
-    const bypass = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 30), cobbleMat);
+    const bypass = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 30), bypassCobbleMat);
     bypass.position.set(sx, 0.03, 33);
     bypass.receiveShadow = true;
     zg.add(bypass);
   }
-  const guildLinkSouth = new THREE.Mesh(new THREE.BoxGeometry(27.4, 0.06, 4.4), cobbleMat);
+  const guildLinkSouth = new THREE.Mesh(
+    new THREE.BoxGeometry(27.4, 0.06, 4.4),
+    makeCobbleForSize(27.4, 4.4),
+  );
   guildLinkSouth.position.set(0, 0.03, 45.5);
   guildLinkSouth.receiveShadow = true;
   zg.add(guildLinkSouth);
 
   // Main E-W Avenue
-  const roadEW = new THREE.Mesh(new THREE.BoxGeometry(126, 0.06, 7.6), cobbleMat);
+  const roadEW = new THREE.Mesh(new THREE.BoxGeometry(126, 0.06, 7.6), makeCobbleForSize(126, 7.6));
   roadEW.position.set(0, 0.03, 0);
   roadEW.receiveShadow = true;
   zg.add(roadEW);
 
   // Diagonal Cobblestone Promenades linking Central Plaza to NW Market Square & NE Blacksmith Quarter
-  const diagNW = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.055, 34), cobbleMat);
+  const diagCobbleMat = makeCobbleForSize(5.2, 34);
+  const diagNW = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.055, 34), diagCobbleMat);
   diagNW.position.set(-14, 0.028, -10);
   diagNW.rotation.y = Math.atan2(-26, -18);
   diagNW.receiveShadow = true;
   zg.add(diagNW);
 
-  const diagNE = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.055, 34), cobbleMat);
+  const diagNE = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.055, 34), diagCobbleMat);
   diagNE.position.set(14, 0.028, -10);
   diagNE.rotation.y = Math.atan2(26, -18);
   diagNE.receiveShadow = true;
   zg.add(diagNE);
 
   // District Paved Courtyards
-  const marketPlaza = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.2, 0.07, 20), warmPlazaMat);
+  const marketPlaza = new THREE.Mesh(
+    new THREE.CylinderGeometry(11.5, 12.2, 0.07, 20),
+    makeCobbleForSize(23, 23, '#f6e7cc'),
+  );
   marketPlaza.position.set(-26, 0.035, -20);
   marketPlaza.receiveShadow = true;
   zg.add(marketPlaza);
 
-  const forgePlaza = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.2, 0.07, 20), cobbleMat);
+  const forgePlaza = new THREE.Mesh(
+    new THREE.CylinderGeometry(11.5, 12.2, 0.07, 20),
+    makeCobbleForSize(23, 23),
+  );
   forgePlaza.position.set(26, 0.035, -20);
   forgePlaza.receiveShadow = true;
   zg.add(forgePlaza);
 
-  const guildPlaza = new THREE.Mesh(new THREE.BoxGeometry(22, 0.07, 16), warmPlazaMat);
+  const guildPlaza = new THREE.Mesh(
+    new THREE.BoxGeometry(22, 0.07, 16),
+    makeCobbleForSize(22, 16, '#f6e7cc'),
+  );
   guildPlaza.position.set(0, 0.035, 22);
   guildPlaza.receiveShadow = true;
   zg.add(guildPlaza);
 
   // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0)
-  const grandPlaza = new THREE.Mesh(new THREE.CylinderGeometry(16.8, 17.6, 0.09, 32), warmPlazaMat);
+  const grandPlaza = new THREE.Mesh(
+    new THREE.CylinderGeometry(16.8, 17.6, 0.09, 32),
+    makeCobbleForSize(34, 34, '#f6e7cc'),
+  );
   grandPlaza.position.set(0, 0.048, 0);
   grandPlaza.receiveShadow = true;
   zg.add(grandPlaza);
@@ -144,48 +181,67 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   plazaRing.position.y = 0.1;
   zg.add(plazaRing);
 
-  // Grand 3-Tier Stone Fountain at (0, 0)
-  const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.55, 0.68, 16), stoneMat);
-  basinOuter.position.set(0, 0.36, 0);
-  basinOuter.castShadow = true;
-  basinOuter.receiveShadow = true;
-  zg.add(basinOuter);
-
-  const fountainWaterMat = new THREE.MeshBasicMaterial({
-    color: '#5cdfff',
-    transparent: true,
-    opacity: 0.86,
+  // Grand 3-Tier Stone Fountain at (0, 0) — uses public/environment/props/fountain.png if present
+  const manualFountain = envManual.createBillboardSprite({
+    category: 'props',
+    name: 'fountain',
+    x: 0,
+    z: 0,
+    worldHeight: 4.8,
+    worldFacingYaw: 0,
+    yOffset: 0.08,
+    shadowRadius: 3.3,
+    shadowOpacity: 0.32,
   });
-  ctx.setFountainWaterMat(fountainWaterMat);
-  const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(2.82, 20), fountainWaterMat);
-  waterDisc.rotation.x = -Math.PI / 2;
-  waterDisc.position.set(0, 0.72, 0);
-  zg.add(waterDisc);
 
-  const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.5, 12), stoneMat);
-  tier1.position.set(0, 1.15, 0);
-  tier1.castShadow = true;
-  zg.add(tier1);
+  if (manualFountain) {
+    zg.add(manualFountain.mesh);
+    if (manualFountain.shadowMesh) zg.add(manualFountain.shadowMesh);
+    ctx.billboardProps.push(manualFountain.mesh);
+    if (manualFountain.directional) ctx.directionalEnvSprites.push(manualFountain.directional);
+  } else {
+    const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.55, 0.68, 16), stoneMat);
+    basinOuter.position.set(0, 0.36, 0);
+    basinOuter.castShadow = true;
+    basinOuter.receiveShadow = true;
+    zg.add(basinOuter);
 
-  const midBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 0.85, 0.38, 14), stoneMat);
-  midBowl.position.set(0, 1.95, 0);
-  midBowl.castShadow = true;
-  zg.add(midBowl);
+    const fountainWaterMat = new THREE.MeshBasicMaterial({
+      color: '#5cdfff',
+      transparent: true,
+      opacity: 0.86,
+    });
+    ctx.setFountainWaterMat(fountainWaterMat);
+    const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(2.82, 20), fountainWaterMat);
+    waterDisc.rotation.x = -Math.PI / 2;
+    waterDisc.position.set(0, 0.72, 0);
+    zg.add(waterDisc);
 
-  const midWater = new THREE.Mesh(new THREE.CircleGeometry(1.25, 16), fountainWaterMat);
-  midWater.rotation.x = -Math.PI / 2;
-  midWater.position.set(0, 2.15, 0);
-  zg.add(midWater);
+    const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.5, 12), stoneMat);
+    tier1.position.set(0, 1.15, 0);
+    tier1.castShadow = true;
+    zg.add(tier1);
 
-  const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.25, 10), stoneMat);
-  tier2.position.set(0, 2.75, 0);
-  tier2.castShadow = true;
-  zg.add(tier2);
+    const midBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 0.85, 0.38, 14), stoneMat);
+    midBowl.position.set(0, 1.95, 0);
+    midBowl.castShadow = true;
+    zg.add(midBowl);
 
-  const crestOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), goldMat);
-  crestOrb.position.set(0, 3.65, 0);
-  crestOrb.castShadow = true;
-  zg.add(crestOrb);
+    const midWater = new THREE.Mesh(new THREE.CircleGeometry(1.25, 16), fountainWaterMat);
+    midWater.rotation.x = -Math.PI / 2;
+    midWater.position.set(0, 2.15, 0);
+    zg.add(midWater);
+
+    const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.25, 10), stoneMat);
+    tier2.position.set(0, 2.75, 0);
+    tier2.castShadow = true;
+    zg.add(tier2);
+
+    const crestOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), goldMat);
+    crestOrb.position.set(0, 3.65, 0);
+    crestOrb.castShadow = true;
+    zg.add(crestOrb);
+  }
 
   obstacles.push({ x: 0, z: 0, radius: 3.45 });
 
@@ -222,6 +278,13 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   // 8 Wooden/Stone Idling Benches & 4 Lush Flowerbeds around the Grand Plaza
   const leafMat = new THREE.MeshStandardMaterial({ color: '#3b8c47', roughness: 0.9 });
   const flowerColors = ['#ff6b8b', '#ffd859', '#7ad8ff', '#ff9f6b'];
+  const benchTemplate = envManual.createSharedSpriteTemplate({
+    category: 'props',
+    name: 'wooden-bench',
+    baseHeight: 1.5,
+    baseShadowRadius: 0.9,
+    shadowOpacity: 0.32,
+  });
   const benchAngles = [
     Math.PI * 0.18,
     Math.PI * 0.32,
@@ -235,57 +298,101 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   benchAngles.forEach((ang) => {
     const bx = Math.cos(ang) * 9.8;
     const bz = Math.sin(ang) * 9.8;
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.34, 0.58), woodMat);
-    seat.position.set(bx, 0.34, bz);
-    seat.rotation.y = -ang + Math.PI / 2;
-    seat.castShadow = true;
-    seat.receiveShadow = true;
-    zg.add(seat);
+    if (benchTemplate) {
+      // Face inward toward the central plaza fountain (0, 0)
+      const facingInwardYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
+      const built = benchTemplate.spawn(bx, bz, 1.0, 0.08, facingInwardYaw);
+      zg.add(built.mesh);
+      if (built.shadowMesh) zg.add(built.shadowMesh);
+      ctx.billboardProps.push(built.mesh);
+      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+    } else {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.34, 0.58), woodMat);
+      seat.position.set(bx, 0.34, bz);
+      seat.rotation.y = -ang + Math.PI / 2;
+      seat.castShadow = true;
+      seat.receiveShadow = true;
+      zg.add(seat);
 
-    const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, 0.14), timberMat);
-    back.position.set(bx + Math.cos(ang) * 0.24, 0.65, bz + Math.sin(ang) * 0.24);
-    back.rotation.y = -ang + Math.PI / 2;
-    back.castShadow = true;
-    zg.add(back);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, 0.14), timberMat);
+      back.position.set(bx + Math.cos(ang) * 0.24, 0.65, bz + Math.sin(ang) * 0.24);
+      back.rotation.y = -ang + Math.PI / 2;
+      back.castShadow = true;
+      zg.add(back);
+    }
     obstacles.push({ x: bx, z: bz, radius: 0.75 });
   });
 
+  const flowerbedTemplate = envManual.createSharedSpriteTemplate({
+    category: 'plants',
+    name: 'flowerbed',
+    baseHeight: 2.1,
+    baseShadowRadius: 1.75,
+    shadowOpacity: 0.3,
+  });
   const flowerAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
   flowerAngles.forEach((ang, idx) => {
     const fx = Math.cos(ang) * 13.4;
     const fz = Math.sin(ang) * 13.4;
-    const bed = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.05, 0.38, 8), stoneMat);
-    bed.position.set(fx, 0.19, fz);
-    bed.receiveShadow = true;
-    zg.add(bed);
-    const bush = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.72, 0.24, 8), leafMat);
-    bush.position.set(fx, 0.44, fz);
-    zg.add(bush);
-    const petals = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.3, 1.4, 0.16, 8),
-      new THREE.MeshBasicMaterial({ color: flowerColors[idx % flowerColors.length] }),
-    );
-    petals.position.set(fx, 0.58, fz);
-    zg.add(petals);
+    if (flowerbedTemplate) {
+      const facingYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
+      const built = flowerbedTemplate.spawn(fx, fz, 1.0, 0.08, facingYaw);
+      zg.add(built.mesh);
+      if (built.shadowMesh) zg.add(built.shadowMesh);
+      ctx.billboardProps.push(built.mesh);
+      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+    } else {
+      const bed = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.05, 0.38, 8), stoneMat);
+      bed.position.set(fx, 0.19, fz);
+      bed.receiveShadow = true;
+      zg.add(bed);
+      const bush = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.72, 0.24, 8), leafMat);
+      bush.position.set(fx, 0.44, fz);
+      zg.add(bush);
+      const petals = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.3, 1.4, 0.16, 8),
+        new THREE.MeshBasicMaterial({ color: flowerColors[idx % flowerColors.length] }),
+      );
+      petals.position.set(fx, 0.58, fz);
+      zg.add(petals);
+    }
     obstacles.push({ x: fx, z: fz, radius: 1.95 });
   });
 
-  // Directional Wooden Signpost near Grand Plaza edge
-  const signGeo = new THREE.PlaneGeometry(1.95, 2.35);
-  signGeo.translate(0, 1.15, 0);
-  const signMesh = new THREE.Mesh(
-    signGeo,
-    new THREE.MeshStandardMaterial({
-      map: assets.env.woodenSignpost,
-      alphaTest: 0.5,
-      side: THREE.DoubleSide,
-      roughness: 0.9,
-    }),
-  );
-  signMesh.position.set(6.2, 0.05, 6.2);
-  signMesh.castShadow = true;
-  zg.add(signMesh);
-  ctx.billboardProps.push(signMesh);
+  // Directional Wooden Signpost near Grand Plaza edge (faces SW toward main plaza & south terrace)
+  const manualSign = envManual.createBillboardSprite({
+    category: 'props',
+    name: 'signpost',
+    x: 6.2,
+    z: 6.2,
+    worldHeight: 2.35,
+    worldFacingYaw: -Math.PI * 0.25,
+    yOffset: 0.08,
+    shadowRadius: 0.65,
+    shadowOpacity: 0.32,
+  });
+  if (manualSign) {
+    zg.add(manualSign.mesh);
+    if (manualSign.shadowMesh) zg.add(manualSign.shadowMesh);
+    ctx.billboardProps.push(manualSign.mesh);
+    if (manualSign.directional) ctx.directionalEnvSprites.push(manualSign.directional);
+  } else {
+    const signGeo = new THREE.PlaneGeometry(1.95, 2.35);
+    signGeo.translate(0, 1.15, 0);
+    const signMesh = new THREE.Mesh(
+      signGeo,
+      new THREE.MeshStandardMaterial({
+        map: assets.env.woodenSignpost,
+        alphaTest: 0.5,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+      }),
+    );
+    signMesh.position.set(6.2, 0.05, 6.2);
+    signMesh.castShadow = true;
+    zg.add(signMesh);
+    ctx.billboardProps.push(signMesh);
+  }
   obstacles.push({ x: 6.2, z: 6.2, radius: 0.45 });
 
   // Warm Streetlamps framing the Grand Plaza & Main Avenues
@@ -307,11 +414,47 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
 
   // 4. NORTH-WEST MARKET SQUARE — MERCHANT ELARA AT (-26, 0.08, -18)
   // Open-front market stalls behind/west of Elara so she is 100% unobstructed from every angle
-  addMarketStall(zg, -26, -26.5, 0, '#c93838', '#f5ebd6', woodMat, boxObstacles, minimapBuildings, 'Market');
-  addMarketStall(zg, -34.2, -21.5, Math.PI * 0.35, '#258567', '#f5ebd6', woodMat, boxObstacles, minimapBuildings);
-  addMarketStall(zg, -17.8, -24.5, -Math.PI * 0.22, '#c98828', '#f5ebd6', woodMat, boxObstacles, minimapBuildings);
+  const marketStallTemplate = envManual.createSharedSpriteTemplate({
+    category: 'props',
+    name: 'market-stall',
+    baseHeight: 3.7,
+    baseShadowRadius: 2.2,
+    shadowOpacity: 0.34,
+  });
+  const placeMarketStall = (
+    sx: number,
+    sz: number,
+    rotY: number,
+    canopyA: string,
+    canopyB: string,
+    label?: string,
+  ) => {
+    if (marketStallTemplate) {
+      const built = marketStallTemplate.spawn(sx, sz, 1.0, 0.06, rotY);
+      zg.add(built.mesh);
+      if (built.shadowMesh) zg.add(built.shadowMesh);
+      ctx.billboardProps.push(built.mesh);
+      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+      boxObstacles.push({ minX: sx - 2.4, maxX: sx + 2.4, minZ: sz - 1.3, maxZ: sz + 1.3 });
+      if (label) {
+        minimapBuildings.push({ x: sx, z: sz, w: 6.5, d: 3.4, color: '#39a37d', label });
+      }
+      return;
+    }
+    addMarketStall(zg, sx, sz, rotY, canopyA, canopyB, woodMat, boxObstacles, minimapBuildings, label);
+  };
+  placeMarketStall(-26, -26.5, 0, '#c93838', '#f5ebd6', 'Market');
+  placeMarketStall(-34.2, -21.5, Math.PI * 0.35, '#258567', '#f5ebd6');
+  placeMarketStall(-17.8, -24.5, -Math.PI * 0.22, '#c98828', '#f5ebd6');
 
   // Market supply crates & barrels flanking the stalls
+  const crateBarrelTemplate = envManual.createSharedSpriteTemplate({
+    category: 'props',
+    name: 'crate-barrel',
+    baseHeight: 1.45,
+    baseShadowRadius: 0.75,
+    shadowOpacity: 0.32,
+  });
   const crateMat = new THREE.MeshStandardMaterial({ color: '#8a5a30', roughness: 0.86 });
   const barrelMat = new THREE.MeshStandardMaterial({ color: '#5c361d', roughness: 0.84 });
   const marketProps: Array<[number, number, 'crate' | 'barrel']> = [
@@ -320,17 +463,31 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     [-20.6, -21.2, 'crate'],
     [-21.8, -22.2, 'barrel'],
   ];
-  for (const [px, pz, kind] of marketProps) {
-    const m =
-      kind === 'crate'
-        ? new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.95), crateMat)
-        : new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.95, 10), barrelMat);
-    m.position.set(px, 0.45, pz);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    zg.add(m);
+  marketProps.forEach(([px, pz, kind], idx) => {
+    if (crateBarrelTemplate) {
+      const built = crateBarrelTemplate.spawn(
+        px,
+        pz,
+        kind === 'crate' ? 1.0 : 0.92,
+        0.06,
+        idx * 1.25,
+      );
+      zg.add(built.mesh);
+      if (built.shadowMesh) zg.add(built.shadowMesh);
+      ctx.billboardProps.push(built.mesh);
+      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+    } else {
+      const m =
+        kind === 'crate'
+          ? new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.95), crateMat)
+          : new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.95, 10), barrelMat);
+      m.position.set(px, 0.45, pz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      zg.add(m);
+    }
     obstacles.push({ x: px, z: pz, radius: 0.55 });
-  }
+  });
 
   // 5. NORTH-EAST BLACKSMITH QUARTER — BLACKSMITH DORAN AT (+26, 0.08, -18)
   addTownHouse(ctx, {
@@ -538,7 +695,12 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   });
 
   // 8. GRAND STONE PERIMETER TOWN WALLS AT ±64.5 WITH 4 ARCHED GATE OPENINGS
-  const wallMat = makeTilesetMaterial(assets.env.cliffWallTileset, 0.12, 0.9, 0.05, '#a89f96');
+  const makeStoneWallMat = (length: number): THREE.MeshStandardMaterial =>
+    envManual.createTiledMaterial('buildings', 'stone-wall', Math.max(1, length / 3.6), 1.0, {
+      tintHex: '#d4ccc4',
+      roughness: 0.9,
+      metalness: 0.04,
+    }) ?? makeTilesetMaterial(assets.env.cliffWallTileset, 0.12, 0.9, 0.05, '#a89f96');
   const wallSegments: Array<[number, number, number, number]> = [
     [-35.5, -64.5, 59, 2.2],
     [35.5, -64.5, 59, 2.2],
@@ -549,6 +711,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     [64.5, -35.5, 2.2, 59],
     [64.5, 35.5, 2.2, 59],
   ];
+  const wallMat = makeStoneWallMat(59);
   for (const [wx, wz, ww, wd] of wallSegments) {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, 3.6, wd), wallMat);
     wall.position.set(wx, 1.8, wz);
@@ -558,22 +721,29 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   }
 
   // Corner watchtowers at (±64, ±64)
+  const towerStoneMat =
+    envManual.createTiledMaterial('buildings', 'stone-wall', 4, 2.4, {
+      roughness: 0.86,
+      metalness: 0.05,
+    }) ?? stoneMat;
+  const towerRoofMat =
+    envManual.createTiledMaterial('buildings', 'town-roof-tile', 4, 2, {
+      tintHex: '#313a73',
+      roughness: 0.78,
+    }) ?? new THREE.MeshStandardMaterial({ color: '#313a73', roughness: 0.78 });
   for (const sx of [-63.5, 63.5]) {
     for (const sz of [-63.5, 63.5]) {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 8.2, 10), stoneMat);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 8.2, 10), towerStoneMat);
       tower.position.set(sx, 4.1, sz);
       tower.castShadow = true;
       zg.add(tower);
-      const cap = new THREE.Mesh(
-        new THREE.ConeGeometry(4.0, 2.8, 10),
-        new THREE.MeshStandardMaterial({ color: '#313a73', roughness: 0.78 }),
-      );
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(4.0, 2.8, 10), towerRoofMat);
       cap.position.set(sx, 9.6, sz);
       zg.add(cap);
     }
   }
 
-  // 9. LEAFY PARK TREES (Shared geometry + Instanced trunks/canopies for silky 60 FPS)
+  // 9. LEAFY PARK TREES — auto-loads public/environment/trees/oak-tree.png (or pine-tree.png) with fallback
   const treeCoords: Array<[number, number, number]> = [
     [-20, 12, 1.1],
     [20, 12, 1.15],
@@ -598,23 +768,52 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     [-52, 52, 1.3],
     [52, 52, 1.3],
   ];
-  const treeGeo = new THREE.PlaneGeometry(4.4, 5.6);
-  treeGeo.translate(0, 2.75, 0);
-  const treeMat = new THREE.MeshStandardMaterial({
-    map: assets.env.pineTree,
-    alphaTest: 0.5,
-    side: THREE.DoubleSide,
-    roughness: 0.88,
-  });
-  for (const [tx, tz, sc] of treeCoords) {
-    const m = new THREE.Mesh(treeGeo, treeMat);
-    m.position.set(tx, 0.02, tz);
-    m.scale.setScalar(sc);
-    m.castShadow = true;
-    zg.add(m);
-    ctx.billboardProps.push(m);
-    ctx.swayingFoliage.push({ mesh: m, phase: tx * 0.4, amp: 0.016 });
-    obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
+  const manualParkTree =
+    envManual.createSharedSpriteTemplate({
+      category: 'trees',
+      name: 'oak-tree',
+      baseHeight: 5.6,
+      baseShadowRadius: 1.7,
+      shadowOpacity: 0.34,
+    }) ??
+    envManual.createSharedSpriteTemplate({
+      category: 'trees',
+      name: 'pine-tree',
+      baseHeight: 5.8,
+      baseShadowRadius: 1.55,
+      shadowOpacity: 0.34,
+    });
+
+  if (manualParkTree) {
+    for (const [tx, tz, sc] of treeCoords) {
+      const treeYaw = ((tx * 0.73 + tz * 0.41) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      const built = manualParkTree.spawn(tx, tz, sc, 0.02, treeYaw);
+      zg.add(built.mesh);
+      if (built.shadowMesh) zg.add(built.shadowMesh);
+      ctx.billboardProps.push(built.mesh);
+      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+      ctx.swayingFoliage.push({ mesh: built.mesh, phase: tx * 0.4, amp: 0.014 });
+      obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
+    }
+  } else {
+    const treeGeo = new THREE.PlaneGeometry(4.4, 5.6);
+    treeGeo.translate(0, 2.75, 0);
+    const treeMat = new THREE.MeshStandardMaterial({
+      map: assets.env.pineTree,
+      alphaTest: 0.5,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+    });
+    for (const [tx, tz, sc] of treeCoords) {
+      const m = new THREE.Mesh(treeGeo, treeMat);
+      m.position.set(tx, 0.02, tz);
+      m.scale.setScalar(sc);
+      m.castShadow = true;
+      zg.add(m);
+      ctx.billboardProps.push(m);
+      ctx.swayingFoliage.push({ mesh: m, phase: tx * 0.4, amp: 0.016 });
+      obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
+    }
   }
 }
 
@@ -689,8 +888,23 @@ function addTownHouse(
   },
 ): void {
   const { assets, zg, boxObstacles, minimapBuildings } = ctx;
-  const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.78 });
+  const envManual = assets.envManual;
+  const wallMat =
+    envManual.createTiledMaterial(
+      'buildings',
+      'town-wall-timber',
+      Math.max(1, Math.round(cfg.w / 3.2)),
+      Math.max(1, Math.round(cfg.h / 3.2)),
+      { tintHex: cfg.wallColor, roughness: 0.88 },
+    ) ?? new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.88 });
+  const roofMat =
+    envManual.createTiledMaterial(
+      'buildings',
+      'town-roof-tile',
+      Math.max(1, Math.round((cfg.w + 1) / 2.6)),
+      Math.max(1, Math.round((cfg.d + 1) / 2.6)),
+      { tintHex: cfg.roofColor, roughness: 0.78 },
+    ) ?? new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.78 });
   const trimMat = new THREE.MeshStandardMaterial({ color: cfg.trimColor, roughness: 0.5, metalness: 0.35 });
   const timberMat = new THREE.MeshStandardMaterial({ color: '#462916', roughness: 0.9 });
   const winMat = new THREE.MeshStandardMaterial({
@@ -700,9 +914,17 @@ function addTownHouse(
     roughness: 0.3,
   });
 
+  const baseMat =
+    envManual.createTiledMaterial(
+      'ground',
+      'town-cobble',
+      Math.max(1, (cfg.w + 0.5) / 3.5),
+      Math.max(1, (cfg.d + 0.5) / 3.5),
+      { roughness: 0.9, metalness: 0.04 },
+    ) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.08, 0.9, 0.04);
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(cfg.w + 0.5, 0.45, cfg.d + 0.5),
-    makeTilesetMaterial(assets.env.cobbleTileset, 0.08, 0.9, 0.04),
+    baseMat,
   );
   base.position.set(cfg.x, 0.22, cfg.z);
   base.receiveShadow = true;
@@ -752,14 +974,32 @@ function addTownHouse(
       zg.add(win);
     }
     if (cfg.hasGuildBanners) {
-      const bannerMat = new THREE.MeshStandardMaterial({ color: '#b82534', roughness: 0.7 });
-      for (const bx of [-3.2, 3.2]) {
-        const banner = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.12), bannerMat);
-        banner.position.set(cfg.x + bx, 3.2, fz + sign * 0.08);
-        zg.add(banner);
-        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.15), trimMat);
-        crest.position.set(cfg.x + bx, 3.4, fz + sign * 0.1);
-        zg.add(crest);
+      const manualBanner = envManual.createSharedSpriteTemplate({
+        category: 'props',
+        name: 'guild-banner',
+        baseHeight: 3.3,
+        baseShadowRadius: 0.65,
+        shadowOpacity: 0.3,
+      });
+      if (manualBanner) {
+        const bannerFacingYaw = sign > 0 ? 0 : Math.PI;
+        for (const bx of [-3.4, 3.4]) {
+          const built = manualBanner.spawn(cfg.x + bx, fz + sign * 1.15, 1.0, 0.08, bannerFacingYaw);
+          zg.add(built.mesh);
+          if (built.shadowMesh) zg.add(built.shadowMesh);
+          ctx.billboardProps.push(built.mesh);
+          if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+        }
+      } else {
+        const bannerMat = new THREE.MeshStandardMaterial({ color: '#b82534', roughness: 0.7 });
+        for (const bx of [-3.2, 3.2]) {
+          const banner = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.4, 0.12), bannerMat);
+          banner.position.set(cfg.x + bx, 3.2, fz + sign * 0.08);
+          zg.add(banner);
+          const crest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.15), trimMat);
+          crest.position.set(cfg.x + bx, 3.4, fz + sign * 0.1);
+          zg.add(crest);
+        }
       }
     }
   } else {
