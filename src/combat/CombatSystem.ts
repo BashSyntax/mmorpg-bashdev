@@ -1718,7 +1718,6 @@ export class CombatSystem {
   private handleEnemyDeath(enemy: Enemy, sparkPos: THREE.Vector3): void {
     if (!enemy.alive) return;
     enemy.alive = false;
-    enemy.group.visible = false;
     enemy.status.clearAll();
     this.spawnPixelSparks(sparkPos, enemy.isBoss ? 0xffcb47 : 0x9bff75, enemy.isBoss ? 36 : 16, 10);
     this.spawnDustPuffs(enemy.position.clone().add(new THREE.Vector3(0, 0.4, 0)), enemy.isBoss ? 14 : 6, 6.5);

@@ -612,7 +612,9 @@ class HD2DActionRPG {
   public renderFirstFrame(): void {
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
     this.engine.updateCamera(focusPos, 0.016, this.world.boxObstacles);
-    for (const npc of this.npcs) npc.update(0.016, this.engine.camera);
+    for (const npc of this.npcs) {
+      npc.update(0.016, this.engine.camera, this.engine.cameraController.currentYaw, this.player?.position);
+    }
     const nearbyNpc = this.findNearbyNPC();
     this.hud.updateTimeOfDay(this.dayNight.state);
     this.hud.update(
@@ -1156,6 +1158,9 @@ class HD2DActionRPG {
 
   private openNPCModal(npc: WorldNPC): void {
     if (this.inCharacterSelect || this.playerDefeated) return;
+    if (this.player) {
+      npc.faceToward(this.player.position);
+    }
     this.closeAllModals();
     this.syncVitalsToProgression();
     this.audio.playSwitch();
@@ -1550,7 +1555,7 @@ class HD2DActionRPG {
         // 3. Update Combat VFX, Loot Drops & Auto-Respawn Spawner
         this.combat.update(simDt, this.enemies, this.player);
         this.loot.update(simDt, this.player, this.engine.camera, this.world);
-        this.spawner.update(simDt, this.enemies);
+        this.spawner.update(simDt, this.enemies, this.engine.camera);
 
         // 3a. Auto-Potion Trigger Check (Auto-Combat, Auto-Hunt, or Manual if enabled in AutoSettings)
         if (!uiOpen && this.player.alive) {
@@ -1591,7 +1596,7 @@ class HD2DActionRPG {
         this.engine.cameraController.currentYaw,
       );
       for (const npc of this.npcs) {
-        npc.update(simDt, this.engine.camera);
+        npc.update(simDt, this.engine.camera, this.engine.cameraController.currentYaw, this.player?.position);
       }
     } else {
       this.world.applyDayNight(dayNightState);

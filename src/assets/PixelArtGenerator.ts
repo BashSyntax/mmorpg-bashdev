@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import {
   loadCharacterAtlasSet,
+  loadSpriteManifest,
   type CharacterAtlasSet,
   type MotionName,
   type SpriteSheetAsset,
 } from './SpriteSheetLoader';
 import {
   createArcherAtlasSet64,
-  createGoblinAtlasSet64,
   createKnightAtlasSet64,
   createMageAtlasSet64,
-  createMinotaurAtlasSet128,
 } from './CharacterSpritePainter';
 import {
   generateEnvironmentAssets,
@@ -20,6 +19,17 @@ import {
 import { generateVfxAssets, type VfxAssets } from './VfxTexturePainter';
 import { EnvironmentAssetLoader } from '../world/EnvironmentAssetLoader';
 import type { JobType } from '../systems/SkillsSystem';
+import {
+  NPC_SPRITE_FOLDERS,
+  preloadAllNPCAtlases,
+  type NPCRole,
+} from '../entities/NPC';
+import {
+  ALL_MONSTER_ARCHETYPE_IDS,
+  MONSTER_ARCHETYPES,
+  preloadAllMonsterAtlases,
+  type MonsterArchetypeId,
+} from '../systems/EnemyRegistry';
 
 export type {
   CharacterAtlasSet,
@@ -40,7 +50,7 @@ export const JOB_SPRITE_FOLDERS: Record<JobType, string> = {
   assassin: 'rogue',
 };
 
-/** 8 character atlases (6 playable jobs + Goblin + Orc Boss) × 3 PNG motions (`idle`, `walk`, `attack`) */
+/** Baseline count of sprite sheets when manifest is unavailable */
 export const EXPECTED_SPRITE_SHEETS = 24;
 
 export interface GameAssets {
@@ -54,6 +64,10 @@ export interface GameAssets {
     goblin: CharacterAtlasSet;
     minotaur: CharacterAtlasSet;
   };
+  /** Preloaded Town NPC 8-direction atlases (`merchant`, `blacksmith`, `quest`) */
+  npcs: Record<NPCRole, CharacterAtlasSet>;
+  /** Preloaded Monster & Boss 8-direction atlases (manual PNGs or cached procedural fallback) */
+  monsters: Record<MonsterArchetypeId, CharacterAtlasSet>;
   env: EnvironmentAssets;
   envManual: EnvironmentAssetLoader;
   vfx: VfxAssets;
@@ -67,32 +81,75 @@ export interface AssetLoadCallbacks {
 }
 
 /**
- * Loads native 8-POV motion atlases from `public/sprites/{folder}/{motion}.png`
- * (`warrior`, `mage`, `archer`, `pendekar`, `cleric`, `rogue`, `goblin`, `boss-orc-horn`)
- * with 100% original HD colors preserved (zero color-tint fallbacks), along with
- * 64x64 PBR terrain tilesets, props, and pixel VFX.
+ * Loads all native 8-POV motion atlases from `public/sprites/{folder}/{motion}.png`
+ * across Playable Jobs, Town NPCs, and all 15 Monsters/Bosses using `/sprites/manifest.json`
+ * (zero 404 console errors for missing sheets), along with environment assets and pixel VFX.
  */
 export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<GameAssets> {
+  // Fetch manifest once upfront so progress totals are accurate and missing folders incur zero 404s
+  const manifest = await loadSpriteManifest();
+  let expectedSprites = EXPECTED_SPRITE_SHEETS;
+  if (manifest) {
+    const activeFolders = new Set<string>([
+      ...Object.values(JOB_SPRITE_FOLDERS),
+      ...Object.values(NPC_SPRITE_FOLDERS),
+      ...ALL_MONSTER_ARCHETYPE_IDS.map((id) => MONSTER_ARCHETYPES[id].spriteFolder),
+    ]);
+    let manifestCount = 0;
+    for (const folder of activeFolders) {
+      manifestCount += (manifest[folder] ?? []).length;
+    }
+    if (manifestCount > 0) {
+      expectedSprites = manifestCount;
+    }
+  }
+
   const manager = new THREE.LoadingManager();
   manager.onProgress = (url, itemsLoaded, itemsTotal) => {
-    const total = Math.max(EXPECTED_SPRITE_SHEETS, itemsTotal);
+    const total = Math.max(expectedSprites, itemsTotal);
     const loaded = Math.min(total, itemsLoaded);
     callbacks?.onSpriteProgress?.(loaded, total, url);
   };
 
   const loaderOpts = { manager };
   const envManual = new EnvironmentAssetLoader();
-  const [warrior, mage, archer, silat, support, assassin, goblin, minotaur] = await Promise.all([
+
+  const [warrior, mage, archer, silat, support, assassin, npcs, monsters] = await Promise.all([
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.warrior, createKnightAtlasSet64, loaderOpts),
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.mage, createMageAtlasSet64, loaderOpts),
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.archer, createArcherAtlasSet64, loaderOpts),
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.silat, createKnightAtlasSet64, loaderOpts),
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.support, createMageAtlasSet64, loaderOpts),
     loadCharacterAtlasSet(JOB_SPRITE_FOLDERS.assassin, createArcherAtlasSet64, loaderOpts),
-    loadCharacterAtlasSet('goblin', createGoblinAtlasSet64, loaderOpts),
-    loadCharacterAtlasSet('boss-orc-horn', createMinotaurAtlasSet128, loaderOpts),
+    preloadAllNPCAtlases(loaderOpts),
+    preloadAllMonsterAtlases(loaderOpts),
     envManual.preloadAll(),
   ]);
+
+  // Log clean active sprite summary to browser console for easy verification
+  const npcSummary = (Object.keys(NPC_SPRITE_FOLDERS) as NPCRole[]).map((role) => {
+    const atlas = npcs[role];
+    const folder = NPC_SPRITE_FOLDERS[role];
+    return atlas.hasManualPng
+      ? `${folder} [${(atlas.loadedPngMotions ?? []).join(', ')}]`
+      : `${folder} (procedural)`;
+  });
+  const manualMonsters: string[] = [];
+  const proceduralMonsters: string[] = [];
+  for (const id of ALL_MONSTER_ARCHETYPE_IDS) {
+    const def = MONSTER_ARCHETYPES[id];
+    const atlas = monsters[id];
+    if (atlas.hasManualPng) {
+      manualMonsters.push(`${def.name} (${def.spriteFolder}: ${(atlas.loadedPngMotions ?? []).join(', ')})`);
+    } else {
+      proceduralMonsters.push(`${def.name} (${def.spriteFolder})`);
+    }
+  }
+  console.info('[SpriteRegistry] Town NPCs:', npcSummary);
+  console.info(`[SpriteRegistry] Manual Monsters/Bosses (${manualMonsters.length}/${ALL_MONSTER_ARCHETYPE_IDS.length}):`, manualMonsters);
+  if (proceduralMonsters.length > 0) {
+    console.info(`[SpriteRegistry] Procedural Fallback Monsters (${proceduralMonsters.length}):`, proceduralMonsters);
+  }
 
   callbacks?.onProceduralStart?.();
 
@@ -104,9 +161,11 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
       silat,
       support,
       assassin,
-      goblin,
-      minotaur,
+      goblin: monsters.forest_goblin,
+      minotaur: monsters.orc_warlord,
     },
+    npcs,
+    monsters,
     env: generateEnvironmentAssets(),
     envManual,
     vfx: generateVfxAssets(),

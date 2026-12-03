@@ -475,16 +475,6 @@ export class HUD {
         </button>
       </div>
 
-      <!-- BOTTOM RIGHT (PC): COMPACT CONTROLS GUIDE -->
-      <div class="controls-guide">
-        <div class="ctrl-title">CONTROLS</div>
-        <div class="ctrl-row"><kbd>WASD</kbd> <span>Move</span> <kbd>SPACE</kbd> <span>Dash</span></div>
-        <div class="ctrl-row"><kbd>J</kbd> <span>Attack</span> <kbd>K</kbd><kbd>L</kbd><kbd>U</kbd> <span>Skills</span> <kbd>Z</kbd> <span>Auto</span></div>
-        <div class="ctrl-row"><kbd>1-5</kbd> <span>Quick</span> <kbd>Q</kbd><kbd>E</kbd> <span>Pots</span> <kbd>F</kbd> <span>Talk</span> <kbd>M</kbd> <span>Map</span></div>
-        <div class="ctrl-row"><kbd>RMB</kbd> <span>Orbit 360°</span> <kbd>Scroll</kbd> <span>Zoom</span> <kbd>←→</kbd> <span>Turn</span></div>
-        <div class="ctrl-row"><kbd>C</kbd> <span>Equip</span> <kbd>I</kbd> <span>Bag</span> <kbd>V</kbd> <span>Skills</span> <kbd>N</kbd> <span>Quest</span></div>
-      </div>
-
       <!-- FULL-WIDTH BOTTOM EXP PROGRESS BAR -->
       <div class="exp-bar-strip" id="hud-exp-bar">
         <div class="exp-bar-fill" id="hud-exp-fill"></div>

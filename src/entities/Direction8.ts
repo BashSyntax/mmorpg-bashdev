@@ -49,6 +49,33 @@ const _camForward = new THREE.Vector3();
 const _camRight = new THREE.Vector3();
 const _worldUp = new THREE.Vector3(0, 1, 0);
 
+const TWO_PI = Math.PI * 2;
+const SECTOR_STEP = Math.PI / 4; // 45°
+const HALF_SECTOR = Math.PI / 8; // 22.5°
+
+/** Angular hysteresis half-band (±5°) preventing flicker when orbiting near 45° sector boundaries */
+export const DIRECTION8_HYSTERESIS_DEG = 5;
+export const DIRECTION8_HYSTERESIS_RAD = (DIRECTION8_HYSTERESIS_DEG * Math.PI) / 180;
+
+/** Normalizes any angle in radians into `(-π, +π]` */
+export function normalizeAngle(angle: number): number {
+  let a = (angle + Math.PI) % TWO_PI;
+  if (a <= 0) a += TWO_PI;
+  return a - Math.PI;
+}
+
+/**
+ * Extracts the camera's horizontal orbit yaw (`0` = camera at `+Z` looking `-Z`,
+ * `+π/2` = camera at `+X` looking `-X`, `±π` = camera at `-Z` looking `+Z`,
+ * `-π/2` = camera at `-X` looking `+X`), matching `CameraController.currentYaw`.
+ */
+export function getCameraYaw(camera: THREE.Camera): number {
+  camera.getWorldDirection(_camForward);
+  _camForward.y = 0;
+  if (_camForward.lengthSq() < 1e-6) return 0;
+  return Math.atan2(-_camForward.x, -_camForward.z);
+}
+
 /** Computes camera's ground-projected orthonormal forward (up-screen) and right vectors */
 export function getCameraGroundBasis(
   camera: THREE.Camera,
@@ -67,25 +94,52 @@ export function getCameraGroundBasis(
 }
 
 /**
+ * Resolves an 8-direction sprite row (`0: S, 1: SW, 2: W, 3: NW, 4: N, 5: NE, 6: E, 7: SE`)
+ * from `cameraYaw - worldFacingYaw` using a `±5°` angular hysteresis deadzone so orbiting 360°
+ * never flickers or flips backwards at sector boundaries.
+ *
+ * Convention (`worldFacingYaw = Math.atan2(facing.x, facing.z)`):
+ * - `0` = `+Z` (South / toward default camera at `cameraYaw = 0`)
+ * - `+π/2` = `+X` (East / screen-right at `cameraYaw = 0`)
+ * - `±π` = `-Z` (North / away from default camera)
+ * - `-π/2` = `-X` (West / screen-left at `cameraYaw = 0`)
+ */
+export function resolveDirection8FromYaw(
+  cameraYaw: number,
+  worldFacingYaw: number,
+  currentDir?: Direction8 | null,
+  hysteresisRad = DIRECTION8_HYSTERESIS_RAD,
+): Direction8 {
+  const relativeAngle = normalizeAngle(cameraYaw - worldFacingYaw);
+
+  if (currentDir !== undefined && currentDir !== null && hysteresisRad > 0) {
+    const currentCenter = normalizeAngle(currentDir * SECTOR_STEP);
+    const deltaFromCurrent = normalizeAngle(relativeAngle - currentCenter);
+    if (Math.abs(deltaFromCurrent) <= HALF_SECTOR + hysteresisRad) {
+      return currentDir;
+    }
+  }
+
+  const sector = ((Math.round(relativeAngle / SECTOR_STEP) % 8) + 8) % 8;
+  return sector as Direction8;
+}
+
+/**
  * Resolves a world-space horizontal facing vector into one of 8 equal 45° sectors
- * relative to the camera's ground-projected forward/right basis using Math.atan2.
+ * relative to the camera's horizontal yaw with `±5°` hysteresis deadzone.
  */
 export function resolveDirection8(
   facingWorld: THREE.Vector3,
   camera: THREE.Camera,
   fallback: Direction8 = Direction8.S,
+  hysteresisRad = DIRECTION8_HYSTERESIS_RAD,
 ): Direction8 {
   const lenSq = facingWorld.x * facingWorld.x + facingWorld.z * facingWorld.z;
   if (lenSq < 1e-6) return fallback;
 
-  const { forward, right } = getCameraGroundBasis(camera);
-  const dotRight = facingWorld.x * right.x + facingWorld.z * right.z;
-  const dotForward = facingWorld.x * forward.x + facingWorld.z * forward.z;
-
-  // 0 rad = S (facing camera: -forward), +pi/2 = W (-right), +-pi = N (+forward), -pi/2 = E (+right)
-  const angle = Math.atan2(-dotRight, -dotForward);
-  const sector = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
-  return sector as Direction8;
+  const worldFacingYaw = Math.atan2(facingWorld.x, facingWorld.z);
+  const cameraYaw = getCameraYaw(camera);
+  return resolveDirection8FromYaw(cameraYaw, worldFacingYaw, fallback, hysteresisRad);
 }
 
 /**

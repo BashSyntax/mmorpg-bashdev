@@ -70,7 +70,6 @@ body,
 .boss-panel,
 .party-panel,
 .skill-card,
-.controls-guide,
 .outcome-card {
   background:
     repeating-linear-gradient(45deg,
@@ -90,8 +89,7 @@ body,
 
 /* Ornate corner pixel rivets */
 .boss-panel::before,
-.party-panel::before,
-.controls-guide::before {
+.party-panel::before {
   content: '';
   position: absolute;
   inset: -4px;
@@ -803,53 +801,6 @@ body,
 
 .skill-finish-ready .skill-cd-fill {
   background: var(--break-bevel-gold);
-}
-
-/* ============================================================================
- * BOTTOM RIGHT: MINIMAL CONTROLS GUIDE
- * ==========================================================================*/
-.controls-guide {
-  position: fixed;
-  bottom: 34px;
-  right: 20px;
-  padding: 9px 13px;
-  backdrop-filter: blur(6px);
-  font-size: 10.5px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ctrl-title {
-  font-family: Georgia, serif;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  color: var(--gold-bright);
-  margin-bottom: 2px;
-  text-shadow: 1px 1px 0 var(--outline-ink);
-}
-
-.ctrl-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #efe7d2;
-}
-
-.ctrl-row kbd {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 5px;
-  background: linear-gradient(180deg, #322d47, #1c182c);
-  border: 1px solid var(--gold-base);
-  box-shadow: 0 1px 0 var(--outline-ink);
-  color: #fff8de;
-}
-
-.ctrl-row b {
-  color: var(--gold-bright);
 }
 
 /* ============================================================================
@@ -2080,8 +2031,7 @@ body,
 /* Mobile Mode HUD adaptations: hide PC-only key badges & move Party Panel above Joystick */
 .mode-mobile .kb-only,
 .mode-mobile .slot-key,
-.mode-mobile .time-key,
-.mode-mobile .controls-guide {
+.mode-mobile .time-key {
   display: none !important;
 }
 

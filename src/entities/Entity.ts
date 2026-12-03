@@ -3,7 +3,7 @@ import type { CharacterAtlasSet, GameAssets } from '../assets/PixelArtGenerator'
 import { SpriteAnimator } from '../core/SpriteAnimator';
 import { StatusController } from '../combat/StatusEffects';
 import type { WorldManager } from '../world/WorldManager';
-import { Direction8, resolveDirection8 } from './Direction8';
+import { Direction8, getCameraYaw, resolveDirection8 } from './Direction8';
 
 export type Team = 'party' | 'enemy';
 
@@ -14,6 +14,8 @@ export interface EntityConfig {
   atlasSet: CharacterAtlasSet;
   worldWidth: number;
   worldHeight: number;
+  /** Optional visible head height used for HP bars, status icons, and floating damage text */
+  visualHeight?: number;
   spriteYOffset?: number;
   radius: number;
   maxHp: number;
@@ -65,7 +67,7 @@ export class Entity {
     this.isBoss = cfg.isBoss ?? false;
     this.radius = cfg.radius;
     this.spriteYOffset = cfg.spriteYOffset ?? 0;
-    this.height = cfg.worldHeight + this.spriteYOffset;
+    this.height = cfg.visualHeight ?? cfg.worldHeight + this.spriteYOffset;
 
     this.maxHp = cfg.maxHp;
     this.hp = cfg.maxHp;
@@ -215,7 +217,7 @@ export class Entity {
     }
     this.sprite.mesh.position.y = this.spriteYOffset;
 
-    this.sprite.billboardToCamera(camera);
+    this.sprite.billboardToCameraYaw(getCameraYaw(camera));
   }
 
   dispose(): void {

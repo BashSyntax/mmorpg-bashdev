@@ -1,7 +1,12 @@
 import type { CharacterAtlasSet, GameAssets, MotionName, SpriteSheetAsset } from '../assets/PixelArtGenerator';
 import { OUTLINES, PALETTE, type Ramp4 } from '../assets/Palette';
 import { createPixelCanvas, PixelPainter } from '../assets/PixelCanvas';
-import { ALL_MOTIONS, buildGridTexture } from '../assets/SpriteSheetLoader';
+import {
+  ALL_MOTIONS,
+  buildGridTexture,
+  loadCharacterAtlasSet,
+  type SpriteSheetOptions,
+} from '../assets/SpriteSheetLoader';
 
 export type MonsterArchetypeId =
   | 'meadow_slime'
@@ -49,7 +54,8 @@ export interface MonsterArchetypeDef {
   expReward: number;
   worldHeight: number;
   radius: number;
-  spriteSource: 'png-goblin' | 'png-boss' | 'procedural';
+  /** Exact folder name inside `public/sprites/<spriteFolder>/` for automatic manual PNG detection */
+  spriteFolder: string;
 }
 
 export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef> = {
@@ -69,9 +75,9 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     moveSpeed: 2.8,
     attackRange: 1.7,
     expReward: 30,
-    worldHeight: 1.35,
+    worldHeight: 1.25,
     radius: 0.54,
-    spriteSource: 'procedural',
+    spriteFolder: 'meadow-slime',
   },
   forest_goblin: {
     id: 'forest_goblin',
@@ -90,7 +96,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 44,
     worldHeight: 1.85,
     radius: 0.56,
-    spriteSource: 'png-goblin',
+    spriteFolder: 'goblin',
   },
   wild_boar: {
     id: 'wild_boar',
@@ -109,7 +115,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 58,
     worldHeight: 1.65,
     radius: 0.68,
-    spriteSource: 'procedural',
+    spriteFolder: 'wild-boar',
   },
   goblin_archer: {
     id: 'goblin_archer',
@@ -127,9 +133,9 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     moveSpeed: 3.5,
     attackRange: 11.0,
     expReward: 68,
-    worldHeight: 1.85,
+    worldHeight: 1.9,
     radius: 0.54,
-    spriteSource: 'procedural',
+    spriteFolder: 'goblin-archer',
   },
 
   // === WHISPERING WOODS (1, 0) · LV. 11–20 ===
@@ -148,9 +154,9 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     moveSpeed: 4.8,
     attackRange: 6.8,
     expReward: 115,
-    worldHeight: 1.7,
+    worldHeight: 1.72,
     radius: 0.64,
-    spriteSource: 'procedural',
+    spriteFolder: 'shadow-wolf',
   },
   hobgoblin_marauder: {
     id: 'hobgoblin_marauder',
@@ -169,7 +175,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 142,
     worldHeight: 2.25,
     radius: 0.72,
-    spriteSource: 'procedural',
+    spriteFolder: 'hobgoblin-marauder',
   },
   moss_treant: {
     id: 'moss_treant',
@@ -186,9 +192,9 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     moveSpeed: 2.5,
     attackRange: 3.1,
     expReward: 175,
-    worldHeight: 2.85,
+    worldHeight: 2.95,
     radius: 0.94,
-    spriteSource: 'procedural',
+    spriteFolder: 'moss-treant',
   },
   venom_spider: {
     id: 'venom_spider',
@@ -208,7 +214,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 185,
     worldHeight: 1.65,
     radius: 0.68,
-    spriteSource: 'procedural',
+    spriteFolder: 'venom-spider',
   },
 
   // === CRIMSON RUINS (0, 1) · LV. 21–30 ===
@@ -227,9 +233,9 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     moveSpeed: 3.6,
     attackRange: 2.1,
     expReward: 230,
-    worldHeight: 2.2,
+    worldHeight: 2.22,
     radius: 0.64,
-    spriteSource: 'procedural',
+    spriteFolder: 'skeleton-knight',
   },
   flame_cultist: {
     id: 'flame_cultist',
@@ -249,7 +255,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 265,
     worldHeight: 2.15,
     radius: 0.58,
-    spriteSource: 'procedural',
+    spriteFolder: 'flame-cultist',
   },
   orc_berserker: {
     id: 'orc_berserker',
@@ -268,7 +274,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 310,
     worldHeight: 2.55,
     radius: 0.82,
-    spriteSource: 'procedural',
+    spriteFolder: 'orc-berserker',
   },
   orc_warlord: {
     id: 'orc_warlord',
@@ -288,7 +294,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 520,
     worldHeight: 4.7,
     radius: 1.42,
-    spriteSource: 'png-boss',
+    spriteFolder: 'boss-orc-horn',
   },
 
   // === MISTY HIGHLANDS (-1, 0) · LV. 31–40 ===
@@ -307,9 +313,9 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     moveSpeed: 2.7,
     attackRange: 3.3,
     expReward: 440,
-    worldHeight: 3.1,
+    worldHeight: 3.2,
     radius: 1.02,
-    spriteSource: 'procedural',
+    spriteFolder: 'crystal-golem',
   },
   storm_wraith: {
     id: 'storm_wraith',
@@ -329,7 +335,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 495,
     worldHeight: 2.45,
     radius: 0.68,
-    spriteSource: 'procedural',
+    spriteFolder: 'storm-wraith',
   },
   ancient_highland_guardian: {
     id: 'ancient_highland_guardian',
@@ -349,7 +355,7 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     expReward: 880,
     worldHeight: 5.0,
     radius: 1.55,
-    spriteSource: 'procedural',
+    spriteFolder: 'ancient-highland-guardian',
   },
 };
 
@@ -612,11 +618,35 @@ function paintMonsterCell(
   p.rect(cx - 6, baseY - 51 + bob, 12, 4, '#ffe878');
 }
 
-/** Resolves the Sprite Atlas for any of the 15 monster archetypes (using PNGs or cached procedural pixel art) */
+/**
+ * Preloads all 15 Monster & Boss sprite atlases from `public/sprites/<spriteFolder>/`
+ * using `/sprites/manifest.json` for zero-404 auto-detection:
+ * - Monsters with manual `.png` sheets load into a shared GPU cache (with partial-animation reuse).
+ * - Monsters without manual `.png` folders yet seamlessly build & cache procedural 8-POV atlases.
+ */
+export async function preloadAllMonsterAtlases(
+  options?: SpriteSheetOptions,
+): Promise<Record<MonsterArchetypeId, CharacterAtlasSet>> {
+  const entries = await Promise.all(
+    ALL_MONSTER_ARCHETYPE_IDS.map(async (id) => {
+      const def = MONSTER_ARCHETYPES[id];
+      const atlas = await loadCharacterAtlasSet(
+        def.spriteFolder,
+        () => buildProceduralMonsterAtlas(id),
+        options,
+      );
+      atlasCache.set(id, atlas);
+      return [id, atlas] as const;
+    }),
+  );
+
+  return Object.fromEntries(entries) as Record<MonsterArchetypeId, CharacterAtlasSet>;
+}
+
+/** Resolves the shared Sprite Atlas for any of the 15 monster archetypes (manual PNG or cached procedural) */
 export function getMonsterAtlas(id: MonsterArchetypeId, assets: GameAssets): CharacterAtlasSet {
-  const def = MONSTER_ARCHETYPES[id];
-  if (def.spriteSource === 'png-goblin') return assets.sprites.goblin;
-  if (def.spriteSource === 'png-boss') return assets.sprites.minotaur;
+  const preloaded = assets.monsters?.[id];
+  if (preloaded) return preloaded;
 
   let cached = atlasCache.get(id);
   if (!cached) {

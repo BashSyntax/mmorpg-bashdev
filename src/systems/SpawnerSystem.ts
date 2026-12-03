@@ -147,6 +147,7 @@ export const ZONE_ROSTERS: Record<string, ZoneSpawnEntry[]> = {
  */
 export class SpawnerSystem {
   private slots: SpawnSlot[] = [];
+  private dyingEnemies: Enemy[] = [];
   private activeZoneKey = '0,0';
 
   constructor(
@@ -203,6 +204,11 @@ export class SpawnerSystem {
       e.dispose();
     }
     enemies.length = 0;
+    for (const d of this.dyingEnemies) {
+      this.scene.remove(d.group);
+      d.dispose();
+    }
+    this.dyingEnemies.length = 0;
   }
 
   getActiveZoneKey(): string {
@@ -216,12 +222,14 @@ export class SpawnerSystem {
       slot.respawnTimer = slot.respawnDelay;
     }
 
-    this.scene.remove(enemy.group);
-    enemy.dispose();
     const idx = enemies.indexOf(enemy);
     if (idx >= 0) {
       enemies.splice(idx, 1);
     }
+
+    // Play non-blocking death animation & fade-out before removing from scene
+    enemy.beginDeathSequence();
+    this.dyingEnemies.push(enemy);
   }
 
   /** Returns remaining seconds until the zone's Boss respawns, or null if not a boss zone / boss alive */
@@ -237,7 +245,18 @@ export class SpawnerSystem {
     return bossSlot ? MONSTER_ARCHETYPES[bossSlot.archetypeId].name : null;
   }
 
-  update(dt: number, enemies: Enemy[]): void {
+  update(dt: number, enemies: Enemy[], camera?: THREE.Camera): void {
+    // Advance dying enemy animations & fade-outs
+    for (let i = this.dyingEnemies.length - 1; i >= 0; i--) {
+      const dying = this.dyingEnemies[i];
+      const finished = camera ? dying.updateDeath(dt, camera) : true;
+      if (finished) {
+        this.scene.remove(dying.group);
+        dying.dispose();
+        this.dyingEnemies.splice(i, 1);
+      }
+    }
+
     for (const slot of this.slots) {
       if (slot.activeEnemy && slot.activeEnemy.alive) continue;
 

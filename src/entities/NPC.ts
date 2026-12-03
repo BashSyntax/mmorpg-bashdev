@@ -2,19 +2,46 @@ import * as THREE from 'three';
 import { OUTLINES, PALETTE, type Ramp4 } from '../assets/Palette';
 import { createPixelCanvas, PixelPainter } from '../assets/PixelCanvas';
 import type { GameAssets } from '../assets/PixelArtGenerator';
+import {
+  ALL_MOTIONS,
+  buildGridTexture,
+  loadCharacterAtlasSet,
+  type CharacterAtlasSet,
+  type SpriteSheetAsset,
+  type SpriteSheetOptions,
+} from '../assets/SpriteSheetLoader';
+import { SpriteAnimator } from '../core/SpriteAnimator';
 import type { WorldManager } from '../world/WorldManager';
+import {
+  Direction8,
+  getCameraYaw,
+  normalizeAngle,
+  resolveDirection8FromYaw,
+} from './Direction8';
 
 export type NPCRole = 'merchant' | 'blacksmith' | 'quest';
+
+/** Exact `public/sprites/<folder>/` mapping for every Town NPC */
+export const NPC_SPRITE_FOLDERS: Record<NPCRole, string> = {
+  merchant: 'npc-merchant-elara',
+  blacksmith: 'npc-blacksmith-doran',
+  quest: 'npc-elder-kael',
+};
 
 export interface NPCDefinition {
   id: string;
   role: NPCRole;
+  spriteFolder: string;
   name: string;
   shortName: string;
   badgeText: string;
   position: THREE.Vector3;
   interactRadius: number;
   auraColor: number;
+  /** Default world facing yaw in radians (0 = +Z South, +PI/2 = +X East, PI = -Z North, -PI/2 = -X West) */
+  defaultFacingYaw: number;
+  /** Target visible standing height in 3D world units (matched to Player height) */
+  visualHeight: number;
 }
 
 /** South sanctuary safe-zone threshold (z >= SAFE_HUB_Z is protected from monster aggro) */
@@ -68,204 +95,160 @@ const CRIMSON_CLOTH: Ramp4 = {
   spec: '#ff9ea6',
 };
 
-function buildNPCSpriteTexture(role: NPCRole): THREE.CanvasTexture {
+/**
+ * Procedural 8-row fallback atlas builder for Town NPCs (used only if manual PNGs are absent).
+ */
+export function buildProceduralNPCAtlas(role: NPCRole): CharacterAtlasSet {
   const fw = 64;
   const fh = 64;
   const cols = 4;
-  const { canvas, ctx } = createPixelCanvas(fw * cols, fh);
-  const p = new PixelPainter(ctx, fw * cols, fh);
+  const rows = 8;
+  const { canvas, ctx } = createPixelCanvas(fw * cols, fh * rows);
+  const p = new PixelPainter(ctx, fw * cols, fh * rows);
 
-  for (let col = 0; col < cols; col++) {
-    p.setCell(col, 0, fw, fh);
-    const bob = col === 1 || col === 3 ? -1 : col === 2 ? -2 : 0;
-    const cx = 32;
-    const baseY = 58;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      p.setCell(col, row, fw, fh);
+      const bob = col === 1 || col === 3 ? -1 : col === 2 ? -2 : 0;
+      const cx = 32;
+      const baseY = 58;
 
-    // Grounded boots
-    p.shadedRect(cx - 8, baseY - 6, 6, 6, PALETTE.leather);
-    p.shadedRect(cx + 2, baseY - 6, 6, 6, PALETTE.leather);
+      p.shadedRect(cx - 8, baseY - 6, 6, 6, PALETTE.leather);
+      p.shadedRect(cx + 2, baseY - 6, 6, 6, PALETTE.leather);
 
-    if (role === 'merchant') {
-      // Merchant Elara: Emerald-teal hooded cloak, gold filigree trim, crimson coin pouch
-      p.shadedPoly(
-        [
-          [cx - 11, baseY - 27 + bob],
-          [cx + 11, baseY - 27 + bob],
-          [cx + 14, baseY - 5],
-          [cx - 14, baseY - 5],
-        ],
-        EMERALD_CLOAK,
-        true,
-      );
-      // Cream tunic center strip + ornate gold trim
-      p.shadedRect(cx - 4, baseY - 28 + bob, 8, 22, CREAM_LINEN);
-      p.line(cx - 5, baseY - 27 + bob, cx - 5, baseY - 6, PALETTE.gold.light, 1);
-      p.line(cx + 5, baseY - 27 + bob, cx + 5, baseY - 6, PALETTE.gold.light, 1);
-      // Belt & crimson-gold satchel
-      p.shadedRect(cx - 10, baseY - 17 + bob, 20, 3, PALETTE.leather);
-      p.shadedRect(cx - 2, baseY - 18 + bob, 4, 4, PALETTE.gold);
-      p.shadedEllipse(cx + 10, baseY - 14 + bob, 4, 5, CRIMSON_CLOTH);
-      p.rect(cx + 9, baseY - 17 + bob, 3, 2, PALETTE.gold.light);
+      if (role === 'merchant') {
+        p.shadedPoly(
+          [
+            [cx - 11, baseY - 27 + bob],
+            [cx + 11, baseY - 27 + bob],
+            [cx + 14, baseY - 5],
+            [cx - 14, baseY - 5],
+          ],
+          EMERALD_CLOAK,
+          true,
+        );
+        p.shadedRect(cx - 4, baseY - 28 + bob, 8, 22, CREAM_LINEN);
+        p.shadedRect(cx - 10, baseY - 17 + bob, 20, 3, PALETTE.leather);
+        p.shadedEllipse(cx + 10, baseY - 14 + bob, 4, 5, CRIMSON_CLOTH);
+        const hy = baseY - 37 + bob;
+        p.shadedEllipse(cx, hy, 8, 7, BRUNETTE_HAIR);
+        p.shadedEllipse(cx, hy + 1, 6, 6, PALETTE.skin);
+      } else if (role === 'blacksmith') {
+        p.shadedRect(cx - 11, baseY - 15, 9, 10, PALETTE.leather);
+        p.shadedRect(cx + 2, baseY - 15, 9, 10, PALETTE.leather);
+        p.shadedRect(cx - 12, baseY - 30 + bob, 24, 18, CRIMSON_CLOTH);
+        p.shadedRect(cx - 9, baseY - 29 + bob, 18, 22, APRON_LEATHER, true);
+        const hy = baseY - 38 + bob;
+        p.shadedEllipse(cx, hy + 1, 7, 7, PALETTE.skin);
+        p.shadedRect(cx - 7, hy - 5, 14, 4, CRIMSON_CLOTH);
+      } else {
+        p.shadedPoly(
+          [
+            [cx - 11, baseY - 28 + bob],
+            [cx + 11, baseY - 28 + bob],
+            [cx + 15, baseY - 4],
+            [cx - 15, baseY - 4],
+          ],
+          ELDER_ROBE,
+          true,
+        );
+        p.shadedRect(cx - 3, baseY - 28 + bob, 6, 23, PALETTE.gold);
+        const hy = baseY - 38 + bob;
+        p.shadedEllipse(cx, hy, 8, 7, PALETTE.silverHair);
+        p.shadedEllipse(cx, hy + 1, 6, 6, PALETTE.skin);
+      }
 
-      // Shoulders & raised lantern/coin-pouch arm
-      p.shadedEllipse(cx - 10, baseY - 25 + bob, 4, 4, EMERALD_CLOAK);
-      p.shadedEllipse(cx + 10, baseY - 25 + bob, 4, 4, EMERALD_CLOAK);
-      // Glowing gold coin held gently in left hand
-      p.shadedEllipse(cx - 12, baseY - 20 + bob, 3, 3, PALETTE.skin);
-      p.shadedEllipse(cx - 12, baseY - 24 + bob + (col % 2 === 0 ? 0 : -1), 3, 3, PALETTE.gold);
-      p.px(cx - 12, baseY - 25 + bob + (col % 2 === 0 ? 0 : -1), '#fffef2');
-
-      // Head, warm expression, brunette hair & golden circlet
-      const hy = baseY - 37 + bob;
-      p.shadedEllipse(cx, hy, 8, 7, BRUNETTE_HAIR);
-      p.shadedEllipse(cx, hy + 1, 6, 6, PALETTE.skin);
-      // Eyes
-      p.rect(cx - 3, hy + 1, 2, 2, '#1d2d44');
-      p.rect(cx + 2, hy + 1, 2, 2, '#1d2d44');
-      p.px(cx - 3, hy + 1, '#ffffff');
-      p.px(cx + 2, hy + 1, '#ffffff');
-      // Bangs & gold merchant circlet
-      p.shadedEllipse(cx, hy - 4, 7, 3, BRUNETTE_HAIR);
-      p.rect(cx - 7, hy - 1, 2, 7, BRUNETTE_HAIR.mid);
-      p.rect(cx + 6, hy - 1, 2, 7, BRUNETTE_HAIR.mid);
-      p.line(cx - 6, hy - 3, cx + 6, hy - 3, PALETTE.gold.light, 1);
-      p.rect(cx - 1, hy - 4, 3, 2, '#54f0c2');
-    } else if (role === 'blacksmith') {
-      // Blacksmith Doran: Broad muscular torso, sturdy leather forge apron, glowing hammer
-      p.shadedRect(cx - 11, baseY - 15, 9, 10, PALETTE.leather);
-      p.shadedRect(cx + 2, baseY - 15, 9, 10, PALETTE.leather);
-      // Broad tunic & heavy forge apron
-      p.shadedRect(cx - 12, baseY - 30 + bob, 24, 18, CRIMSON_CLOTH);
-      p.shadedRect(cx - 9, baseY - 29 + bob, 18, 22, APRON_LEATHER, true);
-      p.line(cx - 8, baseY - 29 + bob, cx - 8, baseY - 19 + bob, PALETTE.gold.mid, 1);
-      p.line(cx + 8, baseY - 29 + bob, cx + 8, baseY - 19 + bob, PALETTE.gold.mid, 1);
-      // Thick bronze forge belt
-      p.shadedRect(cx - 11, baseY - 17 + bob, 22, 3, PALETTE.gold);
-      // Muscular arms
-      p.shadedEllipse(cx - 13, baseY - 24 + bob, 4, 5, PALETTE.skin);
-      p.shadedEllipse(cx + 13, baseY - 24 + bob, 4, 5, PALETTE.skin);
-      p.shadedRect(cx - 15, baseY - 21 + bob, 5, 4, APRON_LEATHER);
-      p.shadedRect(cx + 11, baseY - 21 + bob, 5, 4, APRON_LEATHER);
-
-      // Master Forge Hammer resting over right shoulder / tapping
-      const hammerLift = col === 2 ? -2 : col === 1 ? -1 : 0;
-      p.line(
-        cx + 13,
-        baseY - 19 + bob,
-        cx + 18,
-        baseY - 37 + bob + hammerLift,
-        PALETTE.leather.light,
-        2,
-      );
-      p.shadedRect(cx + 13, baseY - 42 + bob + hammerLift, 10, 6, PALETTE.steel, true);
-      p.rect(cx + 14, baseY - 41 + bob + hammerLift, 8, 1, '#ffe082');
-
-      // Head, crimson forge bandana, stout gray beard
-      const hy = baseY - 38 + bob;
-      p.shadedEllipse(cx, hy + 1, 7, 7, PALETTE.skin);
-      // Crimson forge bandana
-      p.shadedRect(cx - 7, hy - 5, 14, 4, CRIMSON_CLOTH);
-      p.line(cx - 6, hy - 3, cx + 6, hy - 3, PALETTE.gold.light, 1);
-      // Eyes
-      p.rect(cx - 3, hy, 2, 2, '#1a1510');
-      p.rect(cx + 2, hy, 2, 2, '#1a1510');
-      // Full smith beard
-      p.shadedPoly(
-        [
-          [cx - 6, hy + 3],
-          [cx + 6, hy + 3],
-          [cx + 4, hy + 10],
-          [cx, hy + 12],
-          [cx - 4, hy + 10],
-        ],
-        PALETTE.silverHair,
-      );
-    } else {
-      // Elder Kael: Ornate royal-indigo & gold mantle, long silver beard, glowing ancient staff
-      p.shadedPoly(
-        [
-          [cx - 11, baseY - 28 + bob],
-          [cx + 11, baseY - 28 + bob],
-          [cx + 15, baseY - 4],
-          [cx - 15, baseY - 4],
-        ],
-        ELDER_ROBE,
-        true,
-      );
-      // Ornate gold stole down the center
-      p.shadedRect(cx - 3, baseY - 28 + bob, 6, 23, PALETTE.gold);
-      p.line(cx, baseY - 26 + bob, cx, baseY - 6, '#fff8d4', 1);
-      // Shoulder mantle
-      p.shadedEllipse(cx, baseY - 27 + bob, 13, 4, ELDER_ROBE);
-      p.line(cx - 11, baseY - 25 + bob, cx + 11, baseY - 25 + bob, PALETTE.gold.light, 1);
-
-      // Ancient Oak & Radiant Star Staff on left
-      p.line(cx - 14, baseY - 4, cx - 14, baseY - 42 + bob, PALETTE.leather.mid, 2);
-      p.shadedEllipse(cx - 14, baseY - 45 + bob, 4, 4, PALETTE.gold);
-      const orbPulse = col === 1 || col === 2 ? '#fff9c4' : '#7ae8ff';
-      p.rect(cx - 15, baseY - 46 + bob, 3, 3, orbPulse);
-      p.px(cx - 14, baseY - 45 + bob, '#ffffff');
-
-      // Hands
-      p.shadedEllipse(cx - 13, baseY - 20 + bob, 3, 3, PALETTE.skin);
-      p.shadedEllipse(cx + 11, baseY - 20 + bob, 3, 3, PALETTE.skin);
-
-      // Wise Elder head, silver hair & flowing beard, gold circlet
-      const hy = baseY - 38 + bob;
-      p.shadedEllipse(cx, hy, 8, 7, PALETTE.silverHair);
-      p.shadedEllipse(cx, hy + 1, 6, 6, PALETTE.skin);
-      p.rect(cx - 3, hy, 2, 2, '#1f2b4d');
-      p.rect(cx + 2, hy, 2, 2, '#1f2b4d');
-      p.px(cx - 3, hy, '#d8f4ff');
-      p.px(cx + 2, hy, '#d8f4ff');
-      // Flowing wizard beard
-      p.shadedPoly(
-        [
-          [cx - 5, hy + 3],
-          [cx + 5, hy + 3],
-          [cx + 3, hy + 14],
-          [cx, hy + 17],
-          [cx - 3, hy + 14],
-        ],
-        PALETTE.silverHair,
-      );
-      // Gold diadem / sage hood trim
-      p.shadedRect(cx - 7, hy - 6, 14, 3, ELDER_ROBE);
-      p.line(cx - 6, hy - 4, cx + 6, hy - 4, PALETTE.gold.light, 1);
-      p.rect(cx - 1, hy - 5, 3, 2, '#ffe878');
+      p.outlineCell(OUTLINES.indigo);
     }
-
-    p.outlineCell(OUTLINES.indigo);
   }
 
   p.flush();
-  const tex = new THREE.CanvasTexture(canvas as unknown as HTMLCanvasElement);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.repeat.set(1 / cols, 1);
-  tex.offset.set(0, 0);
-  tex.needsUpdate = true;
-  return tex;
+  const baseAsset: SpriteSheetAsset = {
+    texture: buildGridTexture(canvas, cols, rows),
+    cols,
+    rows,
+    frameWidth: fw,
+    frameHeight: fh,
+    source: 'procedural',
+    bottomPadRatio: 0.08,
+    visibleHeightRatio: 0.82,
+  };
+
+  const result = {} as CharacterAtlasSet;
+  for (const motion of ALL_MOTIONS) {
+    result[motion] = baseAsset;
+  }
+  result.loadedPngMotions = [];
+  result.hasManualPng = false;
+  return result;
+}
+
+const npcAtlasCache = new Map<NPCRole, CharacterAtlasSet>();
+
+/**
+ * Preloads all 3 Town NPC manual 8-direction sprite sheet sets from `public/sprites/npc-*`
+ * with automatic manifest detection and zero-error procedural fallback.
+ */
+export async function preloadAllNPCAtlases(
+  options?: SpriteSheetOptions,
+): Promise<Record<NPCRole, CharacterAtlasSet>> {
+  const roles: NPCRole[] = ['merchant', 'blacksmith', 'quest'];
+  const entries = await Promise.all(
+    roles.map(async (role) => {
+      const folder = NPC_SPRITE_FOLDERS[role];
+      const atlas = await loadCharacterAtlasSet(
+        folder,
+        () => buildProceduralNPCAtlas(role),
+        options,
+      );
+      npcAtlasCache.set(role, atlas);
+      return [role, atlas] as const;
+    }),
+  );
+
+  const map = Object.fromEntries(entries) as Record<NPCRole, CharacterAtlasSet>;
+  return map;
+}
+
+/** Resolves the cached atlas set for a Town NPC role */
+export function getNPCAtlas(role: NPCRole, assets?: GameAssets): CharacterAtlasSet {
+  const fromAssets = assets?.npcs?.[role];
+  if (fromAssets) return fromAssets;
+  let cached = npcAtlasCache.get(role);
+  if (!cached) {
+    cached = buildProceduralNPCAtlas(role);
+    npcAtlasCache.set(role, cached);
+  }
+  return cached;
 }
 
 /**
- * Interactive HD-2D Town NPC standing in the safe starter sanctuary clearing.
+ * Interactive HD-2D Town NPC standing in Aetheria Town with manual 8-direction sprite sheets,
+ * 360° camera-relative facing (`cameraYaw - worldFacingYaw` + `±5°` hysteresis deadzone),
+ * smooth turn-to-player when spoken to, soft circular ground shadow, and player-matched scale.
  */
 export class WorldNPC {
   public readonly id: string;
   public readonly role: NPCRole;
+  public readonly spriteFolder: string;
   public readonly name: string;
   public readonly shortName: string;
   public readonly badgeText: string;
   public readonly interactRadius: number;
-  public readonly height = 2.25;
+  /** Visible head height used by HUD to position overhead nameplate & `!`/`?`/`🪙`/`⚒️` badge */
+  public readonly height: number;
   public readonly radius = 0.56;
   public readonly group = new THREE.Group();
+  public readonly sprite: SpriteAnimator;
+  public readonly isManualSprite: boolean;
 
-  private readonly spriteTex: THREE.CanvasTexture;
-  private readonly spriteMesh: THREE.Mesh;
+  /** Current world-space facing yaw (0 = +Z South, +PI/2 = +X East, PI = -Z North, -PI/2 = -X West) */
+  public worldFacingYaw: number;
+  private readonly homeFacingYaw: number;
+  private targetFacingYaw: number;
+  private talkTurnHoldTimer = 0;
+  private currentDir8: Direction8 | null = null;
+
   private readonly ringMesh: THREE.Mesh;
   private readonly ringMat: THREE.MeshBasicMaterial;
   private animTime = Math.random() * 6;
@@ -274,25 +257,21 @@ export class WorldNPC {
   constructor(def: NPCDefinition, assets: GameAssets) {
     this.id = def.id;
     this.role = def.role;
+    this.spriteFolder = def.spriteFolder;
     this.name = def.name;
     this.shortName = def.shortName;
     this.badgeText = def.badgeText;
     this.interactRadius = def.interactRadius;
+    this.homeFacingYaw = def.defaultFacingYaw;
+    this.worldFacingYaw = def.defaultFacingYaw;
+    this.targetFacingYaw = def.defaultFacingYaw;
 
     this.group.position.copy(def.position);
 
-    // Contact shadow
-    const shadowGeo = new THREE.CircleGeometry(0.56, 18);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x0b0a14,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    });
-    const shadow = new THREE.Mesh(shadowGeo, shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.03;
-    this.group.add(shadow);
+    // Soft circular ground shadow anchored cleanly beneath NPC feet
+    const softShadow = assets.envManual.createGroundShadow(0, 0, 0.72, 0.44);
+    softShadow.position.set(0, 0.025, 0);
+    this.group.add(softShadow);
 
     // Warm glowing sanctuary aura ring under feet
     const ringGeo = new THREE.PlaneGeometry(1.9, 1.9);
@@ -307,52 +286,53 @@ export class WorldNPC {
     });
     this.ringMesh = new THREE.Mesh(ringGeo, this.ringMat);
     this.ringMesh.rotation.x = -Math.PI / 2;
-    this.ringMesh.position.y = 0.06;
+    this.ringMesh.position.y = 0.045;
     this.group.add(this.ringMesh);
 
-    // Crisp 64x64 4-frame HD-2D billboarded pixel sprite
-    this.spriteTex = buildNPCSpriteTexture(def.role);
-    const spriteGeo = new THREE.PlaneGeometry(2.25, 2.25);
-    spriteGeo.translate(0, 1.1, 0);
-    const spriteMat = new THREE.MeshStandardMaterial({
-      map: this.spriteTex,
-      alphaTest: 0.45,
-      transparent: false,
-      side: THREE.DoubleSide,
-      roughness: 0.85,
-      metalness: 0.05,
-    });
-    this.spriteMesh = new THREE.Mesh(spriteGeo, spriteMat);
-    this.spriteMesh.castShadow = true;
-    this.spriteMesh.receiveShadow = true;
-    this.spriteMesh.customDepthMaterial = new THREE.MeshDepthMaterial({
-      depthPacking: THREE.RGBADepthPacking,
-      map: this.spriteTex,
-      alphaTest: 0.45,
-      side: THREE.DoubleSide,
-    });
-    this.group.add(this.spriteMesh);
+    // Crisp 8-direction animated pixel sprite anchored flush at ground level (y = 0)
+    const atlasSet = getNPCAtlas(def.role, assets);
+    this.isManualSprite = atlasSet.idle.source === 'png';
+    const cellAspect =
+      atlasSet.idle.frameHeight > 0
+        ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight
+        : 1;
 
-    // Signature compact 3D prop next to each NPC for instant visual silhouette recognition
+    const visRatio = this.isManualSprite
+      ? THREE.MathUtils.clamp(atlasSet.idle.visibleHeightRatio ?? 0.88, 0.5, 1.0)
+      : 0.88;
+    const bottomPad = this.isManualSprite
+      ? THREE.MathUtils.clamp(atlasSet.idle.bottomPadRatio ?? 0.04, 0, 0.4)
+      : 0.05;
+
+    const planeHeight = def.visualHeight / visRatio;
+    const planeWidth = planeHeight * cellAspect;
+    const spriteYOffset = -planeHeight * bottomPad;
+
+    this.height = def.visualHeight;
+    this.sprite = new SpriteAnimator(atlasSet, planeWidth, planeHeight);
+    this.sprite.mesh.position.y = spriteYOffset;
+    this.sprite.play('idle', { fps: 4.5, loop: true });
+    this.group.add(this.sprite.mesh);
+
+    // Signature compact 3D prop beside each NPC for instant visual silhouette recognition
     this.addRoleProp(def.role);
   }
 
   private addRoleProp(role: NPCRole): void {
     if (role === 'blacksmith') {
-      // Compact Iron Forge Anvil + warm glowing ember pot on Doran's right
       const ironMat = new THREE.MeshStandardMaterial({
         color: '#2c3242',
         roughness: 0.5,
         metalness: 0.72,
       });
       const base = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.34, 0.38), ironMat);
-      base.position.set(0.92, 0.17, 0.2);
+      base.position.set(0.96, 0.17, 0.2);
       base.castShadow = true;
       base.receiveShadow = true;
       this.group.add(base);
 
       const top = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.2, 0.36), ironMat);
-      top.position.set(0.92, 0.44, 0.2);
+      top.position.set(0.96, 0.44, 0.2);
       top.castShadow = true;
       top.receiveShadow = true;
       this.group.add(top);
@@ -361,10 +341,9 @@ export class WorldNPC {
         new THREE.BoxGeometry(0.28, 0.05, 0.16),
         new THREE.MeshBasicMaterial({ color: '#ff9436' }),
       );
-      ember.position.set(0.92, 0.56, 0.2);
+      ember.position.set(0.96, 0.56, 0.2);
       this.group.add(ember);
     } else if (role === 'merchant') {
-      // Compact Wooden Supply Chest trimmed in gold on Elara's left
       const woodMat = new THREE.MeshStandardMaterial({
         color: '#6e4324',
         roughness: 0.85,
@@ -376,23 +355,22 @@ export class WorldNPC {
         metalness: 0.65,
       });
       const chest = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.46, 0.48), woodMat);
-      chest.position.set(-0.92, 0.23, 0.22);
+      chest.position.set(-0.96, 0.23, 0.22);
       chest.castShadow = true;
       chest.receiveShadow = true;
       this.group.add(chest);
 
       const trim = new THREE.Mesh(new THREE.BoxGeometry(0.71, 0.08, 0.51), goldMat);
-      trim.position.set(-0.92, 0.38, 0.22);
+      trim.position.set(-0.96, 0.38, 0.22);
       this.group.add(trim);
     } else {
-      // Compact Sanctuary Stone Lectern beside Elder Kael
       const stoneMat = new THREE.MeshStandardMaterial({
         color: '#6b6778',
         roughness: 0.88,
         metalness: 0.06,
       });
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 0.68, 8), stoneMat);
-      ped.position.set(0.88, 0.34, 0.15);
+      ped.position.set(0.94, 0.34, 0.15);
       ped.castShadow = true;
       ped.receiveShadow = true;
       this.group.add(ped);
@@ -401,7 +379,7 @@ export class WorldNPC {
         new THREE.BoxGeometry(0.36, 0.06, 0.26),
         new THREE.MeshBasicMaterial({ color: '#f7e4b2' }),
       );
-      scroll.position.set(0.88, 0.71, 0.15);
+      scroll.position.set(0.94, 0.71, 0.15);
       scroll.rotation.x = 0.25;
       this.group.add(scroll);
     }
@@ -415,21 +393,60 @@ export class WorldNPC {
     this.isHighlighted = active;
   }
 
+  /** Smoothly rotates the NPC's `worldFacingYaw` to face `targetPos` (e.g., when the player talks to them) */
+  faceToward(targetPos: THREE.Vector3, holdSeconds = 7.5): void {
+    const dx = targetPos.x - this.position.x;
+    const dz = targetPos.z - this.position.z;
+    if (dx * dx + dz * dz > 1e-4) {
+      this.targetFacingYaw = Math.atan2(dx, dz);
+      this.talkTurnHoldTimer = Math.max(this.talkTurnHoldTimer, holdSeconds);
+    }
+  }
+
   distanceTo(pos: THREE.Vector3): number {
     return Math.hypot(pos.x - this.position.x, pos.z - this.position.z);
   }
 
-  update(dt: number, camera: THREE.Camera): void {
+  update(
+    dt: number,
+    camera: THREE.Camera,
+    cameraYaw?: number,
+    playerPos?: THREE.Vector3,
+  ): void {
     this.animTime += dt;
 
-    // 4-frame smooth breathing idle animation
-    const frame = Math.floor(this.animTime * 4.2) % 4;
-    this.spriteTex.offset.x = frame * 0.25;
+    // Return smoothly to default home facing after player finishes talking and walks away
+    if (this.talkTurnHoldTimer > 0) {
+      this.talkTurnHoldTimer = Math.max(0, this.talkTurnHoldTimer - dt);
+      if (playerPos && this.distanceTo(playerPos) > this.interactRadius + 2.5) {
+        this.talkTurnHoldTimer = 0;
+      }
+      if (this.talkTurnHoldTimer <= 0) {
+        this.targetFacingYaw = this.homeFacingYaw;
+      }
+    }
 
-    // Billboard sprite cleanly to camera
-    const dx = camera.position.x - this.position.x;
-    const dz = camera.position.z - this.position.z;
-    this.spriteMesh.rotation.y = Math.atan2(dx, dz);
+    // Smooth shortest-arc yaw interpolation when turning toward player or back to default stance
+    const yawDiff = normalizeAngle(this.targetFacingYaw - this.worldFacingYaw);
+    if (Math.abs(yawDiff) > 0.002) {
+      const turnAlpha = 1 - Math.exp(-10.5 * dt);
+      this.worldFacingYaw = normalizeAngle(this.worldFacingYaw + yawDiff * turnAlpha);
+    } else {
+      this.worldFacingYaw = this.targetFacingYaw;
+    }
+
+    // Upright Y-axis billboard aligned cleanly to global cameraYaw
+    const camYaw =
+      typeof cameraYaw === 'number' && Number.isFinite(cameraYaw)
+        ? cameraYaw
+        : getCameraYaw(camera);
+    this.sprite.billboardToCameraYaw(camYaw);
+
+    // 360° camera-relative 8-direction row (`cameraYaw - worldFacingYaw`) with ±5° hysteresis deadzone
+    const dir8 = resolveDirection8FromYaw(camYaw, this.worldFacingYaw, this.currentDir8);
+    this.currentDir8 = dir8;
+    this.sprite.setDirection8(dir8);
+    this.sprite.update(dt);
 
     // Subtle ground aura pulse (intensifies when player is in interaction range)
     const targetOpacity = this.isHighlighted
@@ -444,9 +461,9 @@ export class WorldNPC {
   }
 
   dispose(): void {
-    this.spriteTex.dispose();
+    this.sprite.dispose();
     this.group.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
+      if (obj instanceof THREE.Mesh && obj !== this.sprite.mesh) {
         obj.geometry.dispose();
         if (Array.isArray(obj.material)) {
           obj.material.forEach((m) => m.dispose());
@@ -479,32 +496,41 @@ export function createSanctuaryNPCs(
     {
       id: 'npc-merchant-elara',
       role: 'merchant',
+      spriteFolder: NPC_SPRITE_FOLDERS.merchant,
       name: 'Merchant Elara',
       shortName: 'Elara',
       badgeText: '🪙 Shop',
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.merchant.x, 0.08, TOWN_NPC_POSITIONS.merchant.z),
       interactRadius: 3.6,
       auraColor: 0x52e5b2,
+      defaultFacingYaw: 0.45, // Faces SE toward Central Plaza
+      visualHeight: 2.08,
     },
     {
       id: 'npc-elder-kael',
       role: 'quest',
+      spriteFolder: NPC_SPRITE_FOLDERS.quest,
       name: 'Elder Kael',
       shortName: 'Elder Kael',
       badgeText: 'Quests',
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.quest.x, 0.08, TOWN_NPC_POSITIONS.quest.z),
       interactRadius: 3.6,
       auraColor: 0xffd75e,
+      defaultFacingYaw: 0, // Faces South (front) by default; smoothly turns toward player on talk
+      visualHeight: 2.1,
     },
     {
       id: 'npc-blacksmith-doran',
       role: 'blacksmith',
+      spriteFolder: NPC_SPRITE_FOLDERS.blacksmith,
       name: 'Blacksmith Doran',
       shortName: 'Doran',
       badgeText: '⚒️ Enhance',
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.blacksmith.x, 0.08, TOWN_NPC_POSITIONS.blacksmith.z),
       interactRadius: 3.6,
       auraColor: 0xff9b42,
+      defaultFacingYaw: -0.45, // Faces SW toward Central Plaza
+      visualHeight: 2.14,
     },
   ];
 

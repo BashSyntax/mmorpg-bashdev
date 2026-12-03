@@ -8,6 +8,7 @@ import {
   type MonsterBehavior,
 } from '../systems/EnemyRegistry';
 import type { WorldManager } from '../world/WorldManager';
+import { getCameraYaw } from './Direction8';
 import { Entity } from './Entity';
 
 export type EnemyKind = 'goblin' | 'minotaur';
@@ -62,9 +63,13 @@ export class Enemy extends Entity {
   private telegraphMesh: THREE.Mesh;
   private outerTelegraphMesh: THREE.Mesh | null = null;
   private chargeLineMesh: THREE.Mesh;
+  private bossAuraMesh: THREE.Mesh | null = null;
 
   private spawnFadeTimer = 0;
   private spawnFadeDuration = 0;
+  private deathTimer = 0;
+  private deathDuration = 0;
+  private isDying = false;
 
   constructor(
     spec: MonsterArchetypeDef,
@@ -75,6 +80,7 @@ export class Enemy extends Entity {
   ) {
     const isBoss = Boolean(spec.isBoss);
     const atlasSet = getMonsterAtlas(spec.id, assets);
+    const isManualPng = atlasSet.idle.source === 'png';
     const cellAspect =
       atlasSet.idle.frameHeight > 0
         ? atlasSet.idle.frameWidth / atlasSet.idle.frameHeight
@@ -85,22 +91,26 @@ export class Enemy extends Entity {
     const levelRatio = Math.max(0, Math.min(1, (level - spec.minLevel) / span));
     const statMult = isBoss ? 1 : 0.92 + levelRatio * 0.16;
 
-    const worldHeight = spec.worldHeight * (isBoss ? 1 : 0.96 + levelRatio * 0.08);
-    const worldWidth = worldHeight * cellAspect;
-    const spriteYOffset =
-      atlasSet.idle.source === 'png'
-        ? spec.spriteSource === 'png-boss'
-          ? -0.09
-          : -0.11
-        : 0;
+    const targetVisualHeight = spec.worldHeight * (isBoss ? 1 : 0.96 + levelRatio * 0.08);
+    const visRatio = isManualPng
+      ? THREE.MathUtils.clamp(atlasSet.idle.visibleHeightRatio ?? 0.88, 0.48, 1.0)
+      : 1.0;
+    const bottomPad = isManualPng
+      ? THREE.MathUtils.clamp(atlasSet.idle.bottomPadRatio ?? 0.04, 0, 0.4)
+      : 0;
+
+    const planeHeight = targetVisualHeight / visRatio;
+    const planeWidth = planeHeight * cellAspect;
+    const spriteYOffset = -planeHeight * bottomPad;
 
     super({
       id,
       name: spec.name,
       team: 'enemy',
       atlasSet,
-      worldWidth,
-      worldHeight,
+      worldWidth: planeWidth,
+      worldHeight: planeHeight,
+      visualHeight: targetVisualHeight,
       spriteYOffset,
       radius: spec.radius,
       maxHp: Math.round(spec.maxHp * statMult),
@@ -199,6 +209,26 @@ export class Enemy extends Entity {
     this.chargeLineMesh.position.y = 0.16;
     this.chargeLineMesh.visible = false;
     this.group.add(this.chargeLineMesh);
+
+    // Signature pulsing ground boss aura for Zone Bosses & World Bosses
+    if (isBoss) {
+      const auraSize = spec.radius * 3.1;
+      const auraGeo = new THREE.PlaneGeometry(auraSize, auraSize);
+      const auraColor = spec.behavior === 'boss-guardian' ? 0x5be4ff : 0xff4b3e;
+      const auraMat = new THREE.MeshBasicMaterial({
+        map: assets.vfx.selectionRing,
+        color: auraColor,
+        transparent: true,
+        opacity: 0.52,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.bossAuraMesh = new THREE.Mesh(auraGeo, auraMat);
+      this.bossAuraMesh.rotation.x = -Math.PI / 2;
+      this.bossAuraMesh.position.y = 0.08;
+      this.group.add(this.bossAuraMesh);
+    }
   }
 
   /** Effective damage factoring Orc Warlord's temporary War Cry buff */
@@ -213,7 +243,61 @@ export class Enemy extends Entity {
     this.invulnTimer = Math.max(this.invulnTimer, duration * 0.65);
     this.sprite.material.transparent = true;
     this.sprite.material.opacity = 0.05;
-    this.sprite.mesh.scale.set(0.75, 0.35, 1);
+    this.sprite.setScaleMultiplier(0.75, 0.35);
+  }
+
+  /** Plays the manual `death.png` animation (if present) or hurt/idle + smooth fade-out on defeat */
+  beginDeathSequence(): void {
+    if (this.isDying) return;
+    this.isDying = true;
+    this.alive = false;
+    this.hideTelegraphs();
+    this.velocity.set(0, 0, 0);
+    if (this.bossAuraMesh) this.bossAuraMesh.visible = false;
+    this.breakRing.visible = false;
+
+    const hasDeathSheet = this.sprite.hasMotion('death');
+    this.deathDuration = hasDeathSheet ? (this.isBoss ? 1.05 : 0.72) : this.isBoss ? 0.65 : 0.45;
+    this.deathTimer = this.deathDuration;
+    this.sprite.material.transparent = true;
+    this.sprite.material.alphaTest = 0.02;
+    this.sprite.play(hasDeathSheet ? 'death' : 'hurt', {
+      fps: hasDeathSheet ? 6.5 : 5,
+      loop: false,
+      restart: true,
+    });
+  }
+
+  /** Updates the non-blocking death animation & fade; returns `true` when ready to remove & dispose */
+  updateDeath(dt: number, camera: THREE.Camera): boolean {
+    if (!this.isDying) return true;
+    this.deathTimer = Math.max(0, this.deathTimer - dt);
+    const progress = 1 - this.deathTimer / Math.max(0.01, this.deathDuration);
+
+    // Hold full opacity through the first ~55% of the death animation, then fade out cleanly
+    const fadeT = progress < 0.55 ? 0 : (progress - 0.55) / 0.45;
+    this.sprite.material.opacity = Math.max(0, 1 - fadeT);
+    if (!this.sprite.hasMotion('death')) {
+      this.sprite.setScaleMultiplier(1 + fadeT * 0.08, Math.max(0.25, 1 - fadeT * 0.45));
+    }
+
+    this.sprite.update(dt);
+    this.sprite.billboardToCameraYaw(getCameraYaw(camera));
+    return this.deathTimer <= 0;
+  }
+
+  override dispose(): void {
+    super.dispose();
+    const extras = [this.telegraphMesh, this.outerTelegraphMesh, this.chargeLineMesh, this.bossAuraMesh];
+    for (const m of extras) {
+      if (!m) continue;
+      m.geometry.dispose();
+      if (Array.isArray(m.material)) {
+        m.material.forEach((mat) => mat.dispose());
+      } else {
+        m.material.dispose();
+      }
+    }
   }
 
   override enterBreak(): void {
@@ -255,16 +339,22 @@ export class Enemy extends Entity {
       const t = 1 - this.spawnFadeTimer / Math.max(0.01, this.spawnFadeDuration);
       const eased = 1 - Math.pow(1 - t, 3);
       this.sprite.material.opacity = eased;
-      this.sprite.mesh.scale.set(0.75 + 0.25 * eased, 0.35 + 0.65 * eased, 1);
+      this.sprite.setScaleMultiplier(0.75 + 0.25 * eased, 0.35 + 0.65 * eased);
       if (this.spawnFadeTimer <= 0) {
         this.sprite.material.opacity = 1;
-        this.sprite.material.transparent = false;
-        this.sprite.mesh.scale.set(1, 1, 1);
+        this.sprite.material.transparent = true;
+        this.sprite.setScaleMultiplier(1, 1);
       }
       this.velocity.set(0, 0, 0);
       this.sprite.play('idle', { fps: 5, loop: true });
       this.updateBase(dt, camera, world);
       return null;
+    }
+
+    if (this.bossAuraMesh) {
+      const auraPulse = 1 + Math.sin(this.animTime * 3.4) * 0.07;
+      this.bossAuraMesh.scale.setScalar(auraPulse);
+      this.bossAuraMesh.rotation.z = this.animTime * 0.55;
     }
 
     let attackEvent: EnemyAttackEvent | null = null;
@@ -453,7 +543,15 @@ export class Enemy extends Entity {
         this.attackCooldown = this.isBoss ? 1.85 : 2.0;
       }
     } else if (this.aiState === 'attack') {
-      this.sprite.play('attack', { fps: this.isBoss ? 7 : 12, loop: false });
+      const isSkillIntent =
+        this.windupIntent === 'tank-slam' ||
+        this.windupIntent === 'boss-warcry' ||
+        this.windupIntent === 'guardian-storm' ||
+        (this.windupIntent === 'ranged' && this.sprite.hasMotion('skill'));
+      this.sprite.play(isSkillIntent ? 'skill' : 'attack', {
+        fps: this.isBoss ? 7 : 12,
+        loop: false,
+      });
       this.velocity.set(0, 0, 0);
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
@@ -496,7 +594,13 @@ export class Enemy extends Entity {
       this.chargeDir.copy(toTarget).divideScalar(dist);
       this.setFacingDirection(this.chargeDir, camera);
     }
-    this.sprite.play('attack', { fps, loop: false, restart: true });
+    const useSkillSheet =
+      (intent === 'tank-slam' ||
+        intent === 'boss-warcry' ||
+        intent === 'guardian-storm' ||
+        intent === 'ranged') &&
+      this.sprite.hasMotion('skill');
+    this.sprite.play(useSkillSheet ? 'skill' : 'attack', { fps, loop: false, restart: true });
   }
 
   private resolveWindupExecution(camera: THREE.Camera): EnemyAttackEvent | null {

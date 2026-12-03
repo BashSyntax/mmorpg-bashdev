@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  ALL_MOTIONS,
+  ALL_SPRITE_MOTIONS,
   type CharacterAtlasSet,
   type MotionName,
 } from '../assets/SpriteSheetLoader';
@@ -13,6 +13,8 @@ const DEFAULT_FPS: Record<MotionName, number> = {
   walk: 9.5,
   attack: 14,
   hurt: 7,
+  skill: 10,
+  death: 7,
 };
 
 interface ClonedMotionTexture {
@@ -24,18 +26,18 @@ interface ClonedMotionTexture {
 
 /**
  * Renders an 8-Directional (8-POV) multi-motion sprite sheet set (`idle`, `walk`,
- * `attack`, `hurt`), where each motion atlas has 8 POV rows (`S, SW, W, NW, N, NE, E, SE`)
- * x N animation columns. Never mirrors horizontally — true handedness across all 8 views!
+ * `attack`, `hurt`, plus optional `skill` and `death`), where each motion atlas has
+ * 8 POV rows (`S, SW, W, NW, N, NE, E, SE`) x N animation columns.
  *
- * Uses `MeshStandardMaterial` (`alphaTest: 0.5`, `DoubleSide`, `castShadow`, `receiveShadow`)
- * paired with a synchronized `MeshDepthMaterial` so 3D ground shadows accurately match the
- * exact 8-directional silhouette and weapon swing on every frame.
+ * Each instance clones lightweight `THREE.Texture` UV wrappers sharing the cached GPU
+ * image source, guaranteeing 100% independent per-instance animation frames and 8-direction
+ * rows without mutating shared texture offsets.
  */
 export class SpriteAnimator {
   public readonly mesh: THREE.Mesh;
   public readonly material: THREE.MeshStandardMaterial;
   private readonly depthMaterial: THREE.MeshDepthMaterial;
-  private readonly motionTextures: Record<MotionName, ClonedMotionTexture>;
+  private readonly motionTextures: Partial<Record<MotionName, ClonedMotionTexture>>;
   private readonly baseAspect: number;
 
   private currentState: MotionName = 'idle';
@@ -44,6 +46,8 @@ export class SpriteAnimator {
   private frameTimer = 0;
   private fps = DEFAULT_FPS.idle;
   private loop = true;
+  private externalScaleX = 1;
+  private externalScaleY = 1;
 
   private hitFlashTimer = 0;
   private baseTint = new THREE.Color(0xffffff);
@@ -51,10 +55,11 @@ export class SpriteAnimator {
   private baseEmissive = new THREE.Color(0x000000);
 
   constructor(atlasSet: CharacterAtlasSet, worldWidth: number, worldHeight: number) {
-    // Clone each motion texture handle so each entity owns independent UV offset & frame
-    const cloned = {} as Record<MotionName, ClonedMotionTexture>;
-    for (const motion of ALL_MOTIONS) {
+    // Clone each present motion texture handle so each entity owns independent UV offset & frame
+    const cloned: Partial<Record<MotionName, ClonedMotionTexture>> = {};
+    for (const motion of ALL_SPRITE_MOTIONS) {
       const sheet = atlasSet[motion];
+      if (!sheet) continue;
       const tex = sheet.texture.clone();
       tex.needsUpdate = true;
       tex.magFilter = THREE.NearestFilter;
@@ -70,10 +75,11 @@ export class SpriteAnimator {
     this.motionTextures = cloned;
     this.baseAspect = Math.max(0.01, worldWidth / Math.max(0.01, worldHeight));
 
-    const initialTex = this.motionTextures.idle.texture;
+    const initialMotion = this.motionTextures.idle!;
+    const initialTex = initialMotion.texture;
 
     const geometry = new THREE.PlaneGeometry(worldWidth, worldHeight);
-    // Pivot at bottom-center so entity Y=0 rests cleanly on the arena floor
+    // Pivot at bottom-center so entity Y=0 rests cleanly on the ground plane
     geometry.translate(0, worldHeight * 0.5, 0);
 
     this.material = new THREE.MeshStandardMaterial({
@@ -106,14 +112,39 @@ export class SpriteAnimator {
     this.applyActiveUV();
   }
 
+  /** Returns true when a dedicated sheet for `motion` exists on this animator */
+  hasMotion(motion: MotionName): boolean {
+    return this.motionTextures[motion] !== undefined;
+  }
+
+  private resolveMotionState(requested: MotionName): MotionName {
+    if (this.motionTextures[requested]) return requested;
+    if (requested === 'skill') return 'attack';
+    if (requested === 'death') return this.motionTextures.hurt ? 'hurt' : 'idle';
+    return 'idle';
+  }
+
+  private getActiveMotion(): ClonedMotionTexture {
+    return this.motionTextures[this.currentState] ?? this.motionTextures.idle!;
+  }
+
+  /** Set dynamic spawn/death scale multiplier while preserving per-motion cell aspect ratio */
+  setScaleMultiplier(sx: number, sy: number): void {
+    this.externalScaleX = sx;
+    this.externalScaleY = sy;
+    const active = this.getActiveMotion();
+    this.mesh.scale.set((active.aspect / this.baseAspect) * sx, sy, 1);
+  }
+
   /**
-   * Switch active motion atlas (`idle`, `walk`, `attack`, `hurt`).
+   * Switch active motion atlas (`idle`, `walk`, `attack`, `hurt`, `skill`, `death`).
    * Automatically swaps both `material.map` and `customDepthMaterial.map`!
    */
   play(
-    state: MotionName,
+    requestedState: MotionName,
     opts?: { fps?: number; loop?: boolean; restart?: boolean },
   ): void {
+    const state = this.resolveMotionState(requestedState);
     const nextFps = opts?.fps ?? DEFAULT_FPS[state];
     const nextLoop = opts?.loop ?? (state === 'idle' || state === 'walk');
 
@@ -124,7 +155,7 @@ export class SpriteAnimator {
       this.fps = nextFps;
       this.loop = nextLoop;
 
-      const activeMotion = this.motionTextures[state];
+      const activeMotion = this.getActiveMotion();
       const activeTex = activeMotion.texture;
       if (this.material.map !== activeTex) {
         this.material.map = activeTex;
@@ -134,8 +165,11 @@ export class SpriteAnimator {
         this.depthMaterial.map = activeTex;
         this.depthMaterial.needsUpdate = true;
       }
-      // Match exact cell aspect ratio per motion (e.g. pendekar idle 1024x1536 vs walk/attack 887x1774)
-      this.mesh.scale.x = activeMotion.aspect / this.baseAspect;
+      this.mesh.scale.set(
+        (activeMotion.aspect / this.baseAspect) * this.externalScaleX,
+        this.externalScaleY,
+        1,
+      );
       this.applyActiveUV();
     } else {
       this.fps = nextFps;
@@ -157,15 +191,15 @@ export class SpriteAnimator {
 
   /** Jump to a specific column frame on the active motion + direction row */
   setFrameColumn(col: number): void {
-    const active = this.motionTextures[this.currentState];
+    const active = this.getActiveMotion();
     this.currentCol = ((Math.floor(col) % active.cols) + active.cols) % active.cols;
     this.applyActiveUV();
   }
 
   private applyActiveUV(): void {
-    const active = this.motionTextures[this.currentState];
+    const active = this.getActiveMotion();
     const u = this.currentCol / active.cols;
-    // WebGL CanvasTexture has flipY = true, so Row 0 (S, top row) maps to v = 1 - 1/8 = 0.875
+    // WebGL flipY = true, so Row 0 (S, top row) maps to v = 1 - 1/8 = 0.875
     const v = 1 - (this.currentDirection + 1) / active.rows;
     active.texture.offset.set(u, v);
   }
@@ -183,6 +217,11 @@ export class SpriteAnimator {
     this.material.emissiveIntensity = intensity;
   }
 
+  /** Upright Y-axis billboard parallel to the global horizontal camera plane (classic HD-2D) */
+  billboardToCameraYaw(cameraYaw: number): void {
+    this.mesh.rotation.y = cameraYaw;
+  }
+
   /** Billboard Y-rotation toward camera while staying upright */
   billboardToCamera(camera: THREE.Camera): void {
     const worldPos = this.mesh.getWorldPosition(_tmpPos);
@@ -192,7 +231,7 @@ export class SpriteAnimator {
   }
 
   update(dt: number): void {
-    const active = this.motionTextures[this.currentState];
+    const active = this.getActiveMotion();
     if (this.fps > 0) {
       this.frameTimer += dt;
       const frameDuration = 1 / this.fps;
@@ -222,8 +261,8 @@ export class SpriteAnimator {
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.depthMaterial.dispose();
-    for (const motion of ALL_MOTIONS) {
-      this.motionTextures[motion].texture.dispose();
+    for (const motion of ALL_SPRITE_MOTIONS) {
+      this.motionTextures[motion]?.texture.dispose();
     }
   }
 }
