@@ -1584,7 +1584,12 @@ class HD2DActionRPG {
         }
       }
 
-      this.world.update(simDt, this.engine.camera, dayNightState);
+      this.world.update(
+        simDt,
+        this.engine.camera,
+        dayNightState,
+        this.engine.cameraController.currentYaw,
+      );
       for (const npc of this.npcs) {
         npc.update(simDt, this.engine.camera);
       }
@@ -1599,6 +1604,7 @@ class HD2DActionRPG {
 
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
     this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
+    this.world.syncCameraYaw(this.engine.cameraController.currentYaw);
     this.hud.updateTimeOfDay(dayNightState);
     this.hud.update(
       rawDt,

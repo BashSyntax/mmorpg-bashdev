@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
 import type { DayNightState } from '../systems/DayNightCycle';
 import {
+  normalizeAngle,
   resolveEnvSpriteDirection8,
   type DirectionalEnvSprite,
 } from './EnvironmentAssetLoader';
@@ -388,9 +389,8 @@ export class WorldManager {
 
   private billboardProps: THREE.Mesh[] = [];
   private directionalEnvSprites: DirectionalEnvSprite[] = [];
+  private lastBillboardCamYaw = Number.NaN;
   private lastEnvDirCamYaw = Number.NaN;
-  private lastEnvDirCamX = Number.NaN;
-  private lastEnvDirCamZ = Number.NaN;
   private readonly tmpCamForward = new THREE.Vector3();
   private swayingFoliage: Array<{ mesh: THREE.Mesh; phase: number; amp: number }> = [];
   private braziers: BrazierAnim[] = [];
@@ -461,9 +461,8 @@ export class WorldManager {
     this.minimapBuildings = [];
     this.billboardProps = [];
     this.directionalEnvSprites = [];
+    this.lastBillboardCamYaw = Number.NaN;
     this.lastEnvDirCamYaw = Number.NaN;
-    this.lastEnvDirCamX = Number.NaN;
-    this.lastEnvDirCamZ = Number.NaN;
     this.swayingFoliage = [];
     this.braziers = [];
     this.lanterns = [];
@@ -1986,49 +1985,43 @@ export class WorldManager {
     }
   }
 
-  update(dt: number, camera: THREE.Camera, dayNight: DayNightState): void {
-    this.elapsed += dt;
+  /**
+   * Synchronizes all 2.5D upright environment billboard planes and 8-direction (`4×2`)
+   * directional props strictly to the global horizontal `cameraYaw`.
+   *
+   * - Never uses per-object `atan2(camX - objX, camZ - objZ)` vectors, so walking past trees,
+   *   rocks, plants, and benches causes ZERO spinning, twisting, or frame snapping.
+   * - Uses `±5°` angular hysteresis inside `resolveEnvSpriteDirection8` and dirty-checks
+   *   against `cameraYaw` so stationary or walking frames do zero directional work (60 FPS).
+   */
+  syncCameraYaw(cameraYaw: number): void {
+    const yaw = normalizeAngle(cameraYaw);
 
-    for (const prop of this.billboardProps) {
-      const dx = camera.position.x - prop.position.x;
-      const dz = camera.position.z - prop.position.z;
-      prop.rotation.y = Math.atan2(dx, dz);
+    // 1. Align all upright 2.5D billboard planes parallel to the camera plane (classic HD-2D)
+    const needBillboardSync =
+      Number.isNaN(this.lastBillboardCamYaw) ||
+      Math.abs(normalizeAngle(yaw - this.lastBillboardCamYaw)) > 1e-4;
+    if (needBillboardSync) {
+      this.lastBillboardCamYaw = yaw;
+      for (let i = 0; i < this.billboardProps.length; i++) {
+        this.billboardProps[i].rotation.y = yaw;
+      }
+      for (let i = 0; i < this.braziers.length; i++) {
+        this.braziers[i].fireMesh.rotation.y = yaw;
+      }
     }
 
-    // Dynamic 8-direction (S, SW, W, NW, N, NE, E, SE) slicing for 4×2 turnaround environment sheets.
-    // Dirty-checked against horizontal camera yaw & position so stationary frames do zero work (60 FPS on Android).
+    // 2. Switch 8-direction (`S, SW, W, NW, N, NE, E, SE`) directional props via cached materials
     if (this.directionalEnvSprites.length > 0) {
-      camera.getWorldDirection(this.tmpCamForward);
-      const camYaw = Math.atan2(this.tmpCamForward.x, this.tmpCamForward.z);
-      const camX = camera.position.x;
-      const camZ = camera.position.z;
+      const needDirSync =
+        Number.isNaN(this.lastEnvDirCamYaw) ||
+        Math.abs(normalizeAngle(yaw - this.lastEnvDirCamYaw)) > 0.002;
 
-      let shouldUpdate = Number.isNaN(this.lastEnvDirCamYaw);
-      if (!shouldUpdate) {
-        let yawDiff = Math.abs(camYaw - this.lastEnvDirCamYaw);
-        if (yawDiff > Math.PI) yawDiff = Math.PI * 2 - yawDiff;
-        const dxCam = camX - this.lastEnvDirCamX;
-        const dzCam = camZ - this.lastEnvDirCamZ;
-        if (yawDiff > 0.015 || dxCam * dxCam + dzCam * dzCam > 2.25) {
-          shouldUpdate = true;
-        }
-      }
-
-      if (shouldUpdate) {
-        this.lastEnvDirCamYaw = camYaw;
-        this.lastEnvDirCamX = camX;
-        this.lastEnvDirCamZ = camZ;
-
+      if (needDirSync) {
+        this.lastEnvDirCamYaw = yaw;
         for (let i = 0; i < this.directionalEnvSprites.length; i++) {
           const entry = this.directionalEnvSprites[i];
-          const dir = resolveEnvSpriteDirection8(
-            entry.facingX,
-            entry.facingZ,
-            entry.mesh.position.x,
-            entry.mesh.position.z,
-            camX,
-            camZ,
-          );
+          const dir = resolveEnvSpriteDirection8(yaw, entry.worldFacingYaw, entry.currentDir);
           if (dir !== entry.currentDir) {
             entry.currentDir = dir;
             entry.mesh.material = entry.materials[dir];
@@ -2037,15 +2030,24 @@ export class WorldManager {
         }
       }
     }
+  }
+
+  update(dt: number, camera: THREE.Camera, dayNight: DayNightState, cameraYaw?: number): void {
+    this.elapsed += dt;
+
+    let camYaw: number;
+    if (typeof cameraYaw === 'number' && Number.isFinite(cameraYaw)) {
+      camYaw = cameraYaw;
+    } else {
+      camera.getWorldDirection(this.tmpCamForward);
+      // Camera looks along tmpCamForward, so target->camera horizontal vector is (-fwd.x, -fwd.z)
+      camYaw = Math.atan2(-this.tmpCamForward.x, -this.tmpCamForward.z);
+    }
+
+    this.syncCameraYaw(camYaw);
 
     for (const f of this.swayingFoliage) {
       f.mesh.rotation.z = Math.sin(this.elapsed * 2.3 + f.phase) * f.amp;
-    }
-
-    for (const b of this.braziers) {
-      const dx = camera.position.x - b.fireMesh.position.x;
-      const dz = camera.position.z - b.fireMesh.position.z;
-      b.fireMesh.rotation.y = Math.atan2(dx, dz);
     }
 
     for (const p of this.portals) {
@@ -2126,22 +2128,9 @@ export class WorldManager {
 
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();
+    const envManual = this.assets.envManual;
 
-    // Dispose all 8 shared direction-bucket materials & depthMaterials owned by this zone
-    for (const entry of this.directionalEnvSprites) {
-      for (const m of entry.materials) {
-        if (!disposedMats.has(m)) {
-          disposedMats.add(m);
-          m.dispose();
-        }
-      }
-      for (const dm of entry.depthMaterials) {
-        if (!disposedMats.has(dm)) {
-          disposedMats.add(dm);
-          dm.dispose();
-        }
-      }
-    }
+    // Shared 8-direction cached materials are owned by EnvironmentAssetLoader and reused across zones
     this.directionalEnvSprites = [];
 
     this.zoneGroup.traverse((obj) => {
@@ -2152,12 +2141,16 @@ export class WorldManager {
         }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
-          if (m && !disposedMats.has(m)) {
+          if (m && !disposedMats.has(m) && !envManual.isCachedMaterial(m)) {
             disposedMats.add(m);
             m.dispose();
           }
         }
-        if (obj.customDepthMaterial && !disposedMats.has(obj.customDepthMaterial)) {
+        if (
+          obj.customDepthMaterial &&
+          !disposedMats.has(obj.customDepthMaterial) &&
+          !envManual.isCachedMaterial(obj.customDepthMaterial)
+        ) {
           disposedMats.add(obj.customDepthMaterial);
           obj.customDepthMaterial.dispose();
         }

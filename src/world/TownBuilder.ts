@@ -181,67 +181,48 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   plazaRing.position.y = 0.1;
   zg.add(plazaRing);
 
-  // Grand 3-Tier Stone Fountain at (0, 0) — uses public/environment/props/fountain.png if present
-  const manualFountain = envManual.createBillboardSprite({
-    category: 'props',
-    name: 'fountain',
-    x: 0,
-    z: 0,
-    worldHeight: 4.8,
-    worldFacingYaw: 0,
-    yOffset: 0.08,
-    shadowRadius: 3.3,
-    shadowOpacity: 0.32,
+  // Grand 3-Tier Stone Fountain at (0, 0) — 3D architectural centerpiece wrapped with stone-wall pixel texture
+  const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.55, 0.68, 16), stoneMat);
+  basinOuter.position.set(0, 0.36, 0);
+  basinOuter.castShadow = true;
+  basinOuter.receiveShadow = true;
+  zg.add(basinOuter);
+
+  const fountainWaterMat = new THREE.MeshBasicMaterial({
+    color: '#5cdfff',
+    transparent: true,
+    opacity: 0.86,
   });
+  ctx.setFountainWaterMat(fountainWaterMat);
+  const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(2.82, 20), fountainWaterMat);
+  waterDisc.rotation.x = -Math.PI / 2;
+  waterDisc.position.set(0, 0.72, 0);
+  zg.add(waterDisc);
 
-  if (manualFountain) {
-    zg.add(manualFountain.mesh);
-    if (manualFountain.shadowMesh) zg.add(manualFountain.shadowMesh);
-    ctx.billboardProps.push(manualFountain.mesh);
-    if (manualFountain.directional) ctx.directionalEnvSprites.push(manualFountain.directional);
-  } else {
-    const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.55, 0.68, 16), stoneMat);
-    basinOuter.position.set(0, 0.36, 0);
-    basinOuter.castShadow = true;
-    basinOuter.receiveShadow = true;
-    zg.add(basinOuter);
+  const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.5, 12), stoneMat);
+  tier1.position.set(0, 1.15, 0);
+  tier1.castShadow = true;
+  zg.add(tier1);
 
-    const fountainWaterMat = new THREE.MeshBasicMaterial({
-      color: '#5cdfff',
-      transparent: true,
-      opacity: 0.86,
-    });
-    ctx.setFountainWaterMat(fountainWaterMat);
-    const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(2.82, 20), fountainWaterMat);
-    waterDisc.rotation.x = -Math.PI / 2;
-    waterDisc.position.set(0, 0.72, 0);
-    zg.add(waterDisc);
+  const midBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 0.85, 0.38, 14), stoneMat);
+  midBowl.position.set(0, 1.95, 0);
+  midBowl.castShadow = true;
+  zg.add(midBowl);
 
-    const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.5, 12), stoneMat);
-    tier1.position.set(0, 1.15, 0);
-    tier1.castShadow = true;
-    zg.add(tier1);
+  const midWater = new THREE.Mesh(new THREE.CircleGeometry(1.25, 16), fountainWaterMat);
+  midWater.rotation.x = -Math.PI / 2;
+  midWater.position.set(0, 2.15, 0);
+  zg.add(midWater);
 
-    const midBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 0.85, 0.38, 14), stoneMat);
-    midBowl.position.set(0, 1.95, 0);
-    midBowl.castShadow = true;
-    zg.add(midBowl);
+  const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.25, 10), stoneMat);
+  tier2.position.set(0, 2.75, 0);
+  tier2.castShadow = true;
+  zg.add(tier2);
 
-    const midWater = new THREE.Mesh(new THREE.CircleGeometry(1.25, 16), fountainWaterMat);
-    midWater.rotation.x = -Math.PI / 2;
-    midWater.position.set(0, 2.15, 0);
-    zg.add(midWater);
-
-    const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.25, 10), stoneMat);
-    tier2.position.set(0, 2.75, 0);
-    tier2.castShadow = true;
-    zg.add(tier2);
-
-    const crestOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), goldMat);
-    crestOrb.position.set(0, 3.65, 0);
-    crestOrb.castShadow = true;
-    zg.add(crestOrb);
-  }
+  const crestOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), goldMat);
+  crestOrb.position.set(0, 3.65, 0);
+  crestOrb.castShadow = true;
+  zg.add(crestOrb);
 
   obstacles.push({ x: 0, z: 0, radius: 3.45 });
 

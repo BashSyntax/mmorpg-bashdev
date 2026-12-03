@@ -5,11 +5,86 @@ export type EnvironmentCategory = 'ground' | 'trees' | 'rocks' | 'plants' | 'pro
 export type EnvironmentSpriteCategory = 'trees' | 'rocks' | 'plants' | 'props';
 
 /**
+ * Rendering mode for 2.5D upright environment sprites:
+ * - `'single-frame'`: Smooth HD-2D billboard locked cleanly to Cell `(0, 0)` (`S` / Front view)
+ *   of a `4×2` sheet (or full `1×1` image). Default for organic/symmetrical foliage & rocks
+ *   (`trees/`, `rocks/`, `plants/`) to prevent silhouette morphing while orbiting 360°.
+ * - `'turnaround-8dir'`: Crisp 8-direction (`S, SW, W, NW, N, NE, E, SE`) turnaround driven
+ *   strictly by global `cameraYaw - worldFacingYaw` with 8 cached materials and `±5°` hysteresis.
+ *   Default for directional furniture & props (`props/`).
+ */
+export type EnvSpriteBillboardMode = 'single-frame' | 'turnaround-8dir';
+
+/**
  * Threshold above which a sprite PNG in `{trees,rocks,plants,props}/` is automatically
  * treated as a 4×2 8-direction turnaround sheet (`aspect >= 1.5`, e.g. 1024×512 = 2.0).
  * Square 1:1 PNGs (`aspect < 1.5`) seamlessly fall back to single-image 1×1 rendering.
  */
 export const TURNAROUND_8DIR_ASPECT_THRESHOLD = 1.5;
+
+/** Angular hysteresis half-band (`±5°`) preventing boundary flicker between 45° sectors */
+export const ENV_SPRITE_HYSTERESIS_DEG = 5;
+export const ENV_SPRITE_HYSTERESIS_RAD = (ENV_SPRITE_HYSTERESIS_DEG * Math.PI) / 180;
+
+const TWO_PI = Math.PI * 2;
+const SECTOR_STEP = Math.PI / 4; // 45°
+const HALF_SECTOR = Math.PI / 8; // 22.5°
+
+/**
+ * Returns the default 2.5D billboard mode for each environment sprite category:
+ * - `props/` → `'turnaround-8dir'` (true 8-directional furniture & landmarks)
+ * - `trees/`, `rocks/`, `plants/` → `'single-frame'` (silky smooth Octopath-style billboard)
+ */
+export function getDefaultBillboardMode(category: EnvironmentSpriteCategory): EnvSpriteBillboardMode {
+  return category === 'props' ? 'turnaround-8dir' : 'single-frame';
+}
+
+/**
+ * Normalizes any angle in radians into `(-π, +π]`.
+ */
+export function normalizeAngle(angle: number): number {
+  let a = (angle + Math.PI) % TWO_PI;
+  if (a <= 0) a += TWO_PI;
+  return a - Math.PI;
+}
+
+/**
+ * Resolves an 8-direction environment prop's turnaround index (`0: S, 1: SW, 2: W, 3: NW,
+ * 4: N, 5: NE, 6: E, 7: SE`) strictly from the camera's **global horizontal yaw** minus
+ * the prop's fixed `worldFacingYaw`, with optional `±5°` angular hysteresis to eliminate
+ * flickering when the camera rests near a 45° sector boundary.
+ *
+ * Matches `src/entities/Direction8.ts` (`Player.ts`) 1:1:
+ * - `worldFacingYaw = 0` faces `+Z` (South, toward default camera at `cameraYaw = 0`).
+ * - `relativeAngle = normalizeAngle(cameraYaw - worldFacingYaw)`:
+ *   - `0°` → `S` (0, Front)
+ *   - `+45°` → `SW` (1, Front-Left)
+ *   - `+90°` → `W` (2, Left)
+ *   - `+135°` → `NW` (3, Back-Left)
+ *   - `±180°` → `N` (4, Back)
+ *   - `-135°` → `NE` (5, Back-Right)
+ *   - `-90°` → `E` (6, Right)
+ *   - `-45°` → `SE` (7, Front-Right)
+ */
+export function resolveEnvSpriteDirection8(
+  cameraYaw: number,
+  worldFacingYaw: number,
+  currentDir?: Direction8 | null,
+  hysteresisRad = ENV_SPRITE_HYSTERESIS_RAD,
+): Direction8 {
+  const relativeAngle = normalizeAngle(cameraYaw - worldFacingYaw);
+
+  if (currentDir !== undefined && currentDir !== null) {
+    const currentCenter = normalizeAngle(currentDir * SECTOR_STEP);
+    const deltaFromCurrent = normalizeAngle(relativeAngle - currentCenter);
+    if (Math.abs(deltaFromCurrent) <= HALF_SECTOR + hysteresisRad) {
+      return currentDir;
+    }
+  }
+
+  const sector = ((Math.round(relativeAngle / SECTOR_STEP) % 8) + 8) % 8;
+  return sector as Direction8;
+}
 
 export interface LoadedEnvTexture {
   readonly key: string;
@@ -29,19 +104,18 @@ export interface LoadedEnvTexture {
 }
 
 /**
- * Runtime tracking handle for an 8-directional (`4×2`) upright 2.5D environment sprite.
- * Swaps among 8 shared direction-bucket materials & depthMaterials (`S, SW, W, NW, N, NE, E, SE`)
- * with zero per-frame allocations as the player orbits the 360° camera.
+ * Runtime tracking handle for an 8-directional (`4×2`) upright 2.5D directional prop sprite.
+ * Swaps among 8 pre-created cached materials & depthMaterials (`S, SW, W, NW, N, NE, E, SE`)
+ * with zero texture-offset mutation and zero per-frame allocations as the camera orbits 360°.
  */
 export interface DirectionalEnvSprite {
   readonly mesh: THREE.Mesh;
   /** Fixed world facing yaw in radians (0 = +Z South, +PI/2 = +X East, PI = -Z North, -PI/2 = -X West) */
   readonly worldFacingYaw: number;
-  readonly facingX: number;
-  readonly facingZ: number;
   readonly materials: readonly THREE.MeshStandardMaterial[];
   readonly depthMaterials: readonly THREE.MeshDepthMaterial[];
-  currentDir: Direction8;
+  /** Null until the first global cameraYaw sync resolves the exact initial sector without hysteresis */
+  currentDir: Direction8 | null;
 }
 
 export interface SpritePlacementOptions {
@@ -55,6 +129,8 @@ export interface SpritePlacementOptions {
   worldWidth?: number;
   /** Fixed world facing yaw in radians (0 = faces +Z South toward default camera) */
   worldFacingYaw?: number;
+  /** Override default category mode (`props` → `'turnaround-8dir'`, `trees/rocks/plants` → `'single-frame'`) */
+  billboardMode?: EnvSpriteBillboardMode;
   /** Ground vertical offset (default 0.02 so bottom rests cleanly on terrain) */
   yOffset?: number;
   /** Soft circular ground shadow radius (0 = omit ground shadow, e.g. tiny grass tufts) */
@@ -75,13 +151,14 @@ export interface SpritePlacementOptions {
 export interface BuiltEnvSprite {
   readonly mesh: THREE.Mesh;
   readonly shadowMesh: THREE.Mesh | null;
-  /** Non-null when backed by a 4×2 8-direction turnaround sheet (register with WorldManager for 360° updates) */
+  /** Non-null only for directional 8-dir turnaround props (register with WorldManager for global cameraYaw updates) */
   readonly directional: DirectionalEnvSprite | null;
 }
 
 export interface SharedSpriteTemplate {
   readonly geometry: THREE.PlaneGeometry;
   readonly is8Dir: boolean;
+  readonly mode: EnvSpriteBillboardMode;
   readonly materials: readonly THREE.MeshStandardMaterial[];
   readonly depthMaterials: readonly THREE.MeshDepthMaterial[];
   readonly shadowGeometry: THREE.PlaneGeometry | null;
@@ -96,49 +173,16 @@ export interface SharedSpriteTemplate {
   ): BuiltEnvSprite;
 }
 
-interface EnvManifestPayload {
-  files?: unknown;
+interface CachedSpriteMaterialSet {
+  readonly materials: readonly THREE.MeshStandardMaterial[];
+  readonly depthMaterials: readonly THREE.MeshDepthMaterial[];
+  readonly asset: LoadedEnvTexture;
+  readonly mode: EnvSpriteBillboardMode;
+  readonly isDirectional: boolean;
 }
 
-/**
- * Resolves an environment object's fixed world facing vector `(facingX, facingZ)` into one of
- * the 8 turnaround directions (`0: S, 1: SW, 2: W, 3: NW, 4: N, 5: NE, 6: E, 7: SE`) relative to
- * the horizontal view vector from camera `(camX, camZ)` toward the object `(objX, objZ)`.
- *
- * Uses the exact same `Math.atan2(-dotRight, -dotForward)` convention as `src/entities/Direction8.ts`
- * so environment props rotate in 100% visual harmony with Player, NPC, and Monster sprites.
- */
-export function resolveEnvSpriteDirection8(
-  facingX: number,
-  facingZ: number,
-  objX: number,
-  objZ: number,
-  camX: number,
-  camZ: number,
-): Direction8 {
-  let fwdX = objX - camX;
-  let fwdZ = objZ - camZ;
-  const lenSq = fwdX * fwdX + fwdZ * fwdZ;
-  if (lenSq < 1e-6) {
-    fwdX = 0;
-    fwdZ = -1;
-  } else {
-    const invLen = 1 / Math.sqrt(lenSq);
-    fwdX *= invLen;
-    fwdZ *= invLen;
-  }
-
-  // Orthonormal camera-to-object right vector: forward × worldUp(0, 1, 0) = (-fwdZ, 0, fwdX)
-  const rightX = -fwdZ;
-  const rightZ = fwdX;
-
-  const dotRight = facingX * rightX + facingZ * rightZ;
-  const dotForward = facingX * fwdX + facingZ * fwdZ;
-
-  // 0 rad = S (front toward camera), +pi/2 = W (left), +-pi = N (back), -pi/2 = E (right)
-  const angle = Math.atan2(-dotRight, -dotForward);
-  const sector = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
-  return sector as Direction8;
+interface EnvManifestPayload {
+  files?: unknown;
 }
 
 function createSoftShadowTexture(): THREE.CanvasTexture {
@@ -177,15 +221,19 @@ function normalizeAssetName(name: string): string {
  * any PNG dropped into `public/environment/<category>/<name>.png` automatically overrides the
  * corresponding procedural 3D ground, building material, or 2.5D upright sprite on reload.
  *
- * Supports both:
- * - **8-Direction `4×2` Turnaround Sheets** (`aspect >= 1.5`): Sliced into 8 shared direction
- *   buckets (`Row 1: S, SW, W, NW · Row 2: N, NE, E, SE`) for high-performance 360° camera orbiting.
- * - **Single-Image `1×1` Sprites** (`aspect < 1.5`): Seamless fallback without UV slicing distortion.
+ * Smart 2.5D Sprite Mode Split:
+ * - **Organic / Symmetrical (`trees/`, `rocks/`, `plants/`)**: Defaults to `'single-frame'` smooth
+ *   HD-2D billboard locked cleanly to Cell `(0, 0)` (`S` / Front) of a `4×2` sheet (or full `1×1`).
+ * - **Directional Furniture & Props (`props/`)**: Uses 8 pre-created cached `MeshStandardMaterial`s
+ *   (indices `0..7`: `S, SW, W, NW, N, NE, E, SE`) with cloned per-slice textures (never mutating UV
+ *   offsets on a shared texture), driven strictly by global `cameraYaw - worldFacingYaw` + `±5°` hysteresis.
  */
 export class EnvironmentAssetLoader {
   private readonly loaded = new Map<string, LoadedEnvTexture>();
   private readonly tiledCloneCache = new Map<string, THREE.Texture>();
   private readonly dirSliceCache = new Map<string, THREE.Texture>();
+  private readonly materialSetCache = new Map<string, CachedSpriteMaterialSet>();
+  private readonly cachedMaterials = new WeakSet<THREE.Material>();
   private softShadowTex: THREE.CanvasTexture | null = null;
 
   public get loadedCount(): number {
@@ -205,6 +253,14 @@ export class EnvironmentAssetLoader {
   }
 
   /**
+   * Returns `true` when `material` is a shared cached material owned by `EnvironmentAssetLoader`.
+   * Callers (such as `WorldManager.disposeCurrentZone`) must NOT dispose cached materials across zone changes.
+   */
+  public isCachedMaterial(material: THREE.Material | null | undefined): boolean {
+    return material ? this.cachedMaterials.has(material) : false;
+  }
+
+  /**
    * Pick the first available manual asset from an ordered candidate list
    * (e.g. `pickFirst('ground', ['stone-path', 'town-cobble'])`).
    */
@@ -221,7 +277,8 @@ export class EnvironmentAssetLoader {
 
   /**
    * Preloads all currently present PNG files in `public/environment/` based on
-   * `/environment/manifest.json`. Silently completes with 0 errors if none exist yet.
+   * `/environment/manifest.json` and pre-creates cached material buckets for all sprite assets.
+   * Silently completes with 0 errors if none exist yet.
    */
   public async preloadAll(manager?: THREE.LoadingManager): Promise<void> {
     if (typeof fetch === 'undefined') return;
@@ -295,6 +352,12 @@ export class EnvironmentAssetLoader {
             rows,
             cellAspect,
           });
+
+          // Pre-create cached materials (8 buckets for 4×2 directional props, 1 bucket for single-frame foliage/rocks)
+          if (!isTileable) {
+            const spriteCategory = category as EnvironmentSpriteCategory;
+            this.createSpriteMaterialSet(spriteCategory, name);
+          }
         } catch {
           // Silently fall back to procedural 3D meshes if any PNG fails to decode
         }
@@ -304,7 +367,14 @@ export class EnvironmentAssetLoader {
     if (this.loaded.size > 0) {
       const summary = [...this.loaded.values()]
         .sort((a, b) => a.key.localeCompare(b.key))
-        .map((item) => (item.is8Dir ? `${item.key} (4x2 8-dir)` : item.key));
+        .map((item) => {
+          if (item.category === 'ground' || item.category === 'buildings') return item.key;
+          if (!item.is8Dir) return `${item.key} (1x1)`;
+          const mode = getDefaultBillboardMode(item.category);
+          return mode === 'turnaround-8dir'
+            ? `${item.key} (4x2 8-dir)`
+            : `${item.key} (4x2 1-dir smooth)`;
+        });
       console.info(
         `[EnvironmentAssetLoader] Loaded ${this.loaded.size} manual environment asset(s):`,
         summary,
@@ -347,12 +417,13 @@ export class EnvironmentAssetLoader {
   }
 
   /**
-   * Returns a cached UV-sliced `THREE.Texture` for one direction (`0..7`: S, SW, W, NW, N, NE, E, SE)
-   * of a `4×2` turnaround sheet:
+   * Returns a cached immutable UV-sliced `THREE.Texture` clone for one direction
+   * (`0..7`: S, SW, W, NW, N, NE, E, SE) of a `4×2` turnaround sheet:
    * - Row 1 (top, `v = 0.5`): `0: S (0.00)`, `1: SW (0.25)`, `2: W (0.50)`, `3: NW (0.75)`
    * - Row 2 (bottom, `v = 0.0`): `4: N (0.00)`, `5: NE (0.25)`, `6: E (0.50)`, `7: SE (0.75)`
    *
-   * For `1×1` single-image sprites, returns the base texture directly.
+   * Never mutates `offset` on the shared base texture. For `1×1` single-image sprites,
+   * returns the base texture directly.
    */
   public getDirectionSliceTexture(asset: LoadedEnvTexture, dir: Direction8): THREE.Texture {
     if (!asset.is8Dir) return asset.texture;
@@ -412,30 +483,45 @@ export class EnvironmentAssetLoader {
   }
 
   /**
-   * Builds either 8 pre-sliced direction material buckets (for `4×2` turnaround sheets) or
-   * 1 material (for `1×1` fallback sprites), paired with matching alpha-tested `MeshDepthMaterial`s.
+   * Returns a cached material set for a 2.5D environment sprite:
+   * - `'turnaround-8dir'` (default for `props/` with `4×2` sheets): **8 cached** `MeshStandardMaterial`s
+   *   and `MeshDepthMaterial`s (`0..7` for `S, SW, W, NW, N, NE, E, SE`), each bound to its own cloned
+   *   texture slice with fixed `repeat(1/4, 1/2)` and exact `(col, row)` offset.
+   * - `'single-frame'` (default for `trees/`, `rocks/`, `plants/`, or any `1×1` PNG): **1 cached**
+   *   `MeshStandardMaterial` and `MeshDepthMaterial` locked cleanly to Cell `(0, 0)` (`Direction8.S`)
+   *   of a `4×2` sheet (or the full `1×1` image).
    */
   public createSpriteMaterialSet(
     category: EnvironmentSpriteCategory,
     name: string,
     opts?: {
+      billboardMode?: EnvSpriteBillboardMode;
       tintHex?: string;
       emissive?: string;
       emissiveIntensity?: number;
     },
-  ): {
-    materials: THREE.MeshStandardMaterial[];
-    depthMaterials: THREE.MeshDepthMaterial[];
-    asset: LoadedEnvTexture;
-  } | null {
+  ): CachedSpriteMaterialSet | null {
     const asset = this.get(category, name);
     if (!asset) return null;
 
-    const bucketCount = asset.is8Dir ? 8 : 1;
+    const requestedMode = opts?.billboardMode ?? getDefaultBillboardMode(category);
+    const isDirectional = asset.is8Dir && requestedMode === 'turnaround-8dir';
+    const effectiveMode: EnvSpriteBillboardMode = isDirectional ? 'turnaround-8dir' : 'single-frame';
+
+    const tintKey = (opts?.tintHex ?? '#ffffff').toLowerCase();
+    const emissiveKey = (opts?.emissive ?? '').toLowerCase();
+    const emissiveInt = opts?.emissive ? (opts.emissiveIntensity ?? 0.35) : 0;
+    const cacheKey = `${asset.key}|${effectiveMode}|${tintKey}|${emissiveKey}|${emissiveInt}`;
+
+    const cached = this.materialSetCache.get(cacheKey);
+    if (cached) return cached;
+
+    const bucketCount = isDirectional ? 8 : 1;
     const materials: THREE.MeshStandardMaterial[] = [];
     const depthMaterials: THREE.MeshDepthMaterial[] = [];
 
     for (let d = 0; d < bucketCount; d++) {
+      // Cell (0, 0) = Direction8.S for single-frame 4×2 sheets, or full texture for 1×1 PNGs
       const sliceTex = this.getDirectionSliceTexture(asset, d as Direction8);
       const mat = new THREE.MeshStandardMaterial({
         map: sliceTex,
@@ -459,11 +545,21 @@ export class EnvironmentAssetLoader {
         alphaTest: 0.5,
         side: THREE.DoubleSide,
       });
+      this.cachedMaterials.add(mat);
+      this.cachedMaterials.add(depthMat);
       materials.push(mat);
       depthMaterials.push(depthMat);
     }
 
-    return { materials, depthMaterials, asset };
+    const result: CachedSpriteMaterialSet = {
+      materials,
+      depthMaterials,
+      asset,
+      mode: effectiveMode,
+      isDirectional,
+    };
+    this.materialSetCache.set(cacheKey, result);
+    return result;
   }
 
   /**
@@ -489,12 +585,13 @@ export class EnvironmentAssetLoader {
 
   /**
    * Builds a complete bottom-anchored (`y = 0`) 2.5D upright billboard sprite mesh + soft ground shadow.
-   * Automatically uses 8-direction `4×2` slicing when `aspect >= 1.5` (returning a `directional` handle
-   * for 360° camera-angle updates) or displays cleanly as `1×1` single-image fallback.
+   * - `props/` (`4×2`): uses 8 cached materials and returns a `directional` handle for global `cameraYaw` updates.
+   * - `trees/`, `rocks/`, `plants/` (or `1×1` PNGs): locks cleanly to Cell `(0, 0)` (`S`) smooth billboard mode.
    * Returns `null` if the requested `.png` does not exist yet.
    */
   public createBillboardSprite(opts: SpritePlacementOptions): BuiltEnvSprite | null {
     const matSet = this.createSpriteMaterialSet(opts.category, opts.name, {
+      billboardMode: opts.billboardMode,
       tintHex: opts.tintHex,
       emissive: opts.emissive,
       emissiveIntensity: opts.emissiveIntensity,
@@ -509,11 +606,16 @@ export class EnvironmentAssetLoader {
     // Anchor bottom edge strictly at y = 0 so the sprite stands flush on the ground
     geo.translate(0, height * 0.5, 0);
 
-    const mesh = new THREE.Mesh(geo, matSet.materials[0]);
+    const worldFacingYaw = opts.worldFacingYaw ?? 0;
+    const initialDir = matSet.isDirectional
+      ? resolveEnvSpriteDirection8(0, worldFacingYaw)
+      : Direction8.S;
+
+    const mesh = new THREE.Mesh(geo, matSet.materials[initialDir]);
     mesh.position.set(opts.x, opts.yOffset ?? 0.02, opts.z);
     mesh.castShadow = opts.castShadow ?? true;
     mesh.receiveShadow = opts.receiveShadow ?? true;
-    mesh.customDepthMaterial = matSet.depthMaterials[0];
+    mesh.customDepthMaterial = matSet.depthMaterials[initialDir];
 
     const shadowRadius = opts.shadowRadius ?? 0;
     const shadowMesh =
@@ -521,16 +623,13 @@ export class EnvironmentAssetLoader {
         ? this.createGroundShadow(opts.x, opts.z, shadowRadius, opts.shadowOpacity ?? 0.34)
         : null;
 
-    const worldFacingYaw = opts.worldFacingYaw ?? 0;
-    const directional: DirectionalEnvSprite | null = matSet.asset.is8Dir
+    const directional: DirectionalEnvSprite | null = matSet.isDirectional
       ? {
           mesh,
           worldFacingYaw,
-          facingX: Math.sin(worldFacingYaw),
-          facingZ: Math.cos(worldFacingYaw),
           materials: matSet.materials,
           depthMaterials: matSet.depthMaterials,
-          currentDir: Direction8.S,
+          currentDir: null,
         }
       : null;
 
@@ -538,10 +637,9 @@ export class EnvironmentAssetLoader {
   }
 
   /**
-   * Creates a shared geometry + 8-direction material-bucket template for spawning many instances
-   * of the same 2.5D environment sprite (e.g. 46 trees, 30 boulders, 44 crystals, 36 mushrooms)
-   * with minimal GPU overhead while giving every instance independent `worldFacingYaw`, smooth
-   * 360° 8-direction switching, Y-axis billboarding, and wind sway.
+   * Creates a shared geometry + cached material-bucket template for spawning many instances
+   * of the same 2.5D environment sprite (e.g. trees, boulders, crystals, mushrooms, benches, fences)
+   * with minimal GPU overhead, zero UV mutation, and parallel cameraYaw billboarding.
    * Returns `null` if the requested `.png` does not exist yet.
    */
   public createSharedSpriteTemplate(opts: {
@@ -549,6 +647,7 @@ export class EnvironmentAssetLoader {
     name: string;
     baseHeight: number;
     baseWidth?: number;
+    billboardMode?: EnvSpriteBillboardMode;
     baseShadowRadius?: number;
     shadowOpacity?: number;
     tintHex?: string;
@@ -558,6 +657,7 @@ export class EnvironmentAssetLoader {
     receiveShadow?: boolean;
   }): SharedSpriteTemplate | null {
     const matSet = this.createSpriteMaterialSet(opts.category, opts.name, {
+      billboardMode: opts.billboardMode,
       tintHex: opts.tintHex,
       emissive: opts.emissive,
       emissiveIntensity: opts.emissiveIntensity,
@@ -589,11 +689,12 @@ export class EnvironmentAssetLoader {
 
     const castShadow = opts.castShadow ?? true;
     const receiveShadow = opts.receiveShadow ?? true;
-    const is8Dir = matSet.asset.is8Dir;
+    const isDirectional = matSet.isDirectional;
 
     return {
       geometry,
-      is8Dir,
+      is8Dir: isDirectional,
+      mode: matSet.mode,
       materials: matSet.materials,
       depthMaterials: matSet.depthMaterials,
       shadowGeometry,
@@ -606,12 +707,15 @@ export class EnvironmentAssetLoader {
         yOffset = 0.02,
         worldFacingYaw = 0,
       ): BuiltEnvSprite => {
-        const mesh = new THREE.Mesh(geometry, matSet.materials[0]);
+        const initialDir = isDirectional
+          ? resolveEnvSpriteDirection8(0, worldFacingYaw)
+          : Direction8.S;
+        const mesh = new THREE.Mesh(geometry, matSet.materials[initialDir]);
         mesh.position.set(x, yOffset, z);
         mesh.scale.setScalar(scale);
         mesh.castShadow = castShadow;
         mesh.receiveShadow = receiveShadow;
-        mesh.customDepthMaterial = matSet.depthMaterials[0];
+        mesh.customDepthMaterial = matSet.depthMaterials[initialDir];
 
         let shadowMesh: THREE.Mesh | null = null;
         if (shadowGeometry && shadowMaterial) {
@@ -622,15 +726,13 @@ export class EnvironmentAssetLoader {
           shadowMesh.renderOrder = 1;
         }
 
-        const directional: DirectionalEnvSprite | null = is8Dir
+        const directional: DirectionalEnvSprite | null = isDirectional
           ? {
               mesh,
               worldFacingYaw,
-              facingX: Math.sin(worldFacingYaw),
-              facingZ: Math.cos(worldFacingYaw),
               materials: matSet.materials,
               depthMaterials: matSet.depthMaterials,
-              currentDir: Direction8.S,
+              currentDir: null,
             }
           : null;
 
