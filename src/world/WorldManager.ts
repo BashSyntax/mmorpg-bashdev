@@ -18,7 +18,8 @@ import {
   syncPixelSplatDayNight,
 } from './PixelSplatEngine';
 import { pixelSplatLibrary } from './PixelSplatProps';
-import { buildGrandAetheriaTown } from './TownBuilder';
+import { buildGrandAetheriaTown, createWoodenSignpostMesh } from './TownBuilder';
+import { pixelTextureFactory } from './PixelTextureFactory';
 
 export type PortalDirection = 'north' | 'east' | 'south' | 'west';
 export type ZoneTheme = 'town' | 'meadow' | 'woods' | 'crimson' | 'highlands';
@@ -1788,28 +1789,105 @@ export class WorldManager {
     alwaysWarm = false,
   ): void {
     const inward = lx < 0 ? 1 : -1;
-    // 3D Pixel-Splat Ornate Wrought-Iron Streetlamp (local bracket points +X; rotY aligns arm inward)
-    zg.add(
-      pixelSplatLibrary.spawn('streetlamp', {
-        x: lx,
-        y: 0.02,
-        z: lz,
-        rotY: inward > 0 ? 0 : Math.PI,
-      }),
-    );
+    const ptf = pixelTextureFactory;
+    const g = new THREE.Group();
+    g.position.set(lx, 0.015, lz);
+    g.rotation.y = inward > 0 ? 0 : Math.PI;
 
-    const lanternX = lx + inward * 0.54;
-    // Keep total active point lights reasonable (first 6 streetlamps cast dynamic PointLights, all glow visually!)
-    const light = new THREE.PointLight('#ffb854', alwaysWarm && idx < 6 ? 1.5 : 0, 14, 1.5);
-    light.position.set(lanternX, 2.5, lz);
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: ptf.getCarvedStone('dark'),
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+    const ironMat = new THREE.MeshStandardMaterial({
+      map: ptf.getWroughtIron(),
+      roughness: 0.42,
+      metalness: 0.68,
+    });
+    const glassTex = ptf.getLanternGlass();
+    const glassMat = new THREE.MeshStandardMaterial({
+      map: glassTex,
+      color: new THREE.Color('#ffd97a'),
+      emissive: new THREE.Color('#ffaa36'),
+      emissiveMap: glassTex,
+      emissiveIntensity: alwaysWarm ? 1.15 : 0.35,
+      roughness: 0.25,
+    });
+
+    // Stepped octagonal stone base + slender tapered wrought-iron post
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.3, 6), stoneMat);
+    ped.position.y = 0.15;
+    ped.castShadow = true;
+    g.add(ped);
+
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.1, 2.7, 6), ironMat);
+    post.position.y = 1.62;
+    post.castShadow = true;
+    g.add(post);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 6), ironMat);
+    collar.position.y = 1.18;
+    g.add(collar);
+
+    const finial = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.22, 6), ironMat);
+    finial.position.y = 3.06;
+    g.add(finial);
+
+    // Scrolled wrought-iron bracket arm extending toward +X (aligned inward)
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.07, 0.07), ironMat);
+    arm.position.set(0.32, 2.86, 0);
+    arm.castShadow = true;
+    g.add(arm);
+
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.05), ironMat);
+    brace.position.set(0.2, 2.66, 0);
+    brace.rotation.z = 0.68;
+    g.add(brace);
+
+    // Hanging warm-amber glass lantern box with pyramidal iron cap & bottom finial
+    const hook = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.04), ironMat);
+    hook.position.set(0.56, 2.78, 0);
+    g.add(hook);
+
+    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.18, 4), ironMat);
+    hood.rotation.y = Math.PI / 4;
+    hood.position.set(0.56, 2.64, 0);
+    g.add(hood);
+
+    const lanternBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), glassMat);
+    lanternBox.position.set(0.56, 2.38, 0);
+    g.add(lanternBox);
+
+    const bottomCap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.12, 4), ironMat);
+    bottomCap.rotation.y = Math.PI / 4;
+    bottomCap.rotation.x = Math.PI;
+    bottomCap.position.set(0.56, 2.14, 0);
+    g.add(bottomCap);
+
+    zg.add(g);
+    zg.add(this.assets.envManual.createGroundShadow(lx, lz, 0.5, 0.24, 0.015));
+
+    const lanternX = lx + inward * 0.56;
+    const light = new THREE.PointLight('#ffb854', alwaysWarm && idx < 6 ? 1.6 : 0, 14, 1.5);
+    light.position.set(lanternX, 2.38, lz);
     if (idx < 6) zg.add(light);
 
-    this.lanterns.push({ light, phase: idx * 2.1 + 0.5, alwaysWarm: alwaysWarm && idx < 6 });
+    this.lanterns.push({ glassMat, light, phase: idx * 2.1 + 0.5, alwaysWarm: alwaysWarm && idx < 6 });
     this.obstacles.push({ x: lx, z: lz, radius: 0.38 });
   }
 
   private addWoodenSignpost(zg: THREE.Group, sx: number, sz: number): void {
-    zg.add(pixelSplatLibrary.spawn('signpost', { x: sx, y: 0.015, z: sz, rotY: Math.PI * 0.18 }));
+    const ptf = pixelTextureFactory;
+    const sign = createWoodenSignpostMesh(
+      new THREE.MeshStandardMaterial({ map: ptf.getCarvedStone('dark'), roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: ptf.getOakPlank(false), roughness: 0.84 }),
+      new THREE.MeshStandardMaterial({ map: ptf.getOakPlank(true), roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: ptf.getWroughtIron(), roughness: 0.45, metalness: 0.65 }),
+    );
+    sign.position.set(sx, 0.015, sz);
+    sign.rotation.y = Math.PI * 0.18;
+    zg.add(sign);
+    zg.add(this.assets.envManual.createGroundShadow(sx, sz, 0.55, 0.24, 0.015));
     this.obstacles.push({ x: sx, z: sz, radius: 0.48 });
   }
 
@@ -2176,7 +2254,12 @@ export class WorldManager {
     }
 
     if (this.fountainWaterMat) {
-      this.fountainWaterMat.opacity = 0.34 + Math.sin(this.elapsed * 3.4) * 0.08;
+      if (this.fountainWaterMat.map) {
+        this.fountainWaterMat.map.offset.set(this.elapsed * 0.065, this.elapsed * 0.045);
+        this.fountainWaterMat.opacity = 0.88 + Math.sin(this.elapsed * 2.8) * 0.05;
+      } else {
+        this.fountainWaterMat.opacity = 0.78 + Math.sin(this.elapsed * 3.0) * 0.06;
+      }
     }
 
     // Advance ambient `pixelfx` sprite sheets (fountain water jets/ripples, forge fire, zone portals)

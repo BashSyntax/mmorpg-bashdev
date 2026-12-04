@@ -389,7 +389,6 @@ class HD2DActionRPG {
           this.syncStatsFromProgression(Boolean(res.levelUp));
           if (res.levelUp && this.player) {
             this.audio.playLevelUp();
-            this.engine.addScreenShake(0.24, 9);
             this.combat.spawnLevelUpVFX(this.player.position);
             this.hud.spawnFloatingNumber({
               worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),
@@ -753,7 +752,6 @@ class HD2DActionRPG {
 
     if (levelUp) {
       this.audio.playLevelUp();
-      this.engine.addScreenShake(0.24, 9);
       this.combat.spawnLevelUpVFX(this.player.position);
       this.hud.spawnFloatingNumber({
         worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),

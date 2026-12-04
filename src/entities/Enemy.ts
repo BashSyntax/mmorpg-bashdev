@@ -260,7 +260,7 @@ export class Enemy extends Entity {
     this.breakRing.visible = false;
 
     const hasDeathSheet = this.sprite.hasMotion('death');
-    this.deathDuration = hasDeathSheet ? (this.isBoss ? 1.05 : 0.72) : this.isBoss ? 0.65 : 0.45;
+    this.deathDuration = hasDeathSheet ? (this.isBoss ? 0.9 : 0.62) : this.isBoss ? 0.45 : 0.3;
     this.deathTimer = this.deathDuration;
     this.sprite.setFadeOpacity(0.99);
     this.sprite.play(hasDeathSheet ? 'death' : 'hurt', {

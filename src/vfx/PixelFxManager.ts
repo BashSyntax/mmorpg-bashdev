@@ -55,6 +55,7 @@ import * as fxMeteor from 'pixelfx/fx/fire/meteor';
 import * as fxFireRing from 'pixelfx/fx/fire/fire-ring';
 import * as fxBrazier from 'pixelfx/fx/fire/brazier';
 import * as fxSpiritFlame from 'pixelfx/fx/fire/spirit-flame';
+import * as fxBigExplosion from 'pixelfx/fx/explosions/big-explosion';
 import * as fxSmallExplosion from 'pixelfx/fx/explosions/small-explosion';
 
 // Ice, Projectiles, Lightning, Sci-Fi
@@ -143,6 +144,7 @@ export const PIXELFX_MODULES = {
   'fire/fire-ring': fxFireRing,
   'fire/brazier': fxBrazier,
   'fire/spirit-flame': fxSpiritFlame,
+  'explosions/big-explosion': fxBigExplosion,
   'explosions/small-explosion': fxSmallExplosion,
   // Ice, Projectiles, Lightning, Sci-Fi
   'ice/frost-nova': fxFrostNova,
