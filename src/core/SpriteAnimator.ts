@@ -86,7 +86,8 @@ export class SpriteAnimator {
       map: initialTex,
       color: new THREE.Color(0xffffff),
       alphaTest: 0.5,
-      transparent: true,
+      transparent: false,
+      depthWrite: true,
       side: THREE.DoubleSide,
       fog: false,
       roughness: 1.0,
@@ -137,6 +138,23 @@ export class SpriteAnimator {
   }
 
   /**
+   * Controls fade opacity for spawn fade-in and death fade-out while keeping normal alive
+   * rendering in the opaque alpha-cutout pass (`transparent: false, depthWrite: true, alphaTest: 0.5`)
+   * so overlapping sprites never Z-sort flicker.
+   */
+  setFadeOpacity(opacity: number): void {
+    const clamped = THREE.MathUtils.clamp(opacity, 0, 1);
+    const shouldBeTransparent = clamped < 0.999;
+    this.material.opacity = clamped;
+    this.material.alphaTest = shouldBeTransparent ? 0.02 : 0.5;
+    this.material.depthWrite = !shouldBeTransparent;
+    if (this.material.transparent !== shouldBeTransparent) {
+      this.material.transparent = shouldBeTransparent;
+      this.material.needsUpdate = true;
+    }
+  }
+
+  /**
    * Switch active motion atlas (`idle`, `walk`, `attack`, `hurt`, `skill`, `death`).
    * Automatically swaps both `material.map` and `customDepthMaterial.map`!
    */
@@ -159,11 +177,9 @@ export class SpriteAnimator {
       const activeTex = activeMotion.texture;
       if (this.material.map !== activeTex) {
         this.material.map = activeTex;
-        this.material.needsUpdate = true;
       }
       if (this.depthMaterial.map !== activeTex) {
         this.depthMaterial.map = activeTex;
-        this.depthMaterial.needsUpdate = true;
       }
       this.mesh.scale.set(
         (activeMotion.aspect / this.baseAspect) * this.externalScaleX,
@@ -198,9 +214,11 @@ export class SpriteAnimator {
 
   private applyActiveUV(): void {
     const active = this.getActiveMotion();
-    const u = this.currentCol / active.cols;
+    const safeCol = Math.max(0, Math.min(active.cols - 1, this.currentCol));
+    const safeRow = Math.max(0, Math.min(active.rows - 1, this.currentDirection));
+    const u = safeCol / active.cols;
     // WebGL flipY = true, so Row 0 (S, top row) maps to v = 1 - 1/8 = 0.875
-    const v = 1 - (this.currentDirection + 1) / active.rows;
+    const v = 1 - (safeRow + 1) / active.rows;
     active.texture.offset.set(u, v);
   }
 
@@ -236,11 +254,12 @@ export class SpriteAnimator {
       this.frameTimer += dt;
       const frameDuration = 1 / this.fps;
       if (this.frameTimer >= frameDuration) {
-        this.frameTimer -= frameDuration;
-        if (this.currentCol + 1 < active.cols) {
-          this.currentCol++;
-        } else if (this.loop) {
-          this.currentCol = 0;
+        const steps = Math.floor(this.frameTimer / frameDuration);
+        this.frameTimer -= steps * frameDuration;
+        if (this.loop) {
+          this.currentCol = (this.currentCol + steps) % active.cols;
+        } else {
+          this.currentCol = Math.min(active.cols - 1, this.currentCol + steps);
         }
         this.applyActiveUV();
       }

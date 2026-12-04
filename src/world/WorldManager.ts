@@ -715,7 +715,7 @@ export class WorldManager {
       const rot = rand() * Math.PI;
       const sc = 0.85 + rand() * 0.45;
       if (manualLog) {
-        const built = manualLog.spawn(lx, lz, sc, 0.02, rot * 2);
+        const built = manualLog.spawn(lx, lz, sc, 0, rot * 2);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -737,7 +737,7 @@ export class WorldManager {
       const rot = rand() * Math.PI;
       const sc = 0.75 + rand() * 0.8;
       if (manualMush) {
-        const built = manualMush.spawn(mx, mz, sc, 0.02, rot * 2);
+        const built = manualMush.spawn(mx, mz, sc, 0, rot * 2);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -1050,7 +1050,7 @@ export class WorldManager {
 
         const tpl = variant === 0 ? manualCrystalA : manualCrystalB;
         if (tpl) {
-          const built = tpl.spawn(cx, cz, s, 0.02, ry * 2);
+          const built = tpl.spawn(cx, cz, s, 0, ry * 2);
           zg.add(built.mesh);
           if (built.shadowMesh) zg.add(built.shadowMesh);
           this.billboardProps.push(built.mesh);
@@ -1136,7 +1136,7 @@ export class WorldManager {
         const rx = cx + Math.cos(ang) * r;
         const rz = cz + Math.sin(ang) * r;
         const sc = 0.85 + rand() * 0.4;
-        const built = manualReeds.spawn(rx, rz, sc, 0.03, ang);
+        const built = manualReeds.spawn(rx, rz, sc, 0, ang);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -1237,7 +1237,7 @@ export class WorldManager {
 
       if (manualTemplates.length > 0) {
         const tpl = manualTemplates[placed % manualTemplates.length];
-        const built = tpl.spawn(tx, tz, sc, 0.02, rot);
+        const built = tpl.spawn(tx, tz, sc, 0, rot);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -1311,7 +1311,7 @@ export class WorldManager {
       const s = 0.8 + rand() * 0.9;
       const rot = rand() * Math.PI * 2;
       if (manualBoulder) {
-        const built = manualBoulder.spawn(bx, bz, s, 0.02, rot);
+        const built = manualBoulder.spawn(bx, bz, s, 0, rot);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -1356,7 +1356,7 @@ export class WorldManager {
         const localX = (i - (spriteCount - 1) * 0.5) * 2.4;
         const wx = startX + localX * cosR;
         const wz = startZ - localX * sinR;
-        const built = manualFence.spawn(wx, wz, 1.0, 0.02, rotY);
+        const built = manualFence.spawn(wx, wz, 1.0, 0, rotY);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -1522,7 +1522,7 @@ export class WorldManager {
           z: p.z,
           worldHeight: p.h + 0.65,
           worldFacingYaw: Math.atan2(-p.x, -p.z),
-          yOffset: 0.02,
+          yOffset: 0,
           shadowRadius: 1.25,
           shadowOpacity: 0.36,
         });
@@ -1591,7 +1591,7 @@ export class WorldManager {
       let coalMat: THREE.MeshBasicMaterial | undefined;
       if (manualBrazier) {
         const facingArenaYaw = Math.atan2(-bx, 14 - bz);
-        const built = manualBrazier.spawn(bx, bz, 1.0, 0.02, facingArenaYaw);
+        const built = manualBrazier.spawn(bx, bz, 1.0, 0, facingArenaYaw);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
@@ -1658,7 +1658,7 @@ export class WorldManager {
       worldHeight: 3.35,
       // Point lantern arm inward toward the main avenue / central plaza
       worldFacingYaw: inward > 0 ? Math.PI / 2 : -Math.PI / 2,
-      yOffset: 0.04,
+      yOffset: 0,
       shadowRadius: 0.62,
       shadowOpacity: 0.3,
     });
@@ -1724,7 +1724,7 @@ export class WorldManager {
       z: sz,
       worldHeight: 2.3,
       worldFacingYaw: Math.PI * 0.18,
-      yOffset: 0.04,
+      yOffset: 0,
       shadowRadius: 0.65,
       shadowOpacity: 0.32,
     });
@@ -1771,18 +1771,24 @@ export class WorldManager {
       category: 'plants',
       name: 'grass-tuft',
       baseHeight: 1.05,
+      baseShadowRadius: 0.36,
+      shadowOpacity: 0.2,
       castShadow: false,
     });
     const manualFlowers = envManual.createSharedSpriteTemplate({
       category: 'plants',
       name: 'wildflowers',
       baseHeight: 1.05,
+      baseShadowRadius: 0.4,
+      shadowOpacity: 0.22,
       castShadow: false,
     });
     const manualFern = envManual.createSharedSpriteTemplate({
       category: 'plants',
       name: 'fern-bush',
       baseHeight: 1.15,
+      baseShadowRadius: 0.5,
+      shadowOpacity: 0.26,
       castShadow: false,
     });
 
@@ -1811,8 +1817,9 @@ export class WorldManager {
       const manualTpl = manualSlotTemplates[idx];
       let mesh: THREE.Mesh;
       if (manualTpl) {
-        const built = manualTpl.spawn(x, z, sc, 0.03, swayPhase);
+        const built = manualTpl.spawn(x, z, sc, 0, swayPhase);
         mesh = built.mesh;
+        if (built.shadowMesh) zg.add(built.shadowMesh);
         if (built.directional) this.directionalEnvSprites.push(built.directional);
       } else {
         mesh = new THREE.Mesh(tuftGeo, procTuftMats[idx]);

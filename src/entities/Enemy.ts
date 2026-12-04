@@ -70,6 +70,10 @@ export class Enemy extends Entity {
   private deathTimer = 0;
   private deathDuration = 0;
   private isDying = false;
+  /** Minimum hold timer preventing 1-frame idle/walk/hurt state flicker */
+  private locomotionAnimState: 'idle' | 'walk' | 'hurt' = 'idle';
+  private locomotionHoldTimer = 0;
+  private returningHome = false;
 
   constructor(
     spec: MonsterArchetypeDef,
@@ -241,8 +245,7 @@ export class Enemy extends Entity {
     this.spawnFadeDuration = duration;
     this.spawnFadeTimer = duration;
     this.invulnTimer = Math.max(this.invulnTimer, duration * 0.65);
-    this.sprite.material.transparent = true;
-    this.sprite.material.opacity = 0.05;
+    this.sprite.setFadeOpacity(0.05);
     this.sprite.setScaleMultiplier(0.75, 0.35);
   }
 
@@ -259,8 +262,7 @@ export class Enemy extends Entity {
     const hasDeathSheet = this.sprite.hasMotion('death');
     this.deathDuration = hasDeathSheet ? (this.isBoss ? 1.05 : 0.72) : this.isBoss ? 0.65 : 0.45;
     this.deathTimer = this.deathDuration;
-    this.sprite.material.transparent = true;
-    this.sprite.material.alphaTest = 0.02;
+    this.sprite.setFadeOpacity(0.99);
     this.sprite.play(hasDeathSheet ? 'death' : 'hurt', {
       fps: hasDeathSheet ? 6.5 : 5,
       loop: false,
@@ -276,7 +278,7 @@ export class Enemy extends Entity {
 
     // Hold full opacity through the first ~55% of the death animation, then fade out cleanly
     const fadeT = progress < 0.55 ? 0 : (progress - 0.55) / 0.45;
-    this.sprite.material.opacity = Math.max(0, 1 - fadeT);
+    this.sprite.setFadeOpacity(Math.max(0, 1 - fadeT));
     if (!this.sprite.hasMotion('death')) {
       this.sprite.setScaleMultiplier(1 + fadeT * 0.08, Math.max(0.25, 1 - fadeT * 0.45));
     }
@@ -308,6 +310,18 @@ export class Enemy extends Entity {
     this.sprite.play('hurt', { fps: 4, loop: true, restart: true });
   }
 
+  private playLocomotionMotion(desired: 'idle' | 'walk' | 'hurt', fps: number): void {
+    if (desired !== this.locomotionAnimState) {
+      // Allow immediate entry into hurt, but enforce a short hold between idle/walk transitions
+      const canSwitch = desired === 'hurt' || this.locomotionHoldTimer <= 0;
+      if (canSwitch) {
+        this.locomotionAnimState = desired;
+        this.locomotionHoldTimer = desired === 'hurt' ? 0.14 : 0.16;
+      }
+    }
+    this.sprite.play(this.locomotionAnimState, { fps, loop: true });
+  }
+
   private hideTelegraphs(): void {
     this.telegraphMesh.visible = false;
     this.chargeLineMesh.visible = false;
@@ -332,17 +346,19 @@ export class Enemy extends Entity {
     if (this.warCryBuffTimer > 0) {
       this.warCryBuffTimer = Math.max(0, this.warCryBuffTimer - dt);
     }
+    if (this.locomotionHoldTimer > 0) {
+      this.locomotionHoldTimer = Math.max(0, this.locomotionHoldTimer - dt);
+    }
 
     // Handle smooth respawn fade-in animation before engaging AI
     if (this.spawnFadeTimer > 0) {
       this.spawnFadeTimer = Math.max(0, this.spawnFadeTimer - dt);
       const t = 1 - this.spawnFadeTimer / Math.max(0.01, this.spawnFadeDuration);
       const eased = 1 - Math.pow(1 - t, 3);
-      this.sprite.material.opacity = eased;
+      this.sprite.setFadeOpacity(eased);
       this.sprite.setScaleMultiplier(0.75 + 0.25 * eased, 0.35 + 0.65 * eased);
       if (this.spawnFadeTimer <= 0) {
-        this.sprite.material.opacity = 1;
-        this.sprite.material.transparent = true;
+        this.sprite.setFadeOpacity(1);
         this.sprite.setScaleMultiplier(1, 1);
       }
       this.velocity.set(0, 0, 0);
@@ -395,12 +411,19 @@ export class Enemy extends Entity {
       const toHome = _tmpDir.subVectors(this.spawnOrigin, this.position);
       toHome.y = 0;
       const homeDist = toHome.length();
-      if (homeDist > 0.55) {
+      // Hysteresis thresholds prevent rapid idle/walk oscillation near spawn origin
+      if (homeDist > 0.85) {
+        this.returningHome = true;
+      } else if (homeDist < 0.38) {
+        this.returningHome = false;
+      }
+
+      if (this.returningHome && homeDist > 0.05) {
         const speedMult = this.status.getSpeedMultiplier();
         const walkSpeed = Math.max(2.6, this.moveSpeed * 0.95) * speedMult;
         this.facingDir.copy(toHome).divideScalar(homeDist);
         this.velocity.copy(this.facingDir).multiplyScalar(walkSpeed);
-        this.sprite.play('walk', { fps: this.isBoss ? 6 : 8, loop: true });
+        this.playLocomotionMotion('walk', this.isBoss ? 6 : 8);
         // Slowly recover HP when returning to home territory out of combat
         if (homeDist > 6 && this.hp < this.maxHp) {
           this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
@@ -408,21 +431,23 @@ export class Enemy extends Entity {
       } else {
         this.velocity.set(0, 0, 0);
         this.facingDir.set(0, 0, 1);
-        this.sprite.play('idle', { fps: 4.5, loop: true });
+        this.playLocomotionMotion('idle', 4.5);
       }
       this.updateBase(dt, camera, world);
       return null;
     }
+    this.returningHome = false;
 
     const toTarget = _tmpDir.subVectors(target.position, this.position);
     toTarget.y = 0;
     const dist = toTarget.length();
-    if (dist > 0.05 && this.aiState !== 'charge' && this.aiState !== 'attack') {
+    if (dist > 0.35 && this.aiState !== 'charge' && this.aiState !== 'attack' && this.aiState !== 'windup') {
       this.facingDir.copy(toTarget).divideScalar(dist);
     }
 
     const speedMult = this.status.getSpeedMultiplier();
     const baseSpeed = this.moveSpeed * speedMult;
+    const isHurt = this.hurtAnimTimer > 0.05;
 
     if (this.aiState === 'chase') {
       this.hideTelegraphs();
@@ -430,16 +455,16 @@ export class Enemy extends Entity {
       if (this.behavior === 'ranged') {
         if (dist <= this.attackRange && this.attackCooldown <= 0) {
           this.beginWindup('ranged', 0.52, toTarget, dist, camera, 5.5);
-        } else if (dist < 4.2) {
+        } else if (dist < 4.0) {
           // Ranged mobs softly step back if player closes in while on cooldown
           this.velocity.copy(toTarget).normalize().multiplyScalar(-baseSpeed * 0.65);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 8, loop: true });
-        } else if (dist > this.attackRange * 0.78) {
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 8);
+        } else if (dist > this.attackRange * 0.8) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 8.5, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 8.5);
         } else {
           this.velocity.set(0, 0, 0);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'idle', { fps: 5, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 5);
         }
       } else if (this.behavior === 'charger') {
         if (dist <= this.attackRange && dist >= 2.6 && this.attackCooldown <= 0) {
@@ -447,16 +472,22 @@ export class Enemy extends Entity {
           this.beginWindup('charge', 0.62, toTarget, dist, camera, 4.0);
         } else if (dist < 2.6 && this.attackCooldown <= 0) {
           this.beginWindup('melee', 0.42, toTarget, dist, camera, 5.5);
-        } else if (dist > 0.1) {
+        } else if (dist > Math.max(1.55, this.radius + target.radius + 0.25)) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 9.5, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 9.5);
+        } else {
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 5);
         }
       } else if (this.behavior === 'tank-aoe') {
         if (dist <= this.attackRange + 0.4 && this.attackCooldown <= 0) {
           this.beginWindup('tank-slam', 0.84, toTarget, dist, camera, 2.6);
-        } else if (dist > 0.1) {
+        } else if (dist > Math.max(1.85, this.radius + target.radius + 0.3)) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 6.5, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.5);
+        } else {
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
         }
       } else if (this.behavior === 'boss-warlord') {
         const pattern = this.bossPatternIndex % 3;
@@ -466,9 +497,12 @@ export class Enemy extends Entity {
           this.beginWindup('charge', 0.68, toTarget, dist, camera, 2.2);
         } else if (dist <= this.attackRange && this.attackCooldown <= 0) {
           this.beginWindup('boss-slam', 0.84, toTarget, dist, camera, 1.9);
-        } else if (dist > 0.1) {
+        } else if (dist > Math.max(2.3, this.radius + target.radius + 0.35)) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 6.5, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.5);
+        } else {
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
         }
       } else if (this.behavior === 'boss-guardian') {
         const pattern = this.bossPatternIndex % 3;
@@ -478,17 +512,24 @@ export class Enemy extends Entity {
           this.beginWindup('ranged', 0.66, toTarget, dist, camera, 2.4);
         } else if (dist <= this.attackRange + 0.5 && this.attackCooldown <= 0) {
           this.beginWindup('boss-slam', 0.88, toTarget, dist, camera, 1.9);
-        } else if (dist > 0.1) {
+        } else if (dist > Math.max(2.5, this.radius + target.radius + 0.35)) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 6.0, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.0);
+        } else {
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
         }
       } else {
-        // Standard melee
+        // Standard melee (e.g. Hobgoblin Marauder): clean stand-off prevents collider jitter while on cooldown
+        const meleeStopDist = Math.max(1.45, Math.min(this.attackRange * 0.82, this.radius + target.radius + 0.25));
         if (dist <= this.attackRange && this.attackCooldown <= 0) {
           this.beginWindup('melee', 0.44, toTarget, dist, camera, 5.5);
-        } else if (dist > 0.1) {
+        } else if (dist > meleeStopDist) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'walk', { fps: 9, loop: true });
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 9);
+        } else {
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 5);
         }
       }
     } else if (this.aiState === 'windup') {
@@ -567,7 +608,7 @@ export class Enemy extends Entity {
       }
     } else if (this.aiState === 'recover') {
       this.velocity.set(0, 0, 0);
-      this.sprite.play(this.hurtAnimTimer > 0 ? 'hurt' : 'idle', { fps: 5, loop: true });
+      this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 5);
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
         this.aiState = 'chase';

@@ -11,6 +11,7 @@ import {
   type SpriteSheetOptions,
 } from '../assets/SpriteSheetLoader';
 import { SpriteAnimator } from '../core/SpriteAnimator';
+import { TOWN_NPC_DEFAULT_FACING } from '../world/TownBuilder';
 import type { WorldManager } from '../world/WorldManager';
 import {
   Direction8,
@@ -245,8 +246,10 @@ export class WorldNPC {
   /** Current world-space facing yaw (0 = +Z South, +PI/2 = +X East, PI = -Z North, -PI/2 = -X West) */
   public worldFacingYaw: number;
   private readonly homeFacingYaw: number;
+  private readonly proximityFaceRadius: number;
   private targetFacingYaw: number;
   private talkTurnHoldTimer = 0;
+  private isTrackingPlayer = false;
   private currentDir8: Direction8 | null = null;
 
   private readonly ringMesh: THREE.Mesh;
@@ -262,6 +265,7 @@ export class WorldNPC {
     this.shortName = def.shortName;
     this.badgeText = def.badgeText;
     this.interactRadius = def.interactRadius;
+    this.proximityFaceRadius = def.interactRadius + 2.4;
     this.homeFacingYaw = def.defaultFacingYaw;
     this.worldFacingYaw = def.defaultFacingYaw;
     this.targetFacingYaw = def.defaultFacingYaw;
@@ -269,8 +273,8 @@ export class WorldNPC {
     this.group.position.copy(def.position);
 
     // Soft circular ground shadow anchored cleanly beneath NPC feet
-    const softShadow = assets.envManual.createGroundShadow(0, 0, 0.72, 0.44);
-    softShadow.position.set(0, 0.025, 0);
+    const softShadow = assets.envManual.createGroundShadow(0, 0, 0.72, 0.44, 0);
+    softShadow.position.set(0, 0.02, 0);
     this.group.add(softShadow);
 
     // Warm glowing sanctuary aura ring under feet
@@ -310,7 +314,9 @@ export class WorldNPC {
 
     this.height = def.visualHeight;
     this.sprite = new SpriteAnimator(atlasSet, planeWidth, planeHeight);
-    this.sprite.mesh.position.y = spriteYOffset;
+    this.sprite.mesh.position.y = spriteYOffset + 0.02;
+    this.currentDir8 = resolveDirection8FromYaw(0, this.worldFacingYaw, null);
+    this.sprite.setDirection8(this.currentDir8);
     this.sprite.play('idle', { fps: 4.5, loop: true });
     this.group.add(this.sprite.mesh);
 
@@ -407,6 +413,16 @@ export class WorldNPC {
     return Math.hypot(pos.x - this.position.x, pos.z - this.position.z);
   }
 
+  /** Synchronizes NPC billboard orientation & 8-direction row immediately with global `cameraYaw` */
+  syncCameraYaw(cameraYaw: number): void {
+    this.sprite.billboardToCameraYaw(cameraYaw);
+    // 360° camera-relative 8-direction row (`cameraYaw - worldFacingYaw`) with ±5° hysteresis deadzone:
+    // when worldFacingYaw == cameraYaw (pointing toward camera/player), relativeAngle == 0 -> Row 0 (S / Front)
+    const dir8 = resolveDirection8FromYaw(cameraYaw, this.worldFacingYaw, this.currentDir8);
+    this.currentDir8 = dir8;
+    this.sprite.setDirection8(dir8);
+  }
+
   update(
     dt: number,
     camera: THREE.Camera,
@@ -415,18 +431,35 @@ export class WorldNPC {
   ): void {
     this.animTime += dt;
 
-    // Return smoothly to default home facing after player finishes talking and walks away
     if (this.talkTurnHoldTimer > 0) {
       this.talkTurnHoldTimer = Math.max(0, this.talkTurnHoldTimer - dt);
-      if (playerPos && this.distanceTo(playerPos) > this.interactRadius + 2.5) {
-        this.talkTurnHoldTimer = 0;
-      }
-      if (this.talkTurnHoldTimer <= 0) {
-        this.targetFacingYaw = this.homeFacingYaw;
-      }
     }
 
-    // Smooth shortest-arc yaw interpolation when turning toward player or back to default stance
+    // Smoothly turn to face the player whenever they approach within proximity range or talk,
+    // with distance hysteresis so the NPC never twitches at the edge of greeting range.
+    if (playerPos) {
+      const dx = playerPos.x - this.position.x;
+      const dz = playerPos.z - this.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist <= this.proximityFaceRadius) {
+        this.isTrackingPlayer = true;
+      } else if (dist > this.proximityFaceRadius + 1.2) {
+        this.isTrackingPlayer = false;
+        this.talkTurnHoldTimer = 0;
+      }
+
+      if (this.isTrackingPlayer && dist > 0.25) {
+        this.targetFacingYaw = Math.atan2(dx, dz);
+      } else if (this.talkTurnHoldTimer <= 0) {
+        this.targetFacingYaw = this.homeFacingYaw;
+      }
+    } else if (this.talkTurnHoldTimer <= 0) {
+      this.isTrackingPlayer = false;
+      this.targetFacingYaw = this.homeFacingYaw;
+    }
+
+    // Smooth shortest-arc yaw interpolation when turning toward player or back to default plaza stance
     const yawDiff = normalizeAngle(this.targetFacingYaw - this.worldFacingYaw);
     if (Math.abs(yawDiff) > 0.002) {
       const turnAlpha = 1 - Math.exp(-10.5 * dt);
@@ -435,17 +468,12 @@ export class WorldNPC {
       this.worldFacingYaw = this.targetFacingYaw;
     }
 
-    // Upright Y-axis billboard aligned cleanly to global cameraYaw
+    // Upright Y-axis billboard + 8-direction row aligned cleanly to global cameraYaw
     const camYaw =
       typeof cameraYaw === 'number' && Number.isFinite(cameraYaw)
         ? cameraYaw
         : getCameraYaw(camera);
-    this.sprite.billboardToCameraYaw(camYaw);
-
-    // 360° camera-relative 8-direction row (`cameraYaw - worldFacingYaw`) with ±5° hysteresis deadzone
-    const dir8 = resolveDirection8FromYaw(camYaw, this.worldFacingYaw, this.currentDir8);
-    this.currentDir8 = dir8;
-    this.sprite.setDirection8(dir8);
+    this.syncCameraYaw(camYaw);
     this.sprite.update(dt);
 
     // Subtle ground aura pulse (intensifies when player is in interaction range)
@@ -503,7 +531,7 @@ export function createSanctuaryNPCs(
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.merchant.x, 0.08, TOWN_NPC_POSITIONS.merchant.z),
       interactRadius: 3.6,
       auraColor: 0x52e5b2,
-      defaultFacingYaw: 0.45, // Faces SE toward Central Plaza
+      defaultFacingYaw: TOWN_NPC_DEFAULT_FACING.merchant, // Faces SE outward toward Central Plaza & default camera
       visualHeight: 2.08,
     },
     {
@@ -516,7 +544,7 @@ export function createSanctuaryNPCs(
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.quest.x, 0.08, TOWN_NPC_POSITIONS.quest.z),
       interactRadius: 3.6,
       auraColor: 0xffd75e,
-      defaultFacingYaw: 0, // Faces South (front) by default; smoothly turns toward player on talk
+      defaultFacingYaw: TOWN_NPC_DEFAULT_FACING.quest, // Faces outward (Row 0 S Front) toward approaching view & default camera
       visualHeight: 2.1,
     },
     {
@@ -529,7 +557,7 @@ export function createSanctuaryNPCs(
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.blacksmith.x, 0.08, TOWN_NPC_POSITIONS.blacksmith.z),
       interactRadius: 3.6,
       auraColor: 0xff9b42,
-      defaultFacingYaw: -0.45, // Faces SW toward Central Plaza
+      defaultFacingYaw: TOWN_NPC_DEFAULT_FACING.blacksmith, // Faces SW outward toward Central Plaza & default camera
       visualHeight: 2.14,
     },
   ];

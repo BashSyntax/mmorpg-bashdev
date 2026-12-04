@@ -1609,7 +1609,13 @@ class HD2DActionRPG {
 
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
     this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
-    this.world.syncCameraYaw(this.engine.cameraController.currentYaw);
+    const syncedCamYaw = this.engine.cameraController.currentYaw;
+    this.world.syncCameraYaw(syncedCamYaw);
+    for (const npc of this.npcs) {
+      if (npc.group.visible) {
+        npc.syncCameraYaw(syncedCamYaw);
+      }
+    }
     this.hud.updateTimeOfDay(dayNightState);
     this.hud.update(
       rawDt,

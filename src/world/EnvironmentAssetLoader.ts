@@ -101,6 +101,8 @@ export interface LoadedEnvTexture {
   readonly rows: number;
   /** Single cell aspect ratio `(width / cols) / (height / rows)` */
   readonly cellAspect: number;
+  /** Fraction of cell height that is transparent below the lowest visible pixel (`alpha > 20`) */
+  readonly bottomPadRatio: number;
 }
 
 /**
@@ -131,7 +133,7 @@ export interface SpritePlacementOptions {
   worldFacingYaw?: number;
   /** Override default category mode (`props` → `'turnaround-8dir'`, `trees/rocks/plants` → `'single-frame'`) */
   billboardMode?: EnvSpriteBillboardMode;
-  /** Ground vertical offset (default 0.02 so bottom rests cleanly on terrain) */
+  /** Ground surface Y level (default 0 so sprites plant cleanly into terrain without hovering) */
   yOffset?: number;
   /** Soft circular ground shadow radius (0 = omit ground shadow, e.g. tiny grass tufts) */
   shadowRadius?: number;
@@ -214,6 +216,71 @@ function normalizeAssetName(name: string): string {
 }
 
 /**
+ * Subtle downward grounding sink per environment sprite category so trunks, boulders,
+ * stems, and prop bases embed naturally into the terrain instead of hovering by a hairline.
+ */
+export function getCategoryGroundSink(category: EnvironmentSpriteCategory): number {
+  if (category === 'trees' || category === 'rocks') return 0.08;
+  if (category === 'plants') return 0.04;
+  return 0.05;
+}
+
+/**
+ * Draws the active cell — Cell `(0, 0)` for `4×2` sheets, or the full image for `1×1` PNGs —
+ * onto a lightweight offscreen `<canvas>` once and scans alpha from the bottom row upward
+ * to find the lowest non-transparent pixel row (`alpha > 20`).
+ * Returns `bottomPadRatio = emptyBottomPixels / cellHeight` in `[0, 0.45]`.
+ */
+function measureEnvSpriteBottomPadRatio(
+  image: CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number },
+  cols: number,
+  rows: number,
+): number {
+  if (typeof document === 'undefined') return 0;
+  const imgW = image.naturalWidth || image.width || 0;
+  const imgH = image.naturalHeight || image.height || 0;
+  if (imgW <= 0 || imgH <= 0) return 0;
+
+  const cellW = Math.max(1, Math.floor(imgW / Math.max(1, cols)));
+  const cellH = Math.max(1, Math.floor(imgH / Math.max(1, rows)));
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = cellW;
+    canvas.height = cellH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return 0;
+
+    ctx.imageSmoothingEnabled = false;
+    // Draw Cell (0, 0) (top-left cell for 4×2 sheets, or full image for 1×1)
+    ctx.drawImage(image, 0, 0, cellW, cellH, 0, 0, cellW, cellH);
+    const data = ctx.getImageData(0, 0, cellW, cellH).data;
+
+    let lowestOpaqueRow = -1;
+    for (let y = cellH - 1; y >= 0; y--) {
+      const rowOffset = y * cellW * 4;
+      let found = false;
+      for (let x = 0; x < cellW; x++) {
+        if (data[rowOffset + x * 4 + 3] > 20) {
+          found = true;
+          break;
+        }
+      }
+      if (found) {
+        lowestOpaqueRow = y;
+        break;
+      }
+    }
+
+    if (lowestOpaqueRow < 0) return 0;
+    const emptyBottomPixels = cellH - 1 - lowestOpaqueRow;
+    return THREE.MathUtils.clamp(emptyBottomPixels / cellH, 0, 0.45);
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Automatic Manual Environment Sprite & Seamless Texture Loader (`public/environment/`).
  *
  * Reads the live `/environment/manifest.json` index (generated on-the-fly by Vite dev server
@@ -230,6 +297,7 @@ function normalizeAssetName(name: string): string {
  */
 export class EnvironmentAssetLoader {
   private readonly loaded = new Map<string, LoadedEnvTexture>();
+  private readonly bottomPadCache = new Map<string, number>();
   private readonly tiledCloneCache = new Map<string, THREE.Texture>();
   private readonly dirSliceCache = new Map<string, THREE.Texture>();
   private readonly materialSetCache = new Map<string, CachedSpriteMaterialSet>();
@@ -339,6 +407,21 @@ export class EnvironmentAssetLoader {
           const rows = is8Dir ? 2 : 1;
           const cellAspect = width / cols / (height / rows);
 
+          let bottomPadRatio = 0;
+          if (!isTileable && img) {
+            const cachedPad = this.bottomPadCache.get(key);
+            if (cachedPad !== undefined) {
+              bottomPadRatio = cachedPad;
+            } else {
+              bottomPadRatio = measureEnvSpriteBottomPadRatio(
+                img as CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number },
+                cols,
+                rows,
+              );
+              this.bottomPadCache.set(key, bottomPadRatio);
+            }
+          }
+
           this.loaded.set(key, {
             key,
             category,
@@ -351,6 +434,7 @@ export class EnvironmentAssetLoader {
             cols,
             rows,
             cellAspect,
+            bottomPadRatio,
           });
 
           // Pre-create cached materials (8 buckets for 4×2 directional props, 1 bucket for single-frame foliage/rocks)
@@ -527,7 +611,8 @@ export class EnvironmentAssetLoader {
         map: sliceTex,
         color: new THREE.Color(opts?.tintHex ?? '#ffffff'),
         alphaTest: 0.5,
-        transparent: true,
+        transparent: false,
+        depthWrite: true,
         side: THREE.DoubleSide,
         fog: false,
         roughness: 1.0,
@@ -563,9 +648,16 @@ export class EnvironmentAssetLoader {
   }
 
   /**
-   * Creates a soft circular ground shadow mesh placed beneath a 2.5D upright environment sprite.
+   * Creates a soft circular ground shadow mesh placed flat beneath a 2.5D upright environment sprite
+   * at `groundY + 0.02` with `depthWrite: false` and `polygonOffset: true` so it never Z-fights.
    */
-  public createGroundShadow(x: number, z: number, radius: number, opacity = 0.34): THREE.Mesh {
+  public createGroundShadow(
+    x: number,
+    z: number,
+    radius: number,
+    opacity = 0.34,
+    groundY = 0,
+  ): THREE.Mesh {
     if (!this.softShadowTex && typeof document !== 'undefined') {
       this.softShadowTex = createSoftShadowTexture();
     }
@@ -575,16 +667,21 @@ export class EnvironmentAssetLoader {
       transparent: true,
       opacity,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, 0.045, z);
+    mesh.position.set(x, groundY + 0.02, z);
     mesh.renderOrder = 1;
     return mesh;
   }
 
   /**
    * Builds a complete bottom-anchored (`y = 0`) 2.5D upright billboard sprite mesh + soft ground shadow.
+   * Automatically compensates for transparent bottom PNG padding (`bottomPadRatio * spriteHeight`)
+   * plus a subtle category grounding sink so trunks, boulders, stems, and props plant firmly into the ground.
    * - `props/` (`4×2`): uses 8 cached materials and returns a `directional` handle for global `cameraYaw` updates.
    * - `trees/`, `rocks/`, `plants/` (or `1×1` PNGs): locks cleanly to Cell `(0, 0)` (`S`) smooth billboard mode.
    * Returns `null` if the requested `.png` does not exist yet.
@@ -601,18 +698,21 @@ export class EnvironmentAssetLoader {
     const clampedAspect = THREE.MathUtils.clamp(matSet.asset.cellAspect, 0.35, 2.8);
     const width = opts.worldWidth ?? opts.worldHeight * clampedAspect;
     const height = opts.worldHeight;
+    const groundSink = getCategoryGroundSink(opts.category);
+    const bottomPadShift = matSet.asset.bottomPadRatio * height + groundSink;
 
     const geo = new THREE.PlaneGeometry(width, height);
-    // Anchor bottom edge strictly at y = 0 so the sprite stands flush on the ground
-    geo.translate(0, height * 0.5, 0);
+    // Anchor visible bottom pixels firmly into ground level (y = 0) with zero transparent-padding gap
+    geo.translate(0, height * 0.5 - bottomPadShift, 0);
 
+    const groundY = opts.yOffset ?? 0;
     const worldFacingYaw = opts.worldFacingYaw ?? 0;
     const initialDir = matSet.isDirectional
       ? resolveEnvSpriteDirection8(0, worldFacingYaw)
       : Direction8.S;
 
     const mesh = new THREE.Mesh(geo, matSet.materials[initialDir]);
-    mesh.position.set(opts.x, opts.yOffset ?? 0.02, opts.z);
+    mesh.position.set(opts.x, groundY, opts.z);
     mesh.castShadow = opts.castShadow ?? true;
     mesh.receiveShadow = opts.receiveShadow ?? true;
     mesh.customDepthMaterial = matSet.depthMaterials[initialDir];
@@ -620,7 +720,7 @@ export class EnvironmentAssetLoader {
     const shadowRadius = opts.shadowRadius ?? 0;
     const shadowMesh =
       shadowRadius > 0
-        ? this.createGroundShadow(opts.x, opts.z, shadowRadius, opts.shadowOpacity ?? 0.34)
+        ? this.createGroundShadow(opts.x, opts.z, shadowRadius, opts.shadowOpacity ?? 0.34, groundY)
         : null;
 
     const directional: DirectionalEnvSprite | null = matSet.isDirectional
@@ -639,7 +739,7 @@ export class EnvironmentAssetLoader {
   /**
    * Creates a shared geometry + cached material-bucket template for spawning many instances
    * of the same 2.5D environment sprite (e.g. trees, boulders, crystals, mushrooms, benches, fences)
-   * with minimal GPU overhead, zero UV mutation, and parallel cameraYaw billboarding.
+   * with minimal GPU overhead, automatic bottom-padding grounding, zero UV mutation, and parallel cameraYaw billboarding.
    * Returns `null` if the requested `.png` does not exist yet.
    */
   public createSharedSpriteTemplate(opts: {
@@ -667,9 +767,12 @@ export class EnvironmentAssetLoader {
     const clampedAspect = THREE.MathUtils.clamp(matSet.asset.cellAspect, 0.35, 2.8);
     const width = opts.baseWidth ?? opts.baseHeight * clampedAspect;
     const height = opts.baseHeight;
+    const groundSink = getCategoryGroundSink(opts.category);
+    const bottomPadShift = matSet.asset.bottomPadRatio * height + groundSink;
 
     const geometry = new THREE.PlaneGeometry(width, height);
-    geometry.translate(0, height * 0.5, 0);
+    // Shift vertical anchor downward by bottomPadRatio * height + groundSink so every scaled instance sits rooted at y = 0
+    geometry.translate(0, height * 0.5 - bottomPadShift, 0);
 
     const baseShadowRadius = opts.baseShadowRadius ?? 0;
     let shadowGeometry: THREE.PlaneGeometry | null = null;
@@ -684,6 +787,9 @@ export class EnvironmentAssetLoader {
         transparent: true,
         opacity: opts.shadowOpacity ?? 0.34,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
     }
 
@@ -704,7 +810,7 @@ export class EnvironmentAssetLoader {
         x: number,
         z: number,
         scale = 1,
-        yOffset = 0.02,
+        yOffset = 0,
         worldFacingYaw = 0,
       ): BuiltEnvSprite => {
         const initialDir = isDirectional
@@ -721,7 +827,7 @@ export class EnvironmentAssetLoader {
         if (shadowGeometry && shadowMaterial) {
           shadowMesh = new THREE.Mesh(shadowGeometry, shadowMaterial);
           shadowMesh.rotation.x = -Math.PI / 2;
-          shadowMesh.position.set(x, 0.045, z);
+          shadowMesh.position.set(x, yOffset + 0.02, z);
           shadowMesh.scale.setScalar(scale);
           shadowMesh.renderOrder = 1;
         }

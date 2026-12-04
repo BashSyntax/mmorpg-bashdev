@@ -3,6 +3,22 @@ import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
 import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
 import type { BoxObstacle, CircleObstacle, MinimapBuildingRect } from './WorldManager';
 
+/**
+ * Canonical default Town facing yaws for the 3 Aetheria Town NPCs so each NPC faces outward
+ * toward the Central Plaza / approaching walkway and default camera (never into a stall wall
+ * or showing their back from the default camera at `cameraYaw = 0`).
+ *
+ * Convention (`worldFacingYaw = Math.atan2(dx, dz)`):
+ * - `0` = `+Z` (South / Row 0 `S` Front toward default camera)
+ * - `+Math.PI / 4` = SE (Front-Right toward Central Plaza from NW Market Square)
+ * - `-Math.PI / 4` = SW (Front-Left toward Central Plaza from NE Blacksmith Quarter)
+ */
+export const TOWN_NPC_DEFAULT_FACING = {
+  merchant: Math.PI / 4, // SE outward from NW Market stalls toward Central Plaza & default camera
+  blacksmith: -Math.PI / 4, // SW outward from NE Forge toward Central Plaza & default camera
+  quest: 0, // S outward toward approaching view & default camera (Row 0 Front, never back)
+} as const;
+
 export interface TownBuildContext {
   assets: GameAssets;
   zg: THREE.Group;
@@ -282,7 +298,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     if (benchTemplate) {
       // Face inward toward the central plaza fountain (0, 0)
       const facingInwardYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
-      const built = benchTemplate.spawn(bx, bz, 1.0, 0.08, facingInwardYaw);
+      const built = benchTemplate.spawn(bx, bz, 1.0, 0.09, facingInwardYaw);
       zg.add(built.mesh);
       if (built.shadowMesh) zg.add(built.shadowMesh);
       ctx.billboardProps.push(built.mesh);
@@ -317,7 +333,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     const fz = Math.sin(ang) * 13.4;
     if (flowerbedTemplate) {
       const facingYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
-      const built = flowerbedTemplate.spawn(fx, fz, 1.0, 0.08, facingYaw);
+      const built = flowerbedTemplate.spawn(fx, fz, 1.0, 0.09, facingYaw);
       zg.add(built.mesh);
       if (built.shadowMesh) zg.add(built.shadowMesh);
       ctx.billboardProps.push(built.mesh);
@@ -348,7 +364,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     z: 6.2,
     worldHeight: 2.35,
     worldFacingYaw: -Math.PI * 0.25,
-    yOffset: 0.08,
+    yOffset: 0.09,
     shadowRadius: 0.65,
     shadowOpacity: 0.32,
   });
@@ -411,7 +427,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     label?: string,
   ) => {
     if (marketStallTemplate) {
-      const built = marketStallTemplate.spawn(sx, sz, 1.0, 0.06, rotY);
+      const built = marketStallTemplate.spawn(sx, sz, 1.0, 0.07, rotY);
       zg.add(built.mesh);
       if (built.shadowMesh) zg.add(built.shadowMesh);
       ctx.billboardProps.push(built.mesh);
@@ -450,7 +466,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
         px,
         pz,
         kind === 'crate' ? 1.0 : 0.92,
-        0.06,
+        0.07,
         idx * 1.25,
       );
       zg.add(built.mesh);
@@ -768,7 +784,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   if (manualParkTree) {
     for (const [tx, tz, sc] of treeCoords) {
       const treeYaw = ((tx * 0.73 + tz * 0.41) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-      const built = manualParkTree.spawn(tx, tz, sc, 0.02, treeYaw);
+      const built = manualParkTree.spawn(tx, tz, sc, 0, treeYaw);
       zg.add(built.mesh);
       if (built.shadowMesh) zg.add(built.shadowMesh);
       ctx.billboardProps.push(built.mesh);
@@ -965,7 +981,7 @@ function addTownHouse(
       if (manualBanner) {
         const bannerFacingYaw = sign > 0 ? 0 : Math.PI;
         for (const bx of [-3.4, 3.4]) {
-          const built = manualBanner.spawn(cfg.x + bx, fz + sign * 1.15, 1.0, 0.08, bannerFacingYaw);
+          const built = manualBanner.spawn(cfg.x + bx, fz + sign * 1.15, 1.0, 0.07, bannerFacingYaw);
           zg.add(built.mesh);
           if (built.shadowMesh) zg.add(built.shadowMesh);
           ctx.billboardProps.push(built.mesh);
