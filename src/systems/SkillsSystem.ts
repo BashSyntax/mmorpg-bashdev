@@ -205,14 +205,15 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
   rain_of_arrows: {
     id: 'rain_of_arrows',
     role: 'archer',
-    name: 'Rain of Arrows',
-    shortName: 'ARROW RAIN',
+    name: 'Cyclone Shot',
+    shortName: 'CYCLONE',
     kind: 'active',
     unlockLevel: 3,
     mpCost: 24,
     cooldown: 6.0,
     iconId: 'rain_of_arrows',
-    description: 'Fires a skyward volley that showers a target zone with venomous arrows.',
+    description:
+      'Fires a wind-charged arrow that erupts into a raging cyclone on impact, tearing through nearby enemies with slashing gales.',
   },
   eagle_eye: {
     id: 'eagle_eye',

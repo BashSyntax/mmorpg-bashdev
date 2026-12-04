@@ -426,7 +426,9 @@ export class QuickSlotBar {
           ui.bottomRightEl.className = 'qs-badge-br badge-lock';
           ui.bottomRightEl.textContent = sk ? `LV.${sk.unlockLevel}` : 'LOCK';
           ui.cdSweepEl.classList.add('hidden');
-          ui.btn.title = sk ? `${sk.name} (Locked)` : 'Locked Skill';
+          ui.btn.title = sk
+            ? `${sk.name} (Locked · Unlocks Lv.${sk.unlockLevel}) — ${sk.description}`
+            : 'Locked Skill';
         } else {
           const isSlot0 = player.activeSlots[0] === sk.id;
           const isFinishReady = isSlot0 && hasBrokenEnemyInRange;
@@ -454,7 +456,7 @@ export class QuickSlotBar {
               ui.cdSweepEl.classList.add('hidden');
             }
           }
-          ui.btn.title = `${sk.name} (${sk.mpCost} MP · ${sk.cooldown}s CD)`;
+          ui.btn.title = `${sk.name} (${sk.mpCost} MP · ${sk.cooldown}s CD) — ${sk.description}`;
         }
       } else {
         // equipment quick-swap slot

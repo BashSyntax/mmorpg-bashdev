@@ -224,7 +224,7 @@ export class QuickSlotConfigModal {
           <span class="qsc-slot-badge badge-mp">${sk ? `${sk.mpCost}MP` : ''}</span>
         `,
         extraClass: `type-skill${unlocked ? '' : ' is-depleted'}`,
-        title: sk ? `${sk.name} (${sk.mpCost} MP)` : entry.id,
+        title: sk ? `${sk.name} (${sk.mpCost} MP) — ${sk.description}` : entry.id,
       };
     }
 
@@ -396,11 +396,13 @@ export class QuickSlotConfigModal {
           card.className = `qsc-pick-card${sk.isUltimate ? ' rarity-legend' : ' rarity-rare'}${assignedIdx === this.selectedSlot ? ' is-current' : ''}`;
           card.dataset.pickType = 'skill';
           card.dataset.pickId = sk.id;
+          card.title = `${sk.name}: ${sk.description}`;
           card.innerHTML = `
             <span class="qsc-pick-icon-box">${renderIconHtml(sk.iconId, 'qsc-pick-icon')}</span>
             <span class="qsc-pick-info">
               <span class="qsc-pick-name">${sk.name}</span>
               <span class="qsc-pick-sub">${sk.mpCost} MP · ${sk.cooldown}s CD${sk.isUltimate ? ' · Ultimate' : ''}</span>
+              <span class="qsc-pick-desc">${sk.description}</span>
             </span>
             ${
               assignedIdx >= 0

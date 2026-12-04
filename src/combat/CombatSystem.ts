@@ -958,7 +958,7 @@ export class CombatSystem {
     });
   }
 
-  /** Archer Active 2: Rain of Arrows (target-zone nature/leaf-storm volley + poison) */
+  /** Archer Active 2: Cyclone Shot (target-zone swirling wind-vortex + poison) */
   private executeRainOfArrows(actor: Player, targetPos: THREE.Vector3, enemies: Enemy[]): void {
     this.audio.playArrow();
     this.audio.playSwing(2);
@@ -2539,7 +2539,7 @@ export class CombatSystem {
   }
 
   /* ============================================================================
-   * VFX HELPERS (Level Up, Respawn, Potion, Meteor, Arrow Rain, Finish)
+   * VFX HELPERS (Level Up, Respawn, Potion, Meteor, Cyclone Shot, Finish)
    * ==========================================================================*/
 
   /**

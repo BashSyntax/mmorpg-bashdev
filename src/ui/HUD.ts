@@ -1054,6 +1054,13 @@ export class HUD {
       };
       this.slotBasicName.textContent = basicLabels[player.role] ?? 'ATTACK';
 
+      const slotDefaultTitles: readonly string[] = [
+        'Skill 1 (K / Right Click)',
+        'Skill 2 (L)',
+        'Ultimate Skill (U)',
+      ];
+      const slotKeyHints: readonly string[] = ['K', 'L', 'U'];
+
       for (const idx of [0, 1, 2] as const) {
         const ui = this.skillSlots[idx];
         const sk = getSkillDef(player.activeSlots[idx]);
@@ -1063,6 +1070,7 @@ export class HUD {
           ui.icon.style.backgroundImage = 'none';
           ui.name.textContent = idx === 2 ? 'ULTIMATE' : `SKILL ${idx + 1}`;
           ui.mp.textContent = 'LOCKED';
+          ui.btn.title = slotDefaultTitles[idx];
           ui.cdSweep.classList.add('hidden');
           continue;
         }
@@ -1080,11 +1088,13 @@ export class HUD {
           ui.btn.classList.remove('skill-cooling', 'skill-no-mp');
           ui.name.textContent = 'FINISH!';
           ui.mp.textContent = 'FREE';
+          ui.btn.title = `FINISH! (${slotKeyHints[idx]}) — Execute a devastating finisher on a broken enemy!`;
           ui.cdSweep.classList.add('hidden');
         } else {
           ui.btn.classList.remove('skill-finish-ready');
           ui.name.textContent = sk.shortName;
           ui.mp.textContent = `${sk.mpCost} MP`;
+          ui.btn.title = `${sk.name} (${slotKeyHints[idx]}) · ${sk.mpCost} MP · ${sk.cooldown.toFixed(1)}s CD — ${sk.description}`;
           ui.btn.classList.toggle('skill-no-mp', !hasMp);
           ui.btn.classList.toggle('skill-cooling', cdRemain > 0);
 

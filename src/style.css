@@ -10943,6 +10943,16 @@ body,
   text-overflow: ellipsis;
 }
 
+.qsc-pick-desc {
+  font-size: 10px;
+  line-height: 1.3;
+  color: rgba(232, 206, 164, 0.68);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .qsc-assigned-pill {
   padding: 3px 7px;
   border-radius: 999px;
