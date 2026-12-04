@@ -61,7 +61,7 @@ export class Engine {
       32,
       window.innerWidth / window.innerHeight,
       0.5,
-      260,
+      420,
     );
     this.cameraController = new CameraController(canvas);
     this.cameraController.computeOffset(this.cameraTarget, 0, this.computedOffset);
@@ -79,8 +79,8 @@ export class Engine {
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 95;
-    const shadowBound = 32;
+    this.sunLight.shadow.camera.far = 120;
+    const shadowBound = 42;
     this.sunLight.shadow.camera.left = -shadowBound;
     this.sunLight.shadow.camera.right = shadowBound;
     this.sunLight.shadow.camera.top = shadowBound;

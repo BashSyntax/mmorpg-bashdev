@@ -127,12 +127,13 @@ export class Entity {
 
   /** Synchronizes the 8-POV sprite row and upright billboard angle to the live post-update camera yaw */
   syncCameraYaw(cameraYaw: number): void {
-    if (!this.alive) return;
-    const lenSq = this.facingDir.x * this.facingDir.x + this.facingDir.z * this.facingDir.z;
-    if (lenSq > 1e-6) {
-      const worldFacingYaw = Math.atan2(this.facingDir.x, this.facingDir.z);
-      this.direction8 = resolveDirection8FromYaw(cameraYaw, worldFacingYaw, this.direction8);
-      this.sprite.setDirection8(this.direction8);
+    if (this.alive) {
+      const lenSq = this.facingDir.x * this.facingDir.x + this.facingDir.z * this.facingDir.z;
+      if (lenSq > 1e-6) {
+        const worldFacingYaw = Math.atan2(this.facingDir.x, this.facingDir.z);
+        this.direction8 = resolveDirection8FromYaw(cameraYaw, worldFacingYaw, this.direction8);
+        this.sprite.setDirection8(this.direction8);
+      }
     }
     this.sprite.billboardToCameraYaw(cameraYaw);
   }

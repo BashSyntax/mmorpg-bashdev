@@ -813,41 +813,6 @@ class HD2DActionRPG {
     }
   }
 
-  private handleUseQuickPotion(kind: 'hp' | 'mp'): void {
-    if (!this.player || !this.player.alive) return;
-    const cd = kind === 'hp' ? this.player.hpPotionCooldown : this.player.mpPotionCooldown;
-    if (cd > 0) return;
-
-    this.syncVitalsToProgression();
-    const result =
-      kind === 'hp'
-        ? this.progression.consumeBestHealthPotion()
-        : this.progression.consumeBestManaPotion();
-
-    if (!result.ok) {
-      this.audio.playDenied();
-      this.hud.spawnFloatingNumber({
-        worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.25, 0)),
-        text: result.message,
-        style: 'status',
-      });
-      return;
-    }
-
-    if (kind === 'hp') this.player.hpPotionCooldown = POTION_COOLDOWN_SECONDS;
-    else this.player.mpPotionCooldown = POTION_COOLDOWN_SECONDS;
-
-    this.syncStatsFromProgression(true);
-    this.audio.playPotion(kind === 'mp');
-    this.combat.spawnPotionVFX(this.player.position, kind === 'mp');
-    this.hud.spawnFloatingNumber({
-      worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.35, 0)),
-      text: result.message,
-      style: kind === 'hp' ? 'heal-hp' : 'heal-mp',
-    });
-    if (this.inventoryModal.openState) this.inventoryModal.render();
-  }
-
   /** Execute a configured slot from the 5×3 Quick-Slot Bar (Item, Active Skill, or 1-tap Equipment Quick-Swap) */
   private handleActivateQuickSlot(_slotIndex: number, entry: QuickSlotEntry): void {
     if (
@@ -1456,8 +1421,6 @@ class HD2DActionRPG {
     }
 
     if (!uiOpen) {
-      if (this.input.consumeHealthPotion()) this.handleUseQuickPotion('hp');
-      if (this.input.consumeManaPotion()) this.handleUseQuickPotion('mp');
       const quickCol = this.input.consumeQuickSlotKey();
       if (quickCol !== null) this.quickSlotBar.triggerActiveRowCol(quickCol);
       if (this.input.consumeInteract()) this.handleInteract();
@@ -1618,6 +1581,9 @@ class HD2DActionRPG {
     const syncedCamYaw = this.engine.cameraController.currentYaw;
     if (this.player && this.player.alive && !this.inCharacterSelect) {
       this.player.syncCameraYaw(syncedCamYaw);
+    }
+    for (const enemy of this.enemies) {
+      enemy.syncCameraYaw(syncedCamYaw);
     }
     this.combat.syncCameraYaw(syncedCamYaw);
     this.world.syncCameraYaw(syncedCamYaw);

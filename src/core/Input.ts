@@ -45,10 +45,21 @@ export class InputManager {
     }
   }
 
+  private isTextInputFocused(): boolean {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
+    // Ignore browser/OS modifier shortcuts (e.g. Cmd+Q, Ctrl+R) so keys never get stuck
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
     // Never hijack typing when an input field (e.g. Character Name) is focused
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
 
     const code = e.code;
     if (
@@ -167,11 +178,12 @@ export class InputManager {
     return out.set(0, 0, 0);
   }
 
-  /** Keyboard 360° camera yaw rotation via ArrowLeft / ArrowRight (keeps Q/E bound to Potions) */
+  /** Keyboard 360° horizontal camera yaw rotation via Q / E (and ArrowLeft / ArrowRight) */
   getCameraYawInput(): number {
+    if (this.isTextInputFocused()) return 0;
     let yaw = 0;
-    if (this.isDown('ArrowLeft')) yaw += 1;
-    if (this.isDown('ArrowRight')) yaw -= 1;
+    if (this.isDown('KeyQ') || this.isDown('ArrowLeft')) yaw += 1;
+    if (this.isDown('KeyE') || this.isDown('ArrowRight')) yaw -= 1;
     return yaw;
   }
 
@@ -243,14 +255,6 @@ export class InputManager {
 
   triggerVirtualInteract(): void {
     this.virtualInteractPressed = true;
-  }
-
-  consumeHealthPotion(): boolean {
-    return this.wasPressed('KeyQ');
-  }
-
-  consumeManaPotion(): boolean {
-    return this.wasPressed('KeyE');
   }
 
   consumeInventoryToggle(): boolean {

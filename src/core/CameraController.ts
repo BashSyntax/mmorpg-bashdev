@@ -17,18 +17,21 @@ export const CAMERA_MIN_PITCH = CAMERA_FIXED_PITCH;
 export const CAMERA_MAX_PITCH = CAMERA_FIXED_PITCH;
 export const CAMERA_DEFAULT_PITCH = CAMERA_FIXED_PITCH;
 
-/** Clean HD-2D zoom distance bounds (never zooms out into an overhead drone view) */
+/** Spacious HD-2D zoom distance bounds (classic Ragnarok Online / Octopath framing + wide tactical zoom-out) */
 export const CAMERA_MIN_DISTANCE = 10.0;
-export const CAMERA_MAX_DISTANCE = 20.0;
-export const CAMERA_DEFAULT_DISTANCE = 16.5;
+export const CAMERA_MAX_DISTANCE = 38.0;
+export const CAMERA_DEFAULT_DISTANCE = 23.2;
+
+/** Smooth keyboard horizontal orbit speed in radians per second (~2.0 rad/s) */
+export const CAMERA_KEYBOARD_YAW_SPEED = 2.0;
 
 /**
  * Horizontal-Only 360° Orbit Camera Controller for PC & Mobile HD-2D MMORPG.
  * - Vertical pitch is permanently locked to `CAMERA_FIXED_PITCH` (28°); all vertical drag (`deltaY`) is ignored.
  * - PC: Right-Click + Drag or Middle-Click + Drag rotates horizontal 360° `yaw` smoothly;
- *       Scroll Wheel smoothly zooms (10..20 units); ArrowLeft/ArrowRight rotate horizontal `yaw`.
+ *       Scroll Wheel smoothly zooms (10..38 units); Q / E (and ArrowLeft / ArrowRight) rotate horizontal `yaw`.
  * - Mobile: Touch-dragging horizontally on the empty 3D canvas rotates 360° `yaw` (ignoring vertical `deltaY`);
- *           two-finger pinch zooms (10..20 units). Touches on HUD/Joystick/Skills/Minimap are strictly ignored.
+ *           two-finger pinch zooms (10..38 units). Touches on HUD/Joystick/Skills/Minimap are strictly ignored.
  * - Includes smooth exponential damping and gentle building-clearance zoom pull-in.
  */
 export class CameraController {
@@ -92,13 +95,14 @@ export class CameraController {
 
   applyKeyboardYaw(dt: number, yawDir: number): void {
     if (!this.enabled || yawDir === 0) return;
-    this.targetYaw += yawDir * 1.95 * dt;
+    this.targetYaw += yawDir * CAMERA_KEYBOARD_YAW_SPEED * dt;
   }
 
   update(dt: number): void {
-    const damp = 1 - Math.exp(-12.5 * dt);
-    this.currentYaw += (this.targetYaw - this.currentYaw) * damp;
-    this.currentDistance += (this.targetDistance - this.currentDistance) * damp;
+    const yawDamp = 1 - Math.exp(-12.5 * dt);
+    const zoomDamp = 1 - Math.exp(-11.0 * dt);
+    this.currentYaw += (this.targetYaw - this.currentYaw) * yawDamp;
+    this.currentDistance += (this.targetDistance - this.currentDistance) * zoomDamp;
   }
 
   /**
@@ -122,7 +126,7 @@ export class CameraController {
 
     if (boxObstacles && boxObstacles.length > 0) {
       // Sample along camera ray to avoid placing the camera inside a Town building
-      const samples = 8;
+      const samples = Math.max(10, Math.ceil(baseDist / 2.0));
       for (let i = 1; i <= samples; i++) {
         const t = (i / samples) * baseDist;
         const px = focusPos.x + dirX * t;
@@ -172,7 +176,7 @@ export class CameraController {
   private onWheel = (e: WheelEvent): void => {
     if (!this.enabled) return;
     e.preventDefault();
-    this.zoomBy(e.deltaY * 0.013);
+    this.zoomBy(e.deltaY * 0.016);
   };
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -203,7 +207,7 @@ export class CameraController {
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
       if (this.lastPinchDist > 1) {
         const delta = this.lastPinchDist - dist;
-        this.zoomBy(delta * 0.045);
+        this.zoomBy(delta * 0.058);
       }
       this.lastPinchDist = dist;
     }
