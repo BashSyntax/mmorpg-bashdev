@@ -27,23 +27,23 @@ export interface StatusTickEvent {
 function getStatusFxSheet(type: StatusType): { sheet: BakedPixelFxSheet; worldSize: number; fps: number } {
   if (type === 'burn') {
     return {
-      sheet: pixelFxManager.getSheet('status/burning', 'status-burning', {
+      sheet: pixelFxManager.getSheet('fire/candle', 'status-burn-flame', {
         palette: CLASS_FX_PALETTES.mageFire,
         fps: 14,
-        maxFrames: 18,
+        maxFrames: 16,
       }),
-      worldSize: 1.35,
+      worldSize: 1.05,
       fps: 14,
     };
   }
   if (type === 'freeze') {
     return {
-      sheet: pixelFxManager.getSheet('status/frozen', 'status-frozen', {
+      sheet: pixelFxManager.getSheet('ice/ice-crystal', 'status-freeze-crystal', {
         palette: CLASS_FX_PALETTES.mageIce,
         fps: 12,
         maxFrames: 16,
       }),
-      worldSize: 1.3,
+      worldSize: 1.05,
       fps: 12,
     };
   }

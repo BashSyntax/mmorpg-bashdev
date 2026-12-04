@@ -2044,11 +2044,21 @@ export class CombatSystem {
         fps: 16,
         maxFrames: 14,
       });
-    } else {
-      this.spawnPixelFx('impacts/hit-flash', sparkPos, {
+    } else if (opts.heavy) {
+      this.spawnPixelFx('impacts/blunt-hit', sparkPos, {
         variant: 'default',
-        worldHeight: opts.heavy ? 2.25 : 1.75,
-        duration: 0.28,
+        worldHeight: 2.15,
+        duration: 0.3,
+        direction: hitDir,
+        usePivot: false,
+        fps: 16,
+        maxFrames: 12,
+      });
+    } else {
+      this.spawnPixelFx('impacts/hit-spark', sparkPos, {
+        variant: 'default',
+        worldHeight: 1.75,
+        duration: 0.26,
         direction: hitDir,
         usePivot: false,
         fps: 16,

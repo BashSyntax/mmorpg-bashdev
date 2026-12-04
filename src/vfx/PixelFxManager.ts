@@ -28,8 +28,7 @@ import * as fxArrowShot from 'pixelfx/fx/moves/arrow-shot';
 import * as fxDashStrike from 'pixelfx/fx/moves/dash-strike';
 import * as fxHolySmite from 'pixelfx/fx/moves/holy-smite';
 
-// Impacts & Guards
-import * as fxHitFlash from 'pixelfx/fx/impacts/hit-flash';
+// Impacts & Guards (pure spark/impact effects — zero stock dummy body)
 import * as fxHitSpark from 'pixelfx/fx/impacts/hit-spark';
 import * as fxCritHit from 'pixelfx/fx/impacts/crit-hit';
 import * as fxBluntHit from 'pixelfx/fx/impacts/blunt-hit';
@@ -54,6 +53,7 @@ import * as fxFireball from 'pixelfx/fx/fire/fireball';
 import * as fxMeteor from 'pixelfx/fx/fire/meteor';
 import * as fxFireRing from 'pixelfx/fx/fire/fire-ring';
 import * as fxBrazier from 'pixelfx/fx/fire/brazier';
+import * as fxCandle from 'pixelfx/fx/fire/candle';
 import * as fxSpiritFlame from 'pixelfx/fx/fire/spirit-flame';
 import * as fxBigExplosion from 'pixelfx/fx/explosions/big-explosion';
 import * as fxSmallExplosion from 'pixelfx/fx/explosions/small-explosion';
@@ -89,8 +89,6 @@ import * as fxCollectBurst from 'pixelfx/fx/pickups/collect-burst';
 import * as fxCoinDrop from 'pixelfx/fx/spawn/coin-drop';
 import * as fxPoof from 'pixelfx/fx/spawn/poof';
 import * as fxSpawnPortal from 'pixelfx/fx/spawn/spawn-portal';
-import * as fxBurning from 'pixelfx/fx/status/burning';
-import * as fxFrozen from 'pixelfx/fx/status/frozen';
 import * as fxStunned from 'pixelfx/fx/status/stunned';
 import * as fxSleep from 'pixelfx/fx/status/sleep';
 
@@ -119,8 +117,7 @@ export const PIXELFX_MODULES = {
   'moves/arrow-shot': fxArrowShot,
   'moves/dash-strike': fxDashStrike,
   'moves/holy-smite': fxHolySmite,
-  // Impacts
-  'impacts/hit-flash': fxHitFlash,
+  // Impacts (zero stock dummy silhouettes)
   'impacts/hit-spark': fxHitSpark,
   'impacts/crit-hit': fxCritHit,
   'impacts/blunt-hit': fxBluntHit,
@@ -143,6 +140,7 @@ export const PIXELFX_MODULES = {
   'fire/meteor': fxMeteor,
   'fire/fire-ring': fxFireRing,
   'fire/brazier': fxBrazier,
+  'fire/candle': fxCandle,
   'fire/spirit-flame': fxSpiritFlame,
   'explosions/big-explosion': fxBigExplosion,
   'explosions/small-explosion': fxSmallExplosion,
@@ -175,8 +173,6 @@ export const PIXELFX_MODULES = {
   'spawn/coin-drop': fxCoinDrop,
   'spawn/poof': fxPoof,
   'spawn/spawn-portal': fxSpawnPortal,
-  'status/burning': fxBurning,
-  'status/frozen': fxFrozen,
   'status/stunned': fxStunned,
   'status/sleep': fxSleep,
   // Water
@@ -212,42 +208,23 @@ export const CLASS_FX_PALETTES = {
 } as const;
 
 /**
- * Invisible humanoid silhouette matching pixelfx's 2x actor dimensions (24x38, feet at origin).
- * - `mask.data` traces a clean head + torso silhouette so body-attached status effects
- *   (`status/burning`, `status/frozen`, `holy/heal`, `holy/divine-shield`) find valid hot-spots,
- *   icicle roots, and snow ledges without ever crashing on an empty mask.
- * - `pixels` stays all-zero transparent so ZERO grey stock dummy pixels overlap our HD-2D sprites.
+ * Strictly empty (all-zero) 24×38 actor mask & pixel buffer matching pixelfx's 2x actor bounds.
+ * Because `mask.data` is 100% zeros, NO `pixelfx` module (`blink-out`, `blink-in`, `holy/heal`,
+ * `holy/halo`, `divine-shield`, `status/stunned`, `status/sleep`) can ever paint a black/grey
+ * stock dummy silhouette onto our HD-2D heroes or monsters.
  */
-function createInvisibleActor2(): PixelFxActor {
-  const w = 24;
-  const h = 38;
-  const data = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      // Head circle (cx=12, cy=8, r=6)
-      const hd = (x - 11.5) * (x - 11.5) + (y - 8) * (y - 8);
-      // Torso + legs oval (cx=12, y=13..35, rx=7)
-      const inTorso = y >= 13 && y <= 35 && Math.abs(x - 11.5) <= (y < 24 ? 7.2 : 5.5);
-      if (hd <= 34 || inTorso) {
-        data[y * w + x] = 1;
-      }
-    }
-  }
-  return {
-    mask: { w, h, data },
-    pixels: new Uint32Array(w * h),
-    x: -12,
-    y: -38,
-    w,
-    h,
-    k: 2,
-    head: [0, -38],
-    chest: [0, -26],
-    eyes: [],
-  };
-}
-
-const EMPTY_ACTOR_2: PixelFxActor = createInvisibleActor2();
+const EMPTY_ACTOR_2: PixelFxActor = {
+  mask: { w: 24, h: 38, data: new Uint8Array(24 * 38) },
+  pixels: new Uint32Array(24 * 38),
+  x: -12,
+  y: -38,
+  w: 24,
+  h: 38,
+  k: 2,
+  head: [0, -38],
+  chest: [0, -26],
+  eyes: [],
+};
 
 export interface PixelFxBakeOptions {
   /** Custom dark-to-bright color ramp */
@@ -366,7 +343,7 @@ export class PixelFxManager {
    * hit, loot drop, and town vista render with zero frame hitch on mobile browsers.
    */
   public prewarmCore(): void {
-    this.getSheet('impacts/hit-flash', 'default', { fps: 16, maxFrames: 10 });
+    this.getSheet('impacts/blunt-hit', 'default', { fps: 16, maxFrames: 12 });
     this.getSheet('impacts/hit-spark', 'default', { fps: 16, maxFrames: 10 });
     this.getSheet('impacts/crit-hit', 'default', { fps: 16, maxFrames: 14 });
     this.getSheet('spawn/poof', 'dust', {

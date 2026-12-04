@@ -19,6 +19,7 @@ import {
 } from './PixelSplatEngine';
 import { pixelSplatLibrary } from './PixelSplatProps';
 import { buildGrandAetheriaTown, createWoodenSignpostMesh } from './TownBuilder';
+import type { TownFountain } from './TownFountain';
 import { pixelTextureFactory } from './PixelTextureFactory';
 
 export type PortalDirection = 'north' | 'east' | 'south' | 'west';
@@ -417,6 +418,7 @@ export class WorldManager {
   private lanterns: LanternAnim[] = [];
   private pillarRuneMats: THREE.MeshBasicMaterial[] = [];
   private fountainWaterMat: THREE.MeshBasicMaterial | null = null;
+  private townFountain: TownFountain | null = null;
   private arcaneRingMat: THREE.MeshBasicMaterial | null = null;
   private animParticles: AnimatedParticleGroup[] = [];
   private dustParticles: THREE.Points | null = null;
@@ -490,6 +492,7 @@ export class WorldManager {
     this.pillarRuneMats = [];
     this.animParticles = [];
     this.fountainWaterMat = null;
+    this.townFountain = null;
     this.arcaneRingMat = null;
 
     const zg = new THREE.Group();
@@ -507,8 +510,8 @@ export class WorldManager {
         directionalEnvSprites: this.directionalEnvSprites,
         swayingFoliage: this.swayingFoliage,
         lanterns: this.lanterns,
-        setFountainWaterMat: (m) => {
-          this.fountainWaterMat = m;
+        setTownFountain: (f) => {
+          this.townFountain = f;
         },
         setArcaneRingMat: (m) => {
           this.arcaneRingMat = m;
@@ -2253,6 +2256,10 @@ export class WorldManager {
         0.28 + Math.sin(this.elapsed * 3.2) * 0.09;
     }
 
+    if (this.townFountain) {
+      this.townFountain.update(dt);
+    }
+
     if (this.fountainWaterMat) {
       if (this.fountainWaterMat.map) {
         this.fountainWaterMat.map.offset.set(this.elapsed * 0.065, this.elapsed * 0.045);
@@ -2327,6 +2334,11 @@ export class WorldManager {
 
   private disposeCurrentZone(): void {
     if (!this.zoneGroup) return;
+
+    if (this.townFountain) {
+      this.townFountain.dispose();
+      this.townFountain = null;
+    }
 
     for (const b of this.braziers) {
       b.fireTex.dispose();

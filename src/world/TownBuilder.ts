@@ -3,6 +3,7 @@ import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
 import { CLASS_FX_PALETTES, type PixelFxBakeOptions, type PixelFxId } from '../vfx/PixelFxManager';
 import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
 import { pixelTextureFactory } from './PixelTextureFactory';
+import { TownFountain } from './TownFountain';
 import type { BoxObstacle, CircleObstacle, MinimapBuildingRect } from './WorldManager';
 
 /**
@@ -36,7 +37,7 @@ export interface TownBuildContext {
     phase: number;
     alwaysWarm?: boolean;
   }>;
-  setFountainWaterMat: (mat: THREE.MeshBasicMaterial) => void;
+  setTownFountain: (fountain: TownFountain) => void;
   setArcaneRingMat: (mat: THREE.MeshBasicMaterial) => void;
   addAnimatedParticles: (pts: THREE.Points, basePositions: Float32Array, kind: 'splash' | 'ember') => void;
   addLanternPost: (zg: THREE.Group, lx: number, lz: number, idx: number, alwaysWarm?: boolean) => void;
@@ -284,9 +285,11 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   zg.add(plazaRing);
 
   // ============================================================================
-  // HERO CENTERPIECE: MANUAL 2.5D PIXEL-ART TOWN FOUNTAIN SPRITE AT (0, 0)
+  // HERO CENTERPIECE: SCULPTED 3D HD-2D MEDIEVAL PLAZA FOUNTAIN AT (0, 0)
   // ============================================================================
-  buildCentralFountainSprite(ctx);
+  const townFountain = new TownFountain();
+  zg.add(townFountain.group);
+  ctx.setTownFountain(townFountain);
   obstacles.push({ x: 0, z: 0, radius: 3.55 });
 
   // ============================================================================
@@ -753,60 +756,6 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
 /* ============================================================================
  * REFINED 32-BIT PIXEL-ART 3D TOWN PROP BUILDERS
  * ==========================================================================*/
-
-/**
- * Grand Central Town Fountain (`public/environment/props/town-fountain.png`):
- * - Crisp 2.5D upright Y-axis billboard sprite (`NearestFilter`, `SRGBColorSpace`,
- *   `transparent: true`, `alphaTest: 0.5`) aligned cleanly to global `cameraYaw` so the
- *   radially symmetrical fountain looks naturally 3D from every 360° horizontal angle.
- * - Bottom-edge auto-grounded via transparent-padding alpha scan onto the plaza pavement
- *   backed by a wide soft elliptical ground shadow at `y = 0.02`.
- * - Subtle, tasteful animated `pixelfx` `water/ripples` sparkle around the basin.
- */
-function buildCentralFountainSprite(ctx: TownBuildContext): void {
-  const { assets, zg } = ctx;
-  const envManual = assets.envManual;
-
-  const spriteName = envManual.has('props', 'town-fountain') ? 'town-fountain' : 'fountain';
-  const built = envManual.createBillboardSprite({
-    category: 'props',
-    name: spriteName,
-    x: 0,
-    z: 0,
-    worldHeight: 5.8,
-    worldWidth: 5.8,
-    billboardMode: 'single-frame',
-    transparent: true,
-    yOffset: 0.015,
-    shadowRadius: 0,
-    castShadow: true,
-    receiveShadow: true,
-  });
-
-  if (built) {
-    zg.add(built.mesh);
-    ctx.billboardProps.push(built.mesh);
-  }
-
-  // Wide soft elliptical ground shadow beneath the fountain stone base at y = 0.02
-  const fountainShadow = envManual.createGroundShadow(0, 0, 3.25, 0.4, 0);
-  fountainShadow.position.set(0, 0.02, 0);
-  fountainShadow.scale.set(1.12, 0.92, 1);
-  zg.add(fountainShadow);
-
-  // Subtle, tasteful animated `pixelfx` water ripple/sparkle around the fountain basin
-  ctx.addAmbientPixelFx(zg, 'water/ripples', {
-    variant: 'fountain-subtle',
-    x: 0,
-    y: 0.035,
-    z: 0,
-    worldHeight: 3.5,
-    mode: 'ground',
-    fps: 10,
-    opacity: 0.36,
-    bakeOpts: { palette: CLASS_FX_PALETTES.waterSparkle, fps: 10, maxFrames: 16 },
-  });
-}
 
 /**
  * Crisp Medieval Park Bench:
