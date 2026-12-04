@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import type { VfxAssets } from '../assets/VfxTexturePainter';
+import {
+  CLASS_FX_PALETTES,
+  pixelFxManager,
+  type BakedPixelFxSheet,
+  type PixelFxBakeOptions,
+  type PixelFxId,
+} from '../vfx/PixelFxManager';
 import type { Engine } from '../core/Engine';
 import type { AudioSynth } from '../core/AudioSynth';
 import type { Entity } from '../entities/Entity';
@@ -52,6 +59,15 @@ interface Projectile {
   bonusCritChance?: number;
   hitEnemyIds: Set<string>;
   statusEffect?: { type: StatusType; chance: number; duration: number; tickDamage?: number };
+  fxSheet?: BakedPixelFxSheet;
+  fxTex?: THREE.CanvasTexture;
+  fxElapsed?: number;
+  fxFps?: number;
+  fxDirectional?: boolean;
+  fxImpactId?: PixelFxId;
+  fxImpactVariant?: string;
+  fxImpactPalette?: readonly string[];
+  disposableGeo?: boolean;
 }
 
 interface EnemyProjectile {
@@ -64,6 +80,12 @@ interface EnemyProjectile {
   radius: number;
   color: number;
   knockback: number;
+  fxSheet?: BakedPixelFxSheet;
+  fxTex?: THREE.CanvasTexture;
+  fxElapsed?: number;
+  fxFps?: number;
+  fxDirectional?: boolean;
+  disposableGeo?: boolean;
 }
 
 interface ScheduledEffect {
@@ -88,6 +110,7 @@ interface TransientVFX {
   life: number;
   maxLife: number;
   disposableTextures?: THREE.Texture[];
+  onDispose?: () => void;
   updateFn: (t: number, dt: number) => void;
 }
 
@@ -115,8 +138,6 @@ export class CombatSystem {
   private comboExpireTimer = 0;
 
   private readonly particleGeo = new THREE.PlaneGeometry(0.46, 0.46);
-  private readonly orbGeo = new THREE.OctahedronGeometry(0.28, 1);
-  private readonly arrowGeo = new THREE.BoxGeometry(0.12, 0.12, 0.78);
 
   constructor(
     private readonly engine: Engine,
@@ -133,14 +154,27 @@ export class CombatSystem {
     this.comboExpireTimer = 0;
     this.callbacks.onComboUpdate(0);
 
-    for (const p of this.projectiles) this.vfxGroup.remove(p.mesh);
+    for (const p of this.projectiles) {
+      this.vfxGroup.remove(p.mesh);
+      if (p.disposableGeo) p.mesh.geometry.dispose();
+      (p.mesh.material as THREE.Material).dispose();
+      if (p.fxSheet && p.fxTex) pixelFxManager.releaseSheetTexture(p.fxSheet, p.fxTex);
+      else p.fxTex?.dispose();
+    }
     for (const ep of this.enemyProjectiles) {
       this.vfxGroup.remove(ep.mesh);
+      if (ep.disposableGeo) ep.mesh.geometry.dispose();
       (ep.mesh.material as THREE.Material).dispose();
+      if (ep.fxSheet && ep.fxTex) pixelFxManager.releaseSheetTexture(ep.fxSheet, ep.fxTex);
+      else ep.fxTex?.dispose();
     }
     for (const v of this.vfxList) {
-      this.vfxGroup.remove(v.mesh);
-      v.disposableTextures?.forEach((t) => t.dispose());
+      if (v.onDispose) {
+        v.onDispose();
+      } else {
+        this.vfxGroup.remove(v.mesh);
+        v.disposableTextures?.forEach((t) => t.dispose());
+      }
     }
     for (const b of this.particles) this.vfxGroup.remove(b.mesh);
     for (const z of this.sanctuaryZones) {
@@ -191,12 +225,19 @@ export class CombatSystem {
 
     if (action.type === 'dash') {
       this.audio.playDash();
-      this.spawnDustPuffs(actor.position.clone().add(new THREE.Vector3(0, 0.45, 0)), 7, 4.2);
+      this.spawnPixelFx('spawn/poof', actor.position.clone().setY(0.16), {
+        variant: 'dust',
+        palette: CLASS_FX_PALETTES.dustNeutral,
+        worldHeight: 1.9,
+        duration: 0.42,
+        fps: 14,
+        maxFrames: 12,
+      });
       this.spawnPixelSparks(
         actor.position.clone().add(new THREE.Vector3(0, 0.8, 0)),
         actor.spec.ringColor,
-        6,
-        4.5,
+        5,
+        4.2,
       );
       return;
     }
@@ -206,13 +247,18 @@ export class CombatSystem {
       const isFinisherHit = step === 2;
       this.audio.playSwing(step);
 
-      this.spawnPixelSlashArc(
-        actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)),
-        action.direction,
-        isFinisherHit ? 3.8 : 2.9,
-        this.vfx.warriorSlashSheet,
-        isFinisherHit ? 0xffe485 : 0xffffff,
-        isFinisherHit ? 0.28 : 0.2,
+      this.spawnPixelFx(
+        isFinisherHit ? 'melee/heavy-cleave' : 'melee/sword-slash',
+        actor.position.clone().addScaledVector(action.direction, isFinisherHit ? 0.8 : 0.65).setY(0.14),
+        {
+          variant: isFinisherHit ? 'warrior-finisher' : `warrior-slash-${step}`,
+          palette: isFinisherHit ? CLASS_FX_PALETTES.warriorGold : CLASS_FX_PALETTES.warriorSteel,
+          worldHeight: isFinisherHit ? 3.5 : 2.75,
+          duration: isFinisherHit ? 0.56 : 0.34,
+          direction: action.direction,
+          fps: 18,
+          maxFrames: 14,
+        },
       );
 
       const range = (isFinisherHit ? 3.2 : 2.6) * actor.attackRangeMult;
@@ -252,17 +298,26 @@ export class CombatSystem {
     if (action.type === 'mage-bolt') {
       const dir = action.direction.clone().setY(0).normalize();
       this.audio.playMagic();
-      this.spawnRotatingMagicCircle(action.origin.clone().setY(0.165), 2.5, this.vfx.arcaneCircle, 0x6beeff, 0.38);
-      this.spawnPixelSlashArc(action.origin, dir, 2.1, this.vfx.mageSlashSheet, 0xffffff, 0.2);
+      this.spawnPixelFx('arcane/spell-charge', actor.position.clone().setY(0.16), {
+        variant: 'mage-cast',
+        palette: CLASS_FX_PALETTES.mageArcane,
+        worldHeight: 2.2,
+        duration: 0.34,
+        fps: 16,
+        maxFrames: 10,
+      });
 
-      const mat = new THREE.MeshBasicMaterial({ color: 0x5eeeff });
-      const mesh = new THREE.Mesh(this.orbGeo, mat);
-      mesh.position.copy(action.origin);
-      this.vfxGroup.add(mesh);
+      const projFx = this.createPixelFxProjectileMesh('arcane/arcane-orb', 'mage-bolt', 1.35, {
+        palette: CLASS_FX_PALETTES.mageArcane,
+        fps: 14,
+        maxFrames: 14,
+      });
+      projFx.mesh.position.copy(action.origin);
+      this.vfxGroup.add(projFx.mesh);
 
       this.projectiles.push({
         actor,
-        mesh,
+        mesh: projFx.mesh,
         velocity: dir.multiplyScalar(18.0),
         life: 1.45 * actor.attackRangeMult,
         damage: Math.round(actor.atk * 1.12),
@@ -272,6 +327,12 @@ export class CombatSystem {
         piercing: false,
         hitEnemyIds: new Set<string>(),
         statusEffect: { type: 'freeze', chance: 0.35, duration: 3.2 },
+        fxSheet: projFx.sheet,
+        fxTex: projFx.tex,
+        fxElapsed: 0,
+        fxFps: 14,
+        fxDirectional: false,
+        disposableGeo: true,
       });
       return;
     }
@@ -279,15 +340,28 @@ export class CombatSystem {
     if (action.type === 'archer-shot') {
       const dir = action.direction.clone().setY(0).normalize();
       this.audio.playArrow();
-      const mat = new THREE.MeshBasicMaterial({ color: 0xb3ff66 });
-      const mesh = new THREE.Mesh(this.arrowGeo, mat);
-      mesh.position.copy(action.origin);
-      mesh.rotation.y = Math.atan2(dir.x, dir.z);
-      this.vfxGroup.add(mesh);
+      this.spawnPixelFx('moves/arrow-shot', actor.position.clone().setY(0.16), {
+        variant: 'archer-shot-move',
+        palette: CLASS_FX_PALETTES.archerWind,
+        worldHeight: 2.1,
+        duration: 0.34,
+        direction: dir,
+        fps: 18,
+        maxFrames: 10,
+        startTime: 0.56,
+        clipDuration: 0.36,
+      });
+      const projFx = this.createPixelFxProjectileMesh('projectiles/arrow', 'archer-wind', 0.72, {
+        palette: CLASS_FX_PALETTES.archerWind,
+        fps: 16,
+        maxFrames: 10,
+      });
+      projFx.mesh.position.copy(action.origin);
+      this.vfxGroup.add(projFx.mesh);
 
       this.projectiles.push({
         actor,
-        mesh,
+        mesh: projFx.mesh,
         velocity: dir.multiplyScalar(25.5),
         life: 1.35 * actor.attackRangeMult,
         damage: Math.round(actor.effectiveAtk * 1.05),
@@ -297,6 +371,12 @@ export class CombatSystem {
         piercing: false,
         hitEnemyIds: new Set<string>(),
         statusEffect: { type: 'poison', chance: 0.42, duration: 5.0 },
+        fxSheet: projFx.sheet,
+        fxTex: projFx.tex,
+        fxElapsed: 0,
+        fxFps: 16,
+        fxDirectional: true,
+        disposableGeo: true,
       });
       return;
     }
@@ -306,13 +386,19 @@ export class CombatSystem {
       const isFinisherHit = step === 2;
       this.audio.playSwing(step + 1);
 
-      this.spawnPixelSlashArc(
-        actor.position.clone().add(new THREE.Vector3(0, 1.02, 0)),
-        action.direction,
-        isFinisherHit ? 3.5 : 2.7,
-        this.vfx.silatSlashSheet,
-        isFinisherHit ? 0xffd15c : 0xff9d42,
-        isFinisherHit ? 0.24 : 0.17,
+      this.spawnPixelFx(
+        isFinisherHit ? 'melee/uppercut' : 'melee/claw-swipe',
+        actor.position.clone().addScaledVector(action.direction, 0.85).setY(isFinisherHit ? 0.14 : 1.0),
+        {
+          variant: isFinisherHit ? 'silat-uppercut' : 'silat-claw',
+          palette: CLASS_FX_PALETTES.silatTiger,
+          worldHeight: isFinisherHit ? 3.0 : 2.3,
+          duration: isFinisherHit ? 0.42 : 0.3,
+          direction: action.direction,
+          usePivot: isFinisherHit,
+          fps: 18,
+          maxFrames: 12,
+        },
       );
 
       const range = (isFinisherHit ? 3.0 : 2.5) * actor.attackRangeMult;
@@ -353,17 +439,18 @@ export class CombatSystem {
       const dir = action.direction.clone().setY(0).normalize();
       this.audio.playMagic();
       this.spawnRotatingMagicCircle(action.origin.clone().setY(0.165), 2.3, this.vfx.breakSeal, 0xffe985, 0.34);
-      this.spawnPixelSlashArc(action.origin, dir, 2.0, this.vfx.supportSlashSheet, 0xfff5c0, 0.18);
 
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffe97a });
-      const mesh = new THREE.Mesh(this.orbGeo, mat);
-      mesh.scale.setScalar(1.05);
-      mesh.position.copy(action.origin);
-      this.vfxGroup.add(mesh);
+      const projFx = this.createPixelFxProjectileMesh('holy/sunburst', 'support-bolt', 1.35, {
+        palette: CLASS_FX_PALETTES.supportHoly,
+        fps: 14,
+        maxFrames: 14,
+      });
+      projFx.mesh.position.copy(action.origin);
+      this.vfxGroup.add(projFx.mesh);
 
       this.projectiles.push({
         actor,
-        mesh,
+        mesh: projFx.mesh,
         velocity: dir.multiplyScalar(19.5),
         life: 1.4 * actor.attackRangeMult,
         damage: Math.round(actor.effectiveAtk * 1.1),
@@ -372,6 +459,12 @@ export class CombatSystem {
         color: 0xffe97a,
         piercing: false,
         hitEnemyIds: new Set<string>(),
+        fxSheet: projFx.sheet,
+        fxTex: projFx.tex,
+        fxElapsed: 0,
+        fxFps: 14,
+        fxDirectional: false,
+        disposableGeo: true,
       });
       return;
     }
@@ -381,13 +474,18 @@ export class CombatSystem {
       const isFinisherHit = step === 2;
       this.audio.playSwing(step + 2);
 
-      this.spawnPixelSlashArc(
-        actor.position.clone().add(new THREE.Vector3(0, 0.98, 0)),
-        action.direction,
-        isFinisherHit ? 3.2 : 2.4,
-        this.vfx.assassinSlashSheet,
-        isFinisherHit ? 0xd99bff : 0x9c6bff,
-        isFinisherHit ? 0.21 : 0.15,
+      this.spawnPixelFx(
+        isFinisherHit ? 'melee/double-slash' : 'melee/dagger-flurry',
+        actor.position.clone().addScaledVector(action.direction, 0.75).setY(0.14),
+        {
+          variant: isFinisherHit ? 'assassin-x' : 'assassin-cut',
+          palette: CLASS_FX_PALETTES.assassinShadow,
+          worldHeight: isFinisherHit ? 3.0 : 2.5,
+          duration: isFinisherHit ? 0.36 : 0.28,
+          direction: action.direction,
+          fps: 18,
+          maxFrames: 12,
+        },
       );
 
       const range = (isFinisherHit ? 2.85 : 2.35) * actor.attackRangeMult;
@@ -516,9 +614,26 @@ export class CombatSystem {
     actor.knockback.addScaledVector(direction, 6.2);
 
     const bashPos = actor.position.clone().addScaledVector(direction, 1.35);
+    this.spawnPixelFx('moves/ground-pound', bashPos.clone().setY(0.14), {
+      variant: 'warrior-ground-pound',
+      palette: CLASS_FX_PALETTES.warriorGold,
+      worldHeight: 3.8,
+      duration: 0.65,
+      fps: 16,
+      maxFrames: 16,
+      startTime: 0.62,
+      clipDuration: 0.95,
+    });
+    this.spawnPixelFx('impacts/shield-block', bashPos.clone().setY(0.14), {
+      variant: 'warrior-bash',
+      palette: CLASS_FX_PALETTES.warriorGold,
+      worldHeight: 2.9,
+      duration: 0.48,
+      direction,
+      fps: 16,
+      maxFrames: 14,
+    });
     this.spawnRotatingMagicCircle(bashPos.clone().setY(0.17), 3.6, this.vfx.breakSeal, 0xffe066, 0.38);
-    this.spawnPixelSparks(bashPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xffe485, 16, 8.0);
-    this.spawnDustPuffs(bashPos.clone().setY(0.35), 7, 5.0);
 
     const range = 3.2 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -548,19 +663,26 @@ export class CombatSystem {
 
     const floorCenter = actor.position.clone().setY(0.17);
     this.spawnRotatingMagicCircle(floorCenter, 8.2, this.vfx.arcaneCircle, 0x78f0ff, 0.54);
-    for (let i = 0; i < 2; i++) {
-      const dir = actor.facingDir.clone().applyAxisAngle(_upAxis, i * Math.PI);
-      this.spawnPixelSlashArc(
-        actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)),
-        dir,
-        4.6,
-        this.vfx.warriorSlashSheet,
-        0x99f6ff,
-        0.34,
-      );
-    }
-    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x99f6ff, 22, 8.8);
-    this.spawnDustPuffs(actor.position.clone().setY(0.35), 9, 5.8);
+    this.spawnPixelFx('melee/double-slash', actor.position.clone().setY(0.16), {
+      variant: 'warrior-cleave-double',
+      palette: CLASS_FX_PALETTES.warriorSteel,
+      worldHeight: 4.5,
+      duration: 0.58,
+      direction: actor.facingDir,
+      fps: 18,
+      maxFrames: 14,
+    });
+    this.spawnPixelFx('moves/ground-pound', actor.position.clone().setY(0.16), {
+      variant: 'warrior-spin-pound',
+      palette: CLASS_FX_PALETTES.warriorSteel,
+      worldHeight: 4.6,
+      duration: 0.68,
+      fps: 16,
+      maxFrames: 16,
+      startTime: 0.62,
+      clipDuration: 0.95,
+    });
+    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x99f6ff, 14, 8.5);
 
     const radius = 4.4 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -587,11 +709,28 @@ export class CombatSystem {
     this.engine.triggerCinematicPulse(0.18);
 
     const impactCenter = actor.position.clone().addScaledVector(direction, 2.2);
-    impactCenter.y = 1.15;
-    this.spawnFinishVFX(impactCenter);
-    this.spawnPixelSlashArc(impactCenter, direction, 6.0, this.vfx.warriorSlashSheet, 0xffe46b, 0.4);
-    this.spawnPixelSparks(impactCenter, 0xffe26b, 32, 12.0);
-    this.spawnDustPuffs(impactCenter.clone().setY(0.35), 12, 7.5);
+    impactCenter.y = 0.16;
+    this.spawnPixelFx('moves/earth-stomp', actor.position.clone().setY(0.16), {
+      variant: 'warrior-earth-stomp',
+      palette: CLASS_FX_PALETTES.warriorGold,
+      worldHeight: 4.8,
+      duration: 0.95,
+      direction,
+      fps: 16,
+      maxFrames: 18,
+      startTime: 0.08,
+      clipDuration: 1.35,
+    });
+    this.spawnPixelFx('impacts/ground-slam', impactCenter.clone(), {
+      variant: 'warrior-slam',
+      palette: CLASS_FX_PALETTES.warriorGold,
+      worldHeight: 6.0,
+      duration: 1.05,
+      fps: 14,
+      maxFrames: 18,
+    });
+    this.spawnRotatingMagicCircle(impactCenter.clone().setY(0.18), 9.6, this.vfx.finishSeal, 0xffe46b, 0.72);
+    this.spawnPixelSparks(impactCenter.clone().setY(1.15), 0xffe26b, 20, 11.5);
 
     const radius = 5.4 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -616,17 +755,30 @@ export class CombatSystem {
   private executeFireball(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
     const dir = direction.clone().setY(0).normalize();
     this.audio.playMagic();
-    this.spawnPixelSparks(origin, 0xff8a30, 10, 5.5);
+    this.spawnPixelSparks(origin, 0xff8a30, 8, 5.5);
+    this.spawnPixelFx('moves/fireball-throw', actor.position.clone().setY(0.16), {
+      variant: 'mage-fireball-throw',
+      palette: CLASS_FX_PALETTES.mageFire,
+      worldHeight: 3.6,
+      duration: 0.56,
+      direction: dir,
+      fps: 16,
+      maxFrames: 14,
+      startTime: 0.88,
+      clipDuration: 0.85,
+    });
 
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff7b26 });
-    const mesh = new THREE.Mesh(this.orbGeo, mat);
-    mesh.scale.setScalar(1.55);
-    mesh.position.copy(origin);
-    this.vfxGroup.add(mesh);
+    const projFx = this.createPixelFxProjectileMesh('fire/fireball', 'mage-fireball', 1.45, {
+      palette: CLASS_FX_PALETTES.mageFire,
+      fps: 16,
+      maxFrames: 14,
+    });
+    projFx.mesh.position.copy(origin);
+    this.vfxGroup.add(projFx.mesh);
 
     this.projectiles.push({
       actor,
-      mesh,
+      mesh: projFx.mesh,
       velocity: dir.multiplyScalar(20.0),
       life: 1.55 * actor.attackRangeMult,
       damage: Math.round(actor.atk * 2.25),
@@ -636,6 +788,16 @@ export class CombatSystem {
       piercing: false,
       splashRadius: 3.1,
       hitEnemyIds: new Set<string>(),
+      statusEffect: { type: 'burn', chance: 0.8, duration: 4.5, tickDamage: Math.max(18, Math.round(actor.effectiveAtk * 0.42)) },
+      fxSheet: projFx.sheet,
+      fxTex: projFx.tex,
+      fxElapsed: 0,
+      fxFps: 16,
+      fxDirectional: true,
+      fxImpactId: 'fire/fire-ring',
+      fxImpactVariant: 'mage-fire-ring',
+      fxImpactPalette: CLASS_FX_PALETTES.mageFire,
+      disposableGeo: true,
     });
   }
 
@@ -646,9 +808,26 @@ export class CombatSystem {
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.04);
 
     const center = actor.position.clone();
+    this.spawnPixelFx('ice/frost-nova', center.clone().setY(0.16), {
+      variant: 'mage-frost-nova',
+      palette: CLASS_FX_PALETTES.mageIce,
+      worldHeight: 6.4,
+      duration: 1.35,
+      fps: 14,
+      maxFrames: 20,
+    });
+    this.spawnPixelFx('ice/ice-lance', center.clone().addScaledVector(actor.facingDir, 1.1).setY(0.85), {
+      variant: 'mage-ice-lance',
+      palette: CLASS_FX_PALETTES.mageIce,
+      worldHeight: 3.2,
+      duration: 0.68,
+      direction: actor.facingDir,
+      usePivot: false,
+      fps: 16,
+      maxFrames: 14,
+    });
     this.spawnRotatingMagicCircle(center.clone().setY(0.175), 9.4, this.vfx.arcaneCircle, 0x8ef7ff, 0.65);
-    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x99f6ff, 28, 9.5);
-    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xffffff, 14, 7.0);
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x99f6ff, 18, 9.0);
 
     const radius = 4.9 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -676,11 +855,35 @@ export class CombatSystem {
     this.engine.triggerCinematicPulse(0.2);
 
     const impactFloor = targetPos.clone().setY(0.18);
-    this.spawnRotatingMagicCircle(impactFloor, 9.8, this.vfx.breakSeal, 0xff5a26, 0.85);
-    this.spawnMeteorVFX(targetPos.clone());
-    this.spawnPixelSparks(targetPos.clone().setY(1.2), 0xff7b26, 36, 12.5);
-    this.spawnPixelSparks(targetPos.clone().setY(1.4), 0xffe46b, 20, 9.5);
-    this.spawnDustPuffs(targetPos.clone().setY(0.4), 14, 8.0);
+    this.spawnRotatingMagicCircle(impactFloor, 9.8, this.vfx.breakSeal, 0x8b6bff, 0.85);
+    this.spawnPixelFx('arcane/magic-circle-cast', actor.position.clone().setY(0.16), {
+      variant: 'mage-ult-circle',
+      palette: CLASS_FX_PALETTES.mageArcane,
+      worldHeight: 4.8,
+      duration: 1.15,
+      fps: 14,
+      maxFrames: 18,
+    });
+    this.spawnPixelFx('lightning/chain-lightning', impactFloor.clone(), {
+      variant: 'mage-ult-chain-lightning',
+      palette: CLASS_FX_PALETTES.mageArcane,
+      worldHeight: 6.6,
+      duration: 1.05,
+      direction: actor.facingDir,
+      fps: 16,
+      maxFrames: 18,
+    });
+    this.spawnPixelFx('arcane/arcane-beam', impactFloor.clone(), {
+      variant: 'mage-ult-beam',
+      palette: CLASS_FX_PALETTES.mageArcane,
+      worldHeight: 5.4,
+      duration: 0.95,
+      direction: actor.facingDir,
+      fps: 16,
+      maxFrames: 16,
+    });
+    this.spawnPixelSparks(targetPos.clone().setY(1.2), 0x8be8ff, 22, 12.0);
+    this.spawnPixelSparks(targetPos.clone().setY(1.4), 0xc880ff, 14, 9.5);
 
     const radius = 5.1 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -707,18 +910,26 @@ export class CombatSystem {
     this.audio.playArrow();
     this.audio.playSwing(1);
     this.engine.addScreenShake(0.2, 10);
-    this.spawnPixelSparks(origin, 0x9bff66, 12, 6.5);
+    this.spawnPixelFx('lightning/lightning-strike', actor.position.clone().addScaledVector(dir, 1.4).setY(0.16), {
+      variant: 'archer-pierce-bolt',
+      palette: CLASS_FX_PALETTES.archerWind,
+      worldHeight: 3.4,
+      duration: 0.44,
+      fps: 18,
+      maxFrames: 12,
+    });
 
-    const mat = new THREE.MeshBasicMaterial({ color: 0x9eff6b });
-    const mesh = new THREE.Mesh(this.arrowGeo, mat);
-    mesh.scale.set(1.5, 1.5, 1.85);
-    mesh.position.copy(origin);
-    mesh.rotation.y = Math.atan2(dir.x, dir.z);
-    this.vfxGroup.add(mesh);
+    const projFx = this.createPixelFxProjectileMesh('projectiles/energy-disc', 'archer-energy-disc', 1.2, {
+      palette: CLASS_FX_PALETTES.archerWind,
+      fps: 16,
+      maxFrames: 12,
+    });
+    projFx.mesh.position.copy(origin);
+    this.vfxGroup.add(projFx.mesh);
 
     this.projectiles.push({
       actor,
-      mesh,
+      mesh: projFx.mesh,
       velocity: dir.multiplyScalar(31.0),
       life: 1.5 * actor.attackRangeMult,
       damage: Math.round(actor.atk * 2.25),
@@ -728,6 +939,15 @@ export class CombatSystem {
       piercing: true,
       hitEnemyIds: new Set<string>(),
       statusEffect: { type: 'poison', chance: 0.65, duration: 5.2 },
+      fxSheet: projFx.sheet,
+      fxTex: projFx.tex,
+      fxElapsed: 0,
+      fxFps: 16,
+      fxDirectional: true,
+      fxImpactId: 'lightning/lightning-strike',
+      fxImpactVariant: 'archer-pierce-impact',
+      fxImpactPalette: CLASS_FX_PALETTES.archerWind,
+      disposableGeo: true,
     });
   }
 
@@ -739,9 +959,24 @@ export class CombatSystem {
 
     const floor = targetPos.clone().setY(0.175);
     this.spawnRotatingMagicCircle(floor, 8.8, this.vfx.arcaneCircle, 0x9bff66, 0.72);
-    this.spawnArrowRainVFX(targetPos.clone());
-    this.spawnPixelSparks(targetPos.clone().setY(1.0), 0x9bff66, 24, 8.0);
-    this.spawnDustPuffs(targetPos.clone().setY(0.35), 9, 5.5);
+    this.spawnPixelFx('nature/leaf-storm', floor.clone(), {
+      variant: 'archer-leaf-storm',
+      palette: CLASS_FX_PALETTES.archerWind,
+      worldHeight: 6.4,
+      duration: 1.2,
+      fps: 14,
+      maxFrames: 18,
+    });
+    this.spawnPixelFx('impacts/crit-hit', floor.clone().setY(1.2), {
+      variant: 'archer-rain-crit',
+      palette: CLASS_FX_PALETTES.archerGold,
+      worldHeight: 4.2,
+      duration: 0.62,
+      usePivot: false,
+      fps: 16,
+      maxFrames: 14,
+    });
+    this.spawnPixelSparks(targetPos.clone().setY(1.0), 0x9bff66, 16, 7.5);
 
     const radius = 4.6 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -769,18 +1004,35 @@ export class CombatSystem {
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
 
     this.spawnRotatingMagicCircle(actor.position.clone().setY(0.17), 4.2, this.vfx.finishSeal, 0xffe46b, 0.48);
-    this.spawnPixelSparks(origin, 0xffe46b, 20, 9.0);
+    this.spawnPixelFx('nature/leaf-storm', actor.position.clone().setY(0.16), {
+      variant: 'archer-eagle-storm',
+      palette: CLASS_FX_PALETTES.archerWind,
+      worldHeight: 4.2,
+      duration: 0.78,
+      fps: 16,
+      maxFrames: 14,
+    });
+    this.spawnPixelFx('impacts/crit-hit', origin.clone(), {
+      variant: 'archer-eagle-cast',
+      palette: CLASS_FX_PALETTES.archerGold,
+      worldHeight: 2.9,
+      duration: 0.45,
+      usePivot: false,
+      fps: 16,
+      maxFrames: 12,
+    });
 
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffe86e });
-    const mesh = new THREE.Mesh(this.arrowGeo, mat);
-    mesh.scale.set(2.2, 2.2, 2.8);
-    mesh.position.copy(origin);
-    mesh.rotation.y = Math.atan2(dir.x, dir.z);
-    this.vfxGroup.add(mesh);
+    const projFx = this.createPixelFxProjectileMesh('projectiles/energy-disc', 'archer-eagle-disc', 1.5, {
+      palette: CLASS_FX_PALETTES.archerGold,
+      fps: 18,
+      maxFrames: 12,
+    });
+    projFx.mesh.position.copy(origin);
+    this.vfxGroup.add(projFx.mesh);
 
     this.projectiles.push({
       actor,
-      mesh,
+      mesh: projFx.mesh,
       velocity: dir.multiplyScalar(37.0),
       life: 1.8 * actor.attackRangeMult,
       damage: Math.round(actor.effectiveAtk * 4.35),
@@ -790,6 +1042,15 @@ export class CombatSystem {
       piercing: true,
       bonusCritChance: 0.55,
       hitEnemyIds: new Set<string>(),
+      fxSheet: projFx.sheet,
+      fxTex: projFx.tex,
+      fxElapsed: 0,
+      fxFps: 18,
+      fxDirectional: true,
+      fxImpactId: 'impacts/crit-hit',
+      fxImpactVariant: 'archer-eagle-hit',
+      fxImpactPalette: CLASS_FX_PALETTES.archerGold,
+      disposableGeo: true,
     });
   }
 
@@ -814,25 +1075,29 @@ export class CombatSystem {
           if (!actor.alive) return;
           this.audio.playSwing(idx + 1);
           actor.knockback.addScaledVector(dir, h.lunge);
-          const slashOrigin = actor.position.clone().add(new THREE.Vector3(0, 1.05, 0));
-          this.spawnPixelSlashArc(
-            slashOrigin,
-            dir,
-            h.size,
-            this.vfx.silatSlashSheet,
-            h.tint,
-            h.heavy ? 0.28 : 0.18,
-          );
-          this.spawnPixelSparks(
-            slashOrigin.clone().addScaledVector(dir, 1.1),
-            h.tint,
-            h.heavy ? 16 : 8,
-            h.heavy ? 8.5 : 5.5,
-          );
+          const slashOrigin = actor.position.clone().addScaledVector(dir, 0.9);
+          this.spawnPixelFx('melee/claw-swipe', slashOrigin.clone().setY(1.05), {
+            variant: h.heavy ? 'silat-harimau-finisher' : `silat-harimau-${idx}`,
+            palette: h.heavy ? CLASS_FX_PALETTES.warriorGold : CLASS_FX_PALETTES.silatTiger,
+            worldHeight: h.heavy ? 3.5 : 2.6,
+            duration: h.heavy ? 0.44 : 0.3,
+            direction: dir,
+            usePivot: false,
+            fps: 18,
+            maxFrames: 12,
+          });
           if (h.heavy) {
+            this.spawnPixelFx('impacts/blunt-hit', slashOrigin.clone().setY(0.16), {
+              variant: 'silat-harimau-impact',
+              palette: CLASS_FX_PALETTES.silatTiger,
+              worldHeight: 2.8,
+              duration: 0.42,
+              direction: dir,
+              fps: 16,
+              maxFrames: 12,
+            });
             this.engine.addScreenShake(0.28, 10);
             this.hitStopTimer = Math.max(this.hitStopTimer, 0.042);
-            this.spawnDustPuffs(actor.position.clone().setY(0.35), 6, 4.8);
           }
 
           const range = (h.heavy ? 3.5 : 3.0) * actor.attackRangeMult;
@@ -866,21 +1131,27 @@ export class CombatSystem {
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.04);
 
     const center = actor.position.clone();
+    this.spawnPixelFx('moves/dash-strike', center.clone().setY(0.16), {
+      variant: 'silat-sapuan-dash',
+      palette: CLASS_FX_PALETTES.silatWindDust,
+      worldHeight: 4.1,
+      duration: 0.62,
+      direction: actor.facingDir,
+      fps: 16,
+      maxFrames: 14,
+      startTime: 0.14,
+      clipDuration: 0.72,
+    });
+    this.spawnPixelFx('impacts/ground-slam', center.clone().setY(0.16), {
+      variant: 'silat-sapuan-slam',
+      palette: CLASS_FX_PALETTES.silatWindDust,
+      worldHeight: 4.0,
+      duration: 0.68,
+      fps: 14,
+      maxFrames: 16,
+    });
     this.spawnWindRingVFX(center.clone().setY(0.24), 4.6, 0xffe49e, 0.48);
-    this.spawnRotatingMagicCircle(center.clone().setY(0.165), 8.2, this.vfx.arcaneCircle, 0xffb347, 0.45);
-    for (let i = 0; i < 2; i++) {
-      const sweepDir = actor.facingDir.clone().applyAxisAngle(_upAxis, i * Math.PI);
-      this.spawnPixelSlashArc(
-        center.clone().add(new THREE.Vector3(0, 0.45, 0)),
-        sweepDir,
-        4.4,
-        this.vfx.silatSlashSheet,
-        0xffd27a,
-        0.3,
-      );
-    }
-    this.spawnDustPuffs(center.clone().setY(0.32), 14, 7.2);
-    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 0.55, 0)), 0xffc864, 18, 8.0);
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 0.55, 0)), 0xffc864, 12, 7.8);
 
     const radius = 4.3 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -904,10 +1175,17 @@ export class CombatSystem {
   private executePukulanTenagaDalam(actor: Player, direction: THREE.Vector3): void {
     const dir = direction.clone().setY(0).normalize();
     this.audio.playMagic();
-    // Brief golden/cyan palm charge
+    // Brief radiant cyan-gold inner energy orb charge
+    this.spawnPixelFx('arcane/arcane-orb', actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)), {
+      variant: 'silat-tenaga-orb',
+      palette: CLASS_FX_PALETTES.silatTenaga,
+      worldHeight: 2.6,
+      duration: 0.44,
+      usePivot: false,
+      fps: 16,
+      maxFrames: 12,
+    });
     this.spawnRotatingMagicCircle(actor.position.clone().setY(0.175), 4.2, this.vfx.finishSeal, 0x78f0ff, 0.36);
-    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe46b, 16, 6.0);
-    this.spawnPixelSparks(actor.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0x6beeff, 14, 5.5);
 
     this.scheduledEffects.push({
       delay: 0.2,
@@ -922,7 +1200,23 @@ export class CombatSystem {
         const beamLength = 12.0 * actor.attackRangeMult;
         const beamHalfWidth = 1.65;
         this.spawnTenagaDalamBeamVFX(beamOrigin, dir, beamLength);
-        this.spawnDustPuffs(actor.position.clone().setY(0.35), 10, 6.8);
+        this.spawnPixelFx('scifi/emp-blast', actor.position.clone().addScaledVector(dir, 1.6).setY(0.16), {
+          variant: 'silat-tenaga-emp',
+          palette: CLASS_FX_PALETTES.silatTenaga,
+          worldHeight: 5.4,
+          duration: 0.78,
+          fps: 16,
+          maxFrames: 16,
+        });
+        this.spawnPixelFx('arcane/arcane-beam', actor.position.clone().addScaledVector(dir, 1.0).setY(0.16), {
+          variant: 'silat-tenaga-beam',
+          palette: CLASS_FX_PALETTES.silatTenaga,
+          worldHeight: 4.0,
+          duration: 0.65,
+          direction: dir,
+          fps: 16,
+          maxFrames: 14,
+        });
 
         for (const enemy of liveEnemies) {
           if (!enemy.alive) continue;
@@ -968,9 +1262,27 @@ export class CombatSystem {
     this.engine.addScreenShake(0.24, 9.5);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.032);
 
-    this.spawnHolyPillarVFX(smitePos, 0.72, 9.5, 0xffe97a, 0.46);
+    this.spawnPixelFx('moves/holy-smite', smitePos.clone().setY(0.15), {
+      variant: 'support-holy-smite',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 6.4,
+      duration: 1.05,
+      usePivot: false,
+      fps: 16,
+      maxFrames: 18,
+      startTime: 0.36,
+      clipDuration: 1.15,
+    });
+    this.spawnPixelFx('holy/smite', smitePos.clone().setY(0.15), {
+      variant: 'support-smite',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 6.2,
+      duration: 0.95,
+      fps: 16,
+      maxFrames: 18,
+    });
     this.spawnRotatingMagicCircle(smitePos.clone().setY(0.175), 4.0, this.vfx.finishSeal, 0xffe97a, 0.48);
-    this.spawnPixelSparks(smitePos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xfff3ad, 20, 8.2);
+    this.spawnPixelSparks(smitePos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xfff3ad, 12, 8.0);
 
     const splashRadius = 2.0 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -1005,10 +1317,23 @@ export class CombatSystem {
 
     this.audio.playPotion(false);
     this.audio.playLevelUp();
+    this.spawnPixelFx('holy/heal-aoe', center.clone().setY(0.16), {
+      variant: 'support-heal-ring',
+      palette: CLASS_FX_PALETTES.supportHeal,
+      worldHeight: 5.4,
+      duration: 1.3,
+      fps: 14,
+      maxFrames: 20,
+    });
+    this.spawnPixelFx('holy/heal', center.clone().setY(0.16), {
+      variant: 'support-heal-self',
+      palette: CLASS_FX_PALETTES.supportHeal,
+      worldHeight: 3.6,
+      duration: 1.15,
+      fps: 14,
+      maxFrames: 18,
+    });
     this.spawnRotatingMagicCircle(center.clone().setY(0.175), 7.6, this.vfx.finishSeal, 0xffe97a, 0.92);
-    this.spawnRotatingMagicCircle(center.clone().setY(0.18), 5.2, this.vfx.arcaneCircle, 0x78ffb8, 0.85);
-    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xffe97a, 22, 6.8);
-    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x6bff9c, 16, 5.5);
 
     // Structured for multiplayer expansion: heals caster and any allied players inside healRadius
     for (const ally of allies) {
@@ -1093,8 +1418,32 @@ export class CombatSystem {
     group.add(ringMesh);
 
     this.vfxGroup.add(group);
-    this.spawnHolyPillarVFX(center, 1.35, 10.5, 0xffe97a, 0.6);
-    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xffe97a, 28, 9.0);
+    this.spawnPixelFx('holy/divine-shield', center.clone().setY(0.16), {
+      variant: 'support-shield-bubble',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 3.8,
+      duration: 1.65,
+      fps: 12,
+      maxFrames: 16,
+    });
+    this.spawnPixelFx('holy/halo', center.clone().setY(0.25), {
+      variant: 'support-sanctuary-halo',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 4.4,
+      duration: 1.55,
+      fps: 14,
+      maxFrames: 18,
+    });
+    this.spawnPixelFx('holy/feather-burst', center.clone().setY(1.45), {
+      variant: 'support-sanctuary-feathers',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 5.2,
+      duration: 1.45,
+      usePivot: false,
+      fps: 14,
+      maxFrames: 18,
+    });
+    this.spawnPixelSparks(center.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xffe97a, 18, 9.0);
 
     this.sanctuaryZones.push({
       caster: actor,
@@ -1122,7 +1471,14 @@ export class CombatSystem {
   ): void {
     const startPos = actor.position.clone();
     this.audio.playDash();
-    this.spawnSmokePuffVFX(startPos.clone().add(new THREE.Vector3(0, 0.9, 0)), 0x4b2a88);
+    this.spawnPixelFx('arcane/blink-out', startPos.clone().setY(0.14), {
+      variant: 'assassin-blink-out',
+      palette: CLASS_FX_PALETTES.assassinShadow,
+      worldHeight: 3.1,
+      duration: 0.45,
+      fps: 16,
+      maxFrames: 14,
+    });
 
     // Find nearest living enemy within blink range
     let target: Enemy | null = null;
@@ -1168,9 +1524,32 @@ export class CombatSystem {
       ? target.position.clone().add(new THREE.Vector3(0, 1.05, 0))
       : actor.position.clone().add(new THREE.Vector3(0, 1.05, 0));
 
-    this.spawnSmokePuffVFX(actor.position.clone().add(new THREE.Vector3(0, 0.9, 0)), 0x8f52ff);
-    this.spawnPixelSlashArc(strikeCenter, slashDir, 4.0, this.vfx.assassinSlashSheet, 0xd896ff, 0.28);
-    this.spawnPixelSparks(strikeCenter, 0xc77dff, 18, 8.8);
+    this.spawnPixelFx('arcane/blink-in', actor.position.clone().setY(0.14), {
+      variant: 'assassin-blink-in',
+      palette: CLASS_FX_PALETTES.assassinShadow,
+      worldHeight: 3.1,
+      duration: 0.45,
+      fps: 16,
+      maxFrames: 14,
+    });
+    this.spawnPixelFx('melee/double-slash', strikeCenter.clone().setY(0.16), {
+      variant: 'assassin-backstab',
+      palette: CLASS_FX_PALETTES.assassinShadow,
+      worldHeight: 3.6,
+      duration: 0.42,
+      direction: slashDir,
+      fps: 18,
+      maxFrames: 14,
+    });
+    this.spawnPixelFx('impacts/crit-hit', strikeCenter.clone(), {
+      variant: 'assassin-backstab-crit',
+      palette: CLASS_FX_PALETTES.assassinShadow,
+      worldHeight: 3.0,
+      duration: 0.42,
+      usePivot: false,
+      fps: 18,
+      maxFrames: 12,
+    });
 
     const range = 3.0 * actor.attackRangeMult;
     for (const enemy of enemies) {
@@ -1192,24 +1571,40 @@ export class CombatSystem {
     this.audio.playArrow();
     this.audio.playSwing(1);
     this.engine.addScreenShake(0.2, 10.5);
-    this.spawnPixelSparks(origin, 0x7eff6b, 14, 6.5);
-    this.spawnPixelSparks(origin, 0xb85cff, 10, 5.5);
+    this.spawnPixelFx('melee/dagger-flurry', actor.position.clone().addScaledVector(baseDir, 0.9).setY(0.16), {
+      variant: 'assassin-venom-cast',
+      palette: CLASS_FX_PALETTES.assassinVenom,
+      worldHeight: 3.0,
+      duration: 0.42,
+      direction: baseDir,
+      fps: 18,
+      maxFrames: 12,
+    });
+    this.spawnPixelFx('nature/poison-cloud', actor.position.clone().addScaledVector(baseDir, 2.2).setY(0.16), {
+      variant: 'assassin-venom-cloud',
+      palette: CLASS_FX_PALETTES.assassinVenom,
+      worldHeight: 3.6,
+      duration: 0.92,
+      fps: 14,
+      maxFrames: 16,
+    });
 
     const angles = [-0.46, -0.23, 0, 0.23, 0.46];
     const poisonTickDmg = Math.max(22, Math.round(actor.effectiveAtk * 0.52));
 
     for (const ang of angles) {
       const dir = baseDir.clone().applyAxisAngle(_upAxis, ang).normalize();
-      const mat = new THREE.MeshBasicMaterial({ color: ang === 0 ? 0xc77dff : 0x6dff7e });
-      const mesh = new THREE.Mesh(this.arrowGeo, mat);
-      mesh.scale.set(1.2, 1.2, 1.25);
-      mesh.position.copy(origin);
-      mesh.rotation.y = Math.atan2(dir.x, dir.z);
-      this.vfxGroup.add(mesh);
+      const projFx = this.createPixelFxProjectileMesh('projectiles/arrow', 'assassin-venom-dagger', 0.72, {
+        palette: ang === 0 ? CLASS_FX_PALETTES.assassinShadow : CLASS_FX_PALETTES.assassinVenom,
+        fps: 16,
+        maxFrames: 10,
+      });
+      projFx.mesh.position.copy(origin);
+      this.vfxGroup.add(projFx.mesh);
 
       this.projectiles.push({
         actor,
-        mesh,
+        mesh: projFx.mesh,
         velocity: dir.multiplyScalar(25.0),
         life: 0.65 * actor.attackRangeMult,
         damage: Math.round(actor.effectiveAtk * 1.45),
@@ -1219,6 +1614,15 @@ export class CombatSystem {
         piercing: true,
         hitEnemyIds: new Set<string>(),
         statusEffect: { type: 'poison', chance: 1.0, duration: 5.0, tickDamage: poisonTickDmg },
+        fxSheet: projFx.sheet,
+        fxTex: projFx.tex,
+        fxElapsed: 0,
+        fxFps: 16,
+        fxDirectional: true,
+        fxImpactId: 'nature/acid-splash',
+        fxImpactVariant: 'venom-impact',
+        fxImpactPalette: CLASS_FX_PALETTES.assassinVenom,
+        disposableGeo: true,
       });
     }
   }
@@ -1229,7 +1633,22 @@ export class CombatSystem {
     actor.phantomVanishTimer = 0.65;
     this.audio.playFinish();
     this.engine.triggerCinematicPulse(0.2);
-    this.spawnSmokePuffVFX(actor.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x4b2a88);
+    this.spawnPixelFx('shadow/eclipse', actor.position.clone().setY(0.16), {
+      variant: 'assassin-exec-eclipse',
+      palette: CLASS_FX_PALETTES.assassinCrimson,
+      worldHeight: 5.6,
+      duration: 1.15,
+      fps: 14,
+      maxFrames: 18,
+    });
+    this.spawnPixelFx('arcane/blink-out', actor.position.clone().setY(0.14), {
+      variant: 'assassin-blink-out',
+      palette: CLASS_FX_PALETTES.assassinShadow,
+      worldHeight: 3.4,
+      duration: 0.5,
+      fps: 16,
+      maxFrames: 14,
+    });
 
     const slashes = 5;
     const radius = 6.2 * actor.attackRangeMult;
@@ -1249,14 +1668,29 @@ export class CombatSystem {
           const center = actor.position.clone();
           const randAngle = (s / slashes) * Math.PI * 2 + 0.35;
           const dashDir = new THREE.Vector3(Math.cos(randAngle), 0, Math.sin(randAngle));
-          this.spawnPixelSlashArc(
-            center.clone().add(new THREE.Vector3(0, 1.05, 0)),
-            dashDir,
-            isLast ? 5.8 : 4.2,
-            this.vfx.assassinSlashSheet,
-            isLast ? 0xf2b5ff : 0x9952ff,
-            isLast ? 0.36 : 0.22,
+          this.spawnPixelFx(
+            isLast ? 'melee/scythe-reap' : 'melee/dagger-flurry',
+            center.clone().setY(0.16),
+            {
+              variant: isLast ? 'assassin-exec-reap' : 'assassin-exec-flurry',
+              palette: CLASS_FX_PALETTES.assassinCrimson,
+              worldHeight: isLast ? 5.0 : 3.6,
+              duration: isLast ? 0.68 : 0.36,
+              direction: dashDir,
+              fps: 18,
+              maxFrames: 14,
+            },
           );
+          if (isLast) {
+            this.spawnPixelFx('shadow/dark-explosion', center.clone().setY(0.16), {
+              variant: 'assassin-exec-blast',
+              palette: CLASS_FX_PALETTES.assassinCrimson,
+              worldHeight: 6.4,
+              duration: 0.95,
+              fps: 14,
+              maxFrames: 18,
+            });
+          }
           this.spawnShadowSilhouetteVFX(
             center.clone().addScaledVector(dashDir, 1.8),
             isLast ? 0xc77dff : 0x5c2be0,
@@ -1269,20 +1703,15 @@ export class CombatSystem {
               if (hitDir.lengthSq() > 0.001) hitDir.normalize();
               else hitDir.copy(dashDir);
 
-              this.spawnPixelSlashArc(
-                enemy.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
-                hitDir,
-                isLast ? 3.8 : 2.8,
-                this.vfx.assassinSlashSheet,
-                isLast ? 0xff94e8 : 0xb46bff,
-                0.22,
-              );
-              this.spawnPixelSparks(
-                enemy.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
-                isLast ? 0xff70d9 : 0x9e5cff,
-                isLast ? 14 : 7,
-                isLast ? 9.5 : 6.0,
-              );
+              this.spawnPixelFx('melee/double-slash', enemy.position.clone().setY(0.16), {
+                variant: 'assassin-exec-hit',
+                palette: CLASS_FX_PALETTES.assassinShadow,
+                worldHeight: isLast ? 3.5 : 2.5,
+                duration: 0.32,
+                direction: hitDir,
+                fps: 18,
+                maxFrames: 12,
+              });
 
               this.applyHitToEnemy(
                 actor,
@@ -1335,9 +1764,24 @@ export class CombatSystem {
 
     const impactCenter = target.position.clone().add(new THREE.Vector3(0, 1.25, 0));
     this.spawnFinishVFX(impactCenter);
-    this.spawnPixelSparks(impactCenter, 0xffe26b, 32, 12.5);
-    this.spawnPixelSparks(impactCenter, 0x7eeeff, 18, 9.5);
-    this.spawnDustPuffs(target.position.clone().add(new THREE.Vector3(0, 0.4, 0)), 10, 7.5);
+    this.spawnPixelFx('holy/holy-pillar', target.position.clone().setY(0.16), {
+      variant: 'finish-pillar',
+      palette: CLASS_FX_PALETTES.warriorGold,
+      worldHeight: 8.0,
+      duration: 1.05,
+      fps: 16,
+      maxFrames: 18,
+    });
+    this.spawnPixelFx('impacts/crit-hit', impactCenter.clone(), {
+      variant: 'finish-crit',
+      palette: CLASS_FX_PALETTES.warriorGold,
+      worldHeight: 4.8,
+      duration: 0.55,
+      usePivot: false,
+      fps: 18,
+      maxFrames: 14,
+    });
+    this.spawnPixelSparks(impactCenter, 0xffe26b, 20, 11.5);
 
     this.applyHitToEnemy(actor, target, Math.round(actor.effectiveAtk * 7.8), 0, actor.facingDir, {
       knockback: 14,
@@ -1389,31 +1833,41 @@ export class CombatSystem {
 
       for (const ang of angles) {
         const dir = baseDir.clone().applyAxisAngle(_upAxis, ang).normalize();
-        const geo = kind === 'arrow' ? this.arrowGeo : this.orbGeo;
-        const mat = new THREE.MeshBasicMaterial({ color });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.copy(evt.origin);
-        if (kind === 'arrow') {
-          mesh.rotation.y = Math.atan2(dir.x, dir.z);
-          mesh.scale.set(1.15, 1.15, 1.25);
-        } else {
-          mesh.scale.setScalar(kind === 'fireball' ? 1.35 : isBoss ? 1.45 : 1.12);
-        }
-        this.vfxGroup.add(mesh);
+        const fxSpec: { id: PixelFxId; variant: string; h: number; palette?: readonly string[]; directional: boolean } =
+          kind === 'arrow'
+            ? { id: 'projectiles/arrow', variant: 'enemy-arrow', h: 0.72, palette: CLASS_FX_PALETTES.archerGold, directional: true }
+            : kind === 'fireball'
+              ? { id: 'fire/fireball', variant: 'enemy-fireball', h: isBoss ? 1.65 : 1.35, palette: CLASS_FX_PALETTES.crimsonFire, directional: true }
+              : kind === 'lightning'
+                ? { id: 'lightning/ball-lightning', variant: 'enemy-lightning', h: isBoss ? 1.65 : 1.3, palette: CLASS_FX_PALETTES.mageArcane, directional: false }
+                : { id: 'arcane/arcane-orb', variant: 'enemy-poison', h: 1.25, palette: CLASS_FX_PALETTES.assassinVenom, directional: false };
+        const projFx = this.createPixelFxProjectileMesh(fxSpec.id, fxSpec.variant, fxSpec.h, {
+          palette: fxSpec.palette,
+          fps: 14,
+          maxFrames: 12,
+        });
+        projFx.mesh.position.copy(evt.origin);
+        this.vfxGroup.add(projFx.mesh);
 
         this.enemyProjectiles.push({
           attacker: evt.attacker,
           kind,
-          mesh,
+          mesh: projFx.mesh,
           velocity: dir.multiplyScalar(speed),
           life: isBoss ? 1.6 : 1.35,
           damage: evt.damage,
           radius: kind === 'fireball' ? 0.54 : 0.44,
           color,
           knockback: evt.knockback,
+          fxSheet: projFx.sheet,
+          fxTex: projFx.tex,
+          fxElapsed: 0,
+          fxFps: 14,
+          fxDirectional: fxSpec.directional,
+          disposableGeo: true,
         });
       }
-      this.spawnPixelSparks(evt.origin, color, isBoss ? 12 : 6, 4.8);
+      this.spawnPixelSparks(evt.origin, color, isBoss ? 10 : 5, 4.5);
       return;
     }
 
@@ -1421,22 +1875,35 @@ export class CombatSystem {
     if (evt.type === 'boss-slam') {
       this.audio.playHit(true);
       this.engine.addScreenShake(0.48, 7.5);
-      this.spawnPixelSlashArc(
-        evt.origin.clone().add(new THREE.Vector3(0, 1.3, 0)),
-        evt.attacker.facingDir,
-        6.2,
-        this.vfx.bossSlashSheet,
-        0xffffff,
-        0.34,
-      );
+      this.spawnPixelFx('impacts/ground-slam', evt.origin.clone().setY(0.16), {
+        variant: 'boss-slam',
+        palette: CLASS_FX_PALETTES.crimsonFire,
+        worldHeight: 6.2,
+        duration: 1.05,
+        fps: 14,
+        maxFrames: 18,
+      });
+      this.spawnPixelFx('fire/fire-ring', evt.origin.clone().setY(0.16), {
+        variant: 'boss-fire-ring',
+        palette: CLASS_FX_PALETTES.crimsonFire,
+        worldHeight: 5.4,
+        duration: 0.95,
+        fps: 14,
+        maxFrames: 16,
+      });
       this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.breakSeal, 0xff4d3b, 0.44);
-      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 0.7, 0)), 0xff7b47, 16, 8.0);
-      this.spawnDustPuffs(evt.origin.clone().add(new THREE.Vector3(0, 0.35, 0)), 10, 6.5);
     } else if (evt.type === 'boss-warcry') {
       this.audio.playBreak();
       this.engine.addScreenShake(0.42, 8.0);
+      this.spawnPixelFx('fire/fire-ring', evt.origin.clone().setY(0.16), {
+        variant: 'boss-warcry-ring',
+        palette: CLASS_FX_PALETTES.crimsonFire,
+        worldHeight: 5.8,
+        duration: 0.95,
+        fps: 14,
+        maxFrames: 16,
+      });
       this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.18), evt.radius * 2.0, this.vfx.finishSeal, 0xff3b4e, 0.65);
-      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xff5a45, 24, 9.5);
       this.callbacks.onFloatingText({
         worldPos: evt.attacker.position.clone().add(new THREE.Vector3(0, evt.attacker.height + 0.4, 0)),
         text: 'WAR CRY! +ATK',
@@ -1445,23 +1912,43 @@ export class CombatSystem {
     } else if (evt.type === 'guardian-storm') {
       this.audio.playFinish();
       this.engine.addScreenShake(0.58, 7.0);
+      this.spawnPixelFx('lightning/lightning-strike', evt.origin.clone().setY(0.16), {
+        variant: 'guardian-lightning',
+        palette: CLASS_FX_PALETTES.mageArcane,
+        worldHeight: 8.0,
+        duration: 1.15,
+        fps: 14,
+        maxFrames: 18,
+      });
       this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.arcaneCircle, 0x5eeeff, 0.68);
       if (evt.outerRadius) {
         this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.18), evt.outerRadius * 2.0, this.vfx.finishSeal, 0xb47aff, 0.72);
       }
-      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x62f2ff, 28, 11.5);
-      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.6, 0)), 0xc77dff, 18, 10.0);
+      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x62f2ff, 18, 10.5);
     } else if (evt.type === 'tank-slam') {
       const isGolem = evt.attacker.archetypeId === 'crystal_golem';
       this.audio.playHit(true);
       this.engine.addScreenShake(isGolem ? 0.42 : 0.32, 8.5);
       const tint = isGolem ? 0x9b72ff : 0x56e078;
+      this.spawnPixelFx('impacts/ground-slam', evt.origin.clone().setY(0.16), {
+        variant: isGolem ? 'golem-slam' : 'treant-slam',
+        palette: isGolem ? CLASS_FX_PALETTES.assassinShadow : CLASS_FX_PALETTES.archerWind,
+        worldHeight: 4.5,
+        duration: 0.85,
+        fps: 14,
+        maxFrames: 16,
+      });
       this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.breakSeal, tint, 0.45);
-      this.spawnPixelSparks(evt.origin.clone().add(new THREE.Vector3(0, 0.8, 0)), tint, 18, 8.2);
-      this.spawnDustPuffs(evt.origin.clone().add(new THREE.Vector3(0, 0.35, 0)), 8, 6.0);
     } else if (evt.type === 'charger-dash' || evt.type === 'boss-charge') {
       this.audio.playHit(isBoss);
-      this.spawnDustPuffs(evt.origin.clone().add(new THREE.Vector3(0, 0.35, 0)), 7, 5.5);
+      this.spawnPixelFx('spawn/poof', evt.origin.clone().setY(0.16), {
+        variant: 'dust',
+        palette: CLASS_FX_PALETTES.dustNeutral,
+        worldHeight: 2.2,
+        duration: 0.45,
+        fps: 14,
+        maxFrames: 12,
+      });
     } else {
       this.audio.playSwing(0);
     }
@@ -1496,7 +1983,15 @@ export class CombatSystem {
     if (player.dodgeChance > 0 && Math.random() < player.dodgeChance) {
       player.invulnTimer = 0.3;
       this.audio.playDash();
-      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x78f0ff, 8, 5.5);
+      this.spawnPixelFx('impacts/parry', player.position.clone().setY(1.05), {
+        variant: 'dodge-parry',
+        palette: CLASS_FX_PALETTES.silatTenaga,
+        worldHeight: 2.3,
+        duration: 0.38,
+        usePivot: false,
+        fps: 18,
+        maxFrames: 12,
+      });
       this.callbacks.onFloatingText({
         worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.2, 0)),
         text: 'DODGE!',
@@ -1518,7 +2013,14 @@ export class CombatSystem {
       if (player.holyShieldAmount <= 0) {
         player.holyShieldTimer = 0;
       }
-      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.05, 0)), 0xffe97a, 10, 6.0);
+      this.spawnPixelFx('impacts/shield-block', player.position.clone().setY(0.16), {
+        variant: 'holy-shield-block',
+        palette: CLASS_FX_PALETTES.supportHoly,
+        worldHeight: 2.6,
+        duration: 0.42,
+        fps: 16,
+        maxFrames: 12,
+      });
       if (remainingDamage <= 0) {
         player.notifyAttackedBy(attacker);
         this.audio.playSwitch();
@@ -1572,8 +2074,15 @@ export class CombatSystem {
       const graceShield = Math.round(player.maxHp * 0.32 * (1 + player.healingPowerPct));
       player.grantHolyShield(graceShield, 4.0);
       this.audio.playLevelUp();
+      this.spawnPixelFx('holy/divine-shield', player.position.clone().setY(0.16), {
+        variant: 'support-shield-bubble',
+        palette: CLASS_FX_PALETTES.supportHoly,
+        worldHeight: 3.1,
+        duration: 1.25,
+        fps: 12,
+        maxFrames: 16,
+      });
       this.spawnRotatingMagicCircle(player.position.clone().setY(0.18), 4.6, this.vfx.finishSeal, 0xffe97a, 0.72);
-      this.spawnPixelSparks(player.position.clone().add(new THREE.Vector3(0, 1.1, 0)), 0xffe97a, 20, 7.5);
       this.callbacks.onFloatingText({
         worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.5, 0)),
         text: 'GUARDIAN GRACE!',
@@ -1651,12 +2160,26 @@ export class CombatSystem {
 
     this.audio.playHit(opts.heavy || wasBroken);
     const sparkPos = enemy.position.clone().add(new THREE.Vector3(0, enemy.height * 0.55, 0));
-    this.spawnPixelSparks(
-      sparkPos,
-      wasBroken || opts.isFinish || isExecute ? 0xffe057 : 0x99f2ff,
-      opts.heavy ? 12 : 6,
-      opts.heavy ? 8.5 : 5.5,
-    );
+    if (isCrit || wasBroken || opts.isFinish || isExecute) {
+      this.spawnPixelFx('impacts/crit-hit', sparkPos, {
+        variant: 'default',
+        worldHeight: opts.isFinish || isExecute ? 3.2 : 2.35,
+        duration: 0.36,
+        usePivot: false,
+        fps: 16,
+        maxFrames: 14,
+      });
+    } else {
+      this.spawnPixelFx('impacts/hit-flash', sparkPos, {
+        variant: 'default',
+        worldHeight: opts.heavy ? 2.25 : 1.75,
+        duration: 0.28,
+        direction: hitDir,
+        usePivot: false,
+        fps: 16,
+        maxFrames: 10,
+      });
+    }
 
     this.callbacks.onFloatingText({
       worldPos: enemy.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, enemy.height * 0.92, 0)),
@@ -1674,11 +2197,13 @@ export class CombatSystem {
         const label =
           opts.statusEffect.type === 'freeze'
             ? 'FROZEN!'
-            : opts.statusEffect.type === 'poison'
-              ? 'POISONED!'
-              : opts.statusEffect.type === 'sleep'
-                ? 'ASLEEP!'
-                : 'STUNNED!';
+            : opts.statusEffect.type === 'burn'
+              ? 'BURNING!'
+              : opts.statusEffect.type === 'poison'
+                ? 'POISONED!'
+                : opts.statusEffect.type === 'sleep'
+                  ? 'ASLEEP!'
+                  : 'STUNNED!';
         this.callbacks.onFloatingText({
           worldPos: enemy.position.clone().add(new THREE.Vector3(0, enemy.height + 0.5, 0)),
           text: label,
@@ -1695,6 +2220,14 @@ export class CombatSystem {
         this.hitStopTimer = Math.max(this.hitStopTimer, 0.06);
         this.engine.addScreenShake(0.55, 7);
         this.engine.triggerCinematicPulse(0.12);
+        this.spawnPixelFx('impacts/ground-slam', enemy.position.clone().setY(0.16), {
+          variant: 'warrior-slam',
+          palette: CLASS_FX_PALETTES.warriorGold,
+          worldHeight: enemy.isBoss ? 5.8 : 3.8,
+          duration: 0.85,
+          fps: 14,
+          maxFrames: 18,
+        });
         this.spawnRotatingMagicCircle(
           enemy.position.clone().setY(0.175),
           enemy.isBoss ? 8.8 : 4.6,
@@ -1702,7 +2235,6 @@ export class CombatSystem {
           0xffe26b,
           0.55,
         );
-        this.spawnPixelSparks(sparkPos, 0xffe46b, 22, 10.5);
         this.callbacks.onBanner(
           'BREAK',
           enemy.position.clone().add(new THREE.Vector3(0, enemy.height * 0.95, 0)),
@@ -1719,8 +2251,26 @@ export class CombatSystem {
     if (!enemy.alive) return;
     enemy.alive = false;
     enemy.status.clearAll();
-    this.spawnPixelSparks(sparkPos, enemy.isBoss ? 0xffcb47 : 0x9bff75, enemy.isBoss ? 36 : 16, 10);
-    this.spawnDustPuffs(enemy.position.clone().add(new THREE.Vector3(0, 0.4, 0)), enemy.isBoss ? 14 : 6, 6.5);
+    if (enemy.isBoss) {
+      this.spawnPixelFx('explosions/small-explosion', enemy.position.clone().setY(0.16), {
+        variant: 'boss-death-blast',
+        palette: CLASS_FX_PALETTES.crimsonFire,
+        worldHeight: 6.4,
+        duration: 1.35,
+        fps: 14,
+        maxFrames: 20,
+      });
+    } else {
+      this.spawnPixelFx('spawn/poof', enemy.position.clone().setY(0.16), {
+        variant: 'enemy-death-poof',
+        palette: CLASS_FX_PALETTES.dustNeutral,
+        worldHeight: 2.6,
+        duration: 0.56,
+        fps: 14,
+        maxFrames: 14,
+      });
+    }
+    this.spawnPixelSparks(sparkPos, enemy.isBoss ? 0xffcb47 : 0x9bff75, enemy.isBoss ? 22 : 10, 9.5);
     if (enemy.isBoss) {
       this.hitStopTimer = 0.065;
       this.engine.addScreenShake(0.9, 5);
@@ -1733,15 +2283,16 @@ export class CombatSystem {
     if (!entity.alive) return;
     const ticks = entity.status.update(dt, camera);
     for (const tick of ticks) {
-      if (tick.type === 'poison') {
+      if (tick.type === 'poison' || tick.type === 'burn') {
+        const isBurn = tick.type === 'burn';
         entity.hp = Math.max(0, entity.hp - tick.damage);
         entity.sprite.triggerHitFlash(0.08);
         const sparkPos = entity.position.clone().add(new THREE.Vector3(0, entity.height * 0.6, 0));
-        this.spawnPixelSparks(sparkPos, 0xc77dff, 5, 3.8);
+        this.spawnPixelSparks(sparkPos, isBurn ? 0xff7b26 : 0x76de3b, 5, 3.8);
         this.callbacks.onFloatingText({
           worldPos: entity.position.clone().add(new THREE.Vector3(0, entity.height * 0.85, 0)),
           text: `${tick.damage}`,
-          style: 'poison',
+          style: isBurn ? 'normal' : 'poison',
         });
         if (entity.hp <= 0) {
           if (entity.team === 'enemy') {
@@ -1847,7 +2398,14 @@ export class CombatSystem {
       const p = this.projectiles[i];
       p.life -= dt;
       p.mesh.position.addScaledVector(p.velocity, dt);
-      p.mesh.rotation.z += dt * 9;
+      if (p.fxSheet && p.fxTex) {
+        p.fxElapsed = (p.fxElapsed ?? 0) + dt;
+        const frame = Math.floor(p.fxElapsed * (p.fxFps ?? 15)) % p.fxSheet.frameCount;
+        pixelFxManager.setTextureFrame(p.fxTex, p.fxSheet, frame);
+        this.orientProjectileMesh(p.mesh, p.velocity, Boolean(p.fxDirectional));
+      } else {
+        p.mesh.rotation.z += dt * 9;
+      }
 
       let hitNonPiercing = false;
       for (const enemy of enemies) {
@@ -1865,7 +2423,19 @@ export class CombatSystem {
             bonusCritChance: p.bonusCritChance,
             statusEffect: p.statusEffect,
           });
-          this.spawnPixelSparks(p.mesh.position, p.color, p.splashRadius ? 16 : 8, p.splashRadius ? 8.0 : 5.5);
+          if (p.fxImpactId) {
+            this.spawnPixelFx(p.fxImpactId, p.mesh.position.clone().setY(p.splashRadius ? 0.16 : 1.0), {
+              variant: p.fxImpactVariant ?? 'proj-impact',
+              palette: p.fxImpactPalette,
+              worldHeight: p.splashRadius ? 4.4 : 2.6,
+              duration: p.splashRadius ? 0.78 : 0.45,
+              usePivot: Boolean(p.splashRadius),
+              fps: 16,
+              maxFrames: 16,
+            });
+          } else {
+            this.spawnPixelSparks(p.mesh.position, p.color, p.splashRadius ? 14 : 6, p.splashRadius ? 8.0 : 5.5);
+          }
 
           // Fireball AoE blast on impact
           if (p.splashRadius) {
@@ -1892,7 +2462,10 @@ export class CombatSystem {
 
       if (hitNonPiercing || p.life <= 0) {
         this.vfxGroup.remove(p.mesh);
+        if (p.disposableGeo) p.mesh.geometry.dispose();
         (p.mesh.material as THREE.Material).dispose();
+        if (p.fxSheet && p.fxTex) pixelFxManager.releaseSheetTexture(p.fxSheet, p.fxTex);
+        else p.fxTex?.dispose();
         this.projectiles.splice(i, 1);
       }
     }
@@ -1902,7 +2475,12 @@ export class CombatSystem {
       const ep = this.enemyProjectiles[i];
       ep.life -= dt;
       ep.mesh.position.addScaledVector(ep.velocity, dt);
-      if (ep.kind !== 'arrow') {
+      if (ep.fxSheet && ep.fxTex) {
+        ep.fxElapsed = (ep.fxElapsed ?? 0) + dt;
+        const frame = Math.floor(ep.fxElapsed * (ep.fxFps ?? 14)) % ep.fxSheet.frameCount;
+        pixelFxManager.setTextureFrame(ep.fxTex, ep.fxSheet, frame);
+        this.orientProjectileMesh(ep.mesh, ep.velocity, Boolean(ep.fxDirectional));
+      } else if (ep.kind !== 'arrow') {
         ep.mesh.rotation.y += dt * 7;
         ep.mesh.rotation.z += dt * 5;
       }
@@ -1914,9 +2492,34 @@ export class CombatSystem {
         const r = player.radius + ep.radius;
         if (dx * dx + dz * dz <= r * r) {
           consumed = true;
-          this.spawnPixelSparks(ep.mesh.position, ep.color, ep.kind === 'fireball' ? 14 : 8, 6.0);
           if (ep.kind === 'fireball') {
+            this.spawnPixelFx('explosions/small-explosion', ep.mesh.position.clone().setY(0.16), {
+              variant: 'fireball-blast',
+              palette: CLASS_FX_PALETTES.crimsonFire,
+              worldHeight: 3.4,
+              duration: 0.62,
+              fps: 16,
+              maxFrames: 14,
+            });
             this.spawnRotatingMagicCircle(ep.mesh.position.clone().setY(0.18), 3.0, this.vfx.breakSeal, 0xff6a24, 0.35);
+          } else if (ep.kind === 'poison') {
+            this.spawnPixelFx('nature/acid-splash', ep.mesh.position.clone().setY(0.16), {
+              variant: 'venom-impact',
+              palette: CLASS_FX_PALETTES.assassinVenom,
+              worldHeight: 2.6,
+              duration: 0.52,
+              fps: 14,
+              maxFrames: 12,
+            });
+          } else {
+            this.spawnPixelFx('impacts/hit-spark', ep.mesh.position.clone(), {
+              variant: 'default',
+              worldHeight: 1.8,
+              duration: 0.28,
+              usePivot: false,
+              fps: 16,
+              maxFrames: 10,
+            });
           }
           const statusEffect =
             ep.kind === 'poison'
@@ -1936,26 +2539,33 @@ export class CombatSystem {
 
       if (consumed || ep.life <= 0) {
         this.vfxGroup.remove(ep.mesh);
+        if (ep.disposableGeo) ep.mesh.geometry.dispose();
         (ep.mesh.material as THREE.Material).dispose();
+        if (ep.fxSheet && ep.fxTex) pixelFxManager.releaseSheetTexture(ep.fxSheet, ep.fxTex);
+        else ep.fxTex?.dispose();
         this.enemyProjectiles.splice(i, 1);
       }
     }
 
-    // Update transient VFX
+    // Update transient VFX (pooled billboards release cleanly with zero GC churn)
     for (let i = this.vfxList.length - 1; i >= 0; i--) {
       const v = this.vfxList[i];
       v.life -= dt;
       const t = 1 - Math.max(0, v.life) / v.maxLife;
       v.updateFn(t, dt);
       if (v.life <= 0) {
-        this.vfxGroup.remove(v.mesh);
-        v.disposableTextures?.forEach((tex) => tex.dispose());
-        v.mesh.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.geometry.dispose();
-            (obj.material as THREE.Material).dispose();
-          }
-        });
+        if (v.onDispose) {
+          v.onDispose();
+        } else {
+          this.vfxGroup.remove(v.mesh);
+          v.disposableTextures?.forEach((tex) => tex.dispose());
+          v.mesh.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry.dispose();
+              (obj.material as THREE.Material).dispose();
+            }
+          });
+        }
         this.vfxList.splice(i, 1);
       }
     }
@@ -1984,40 +2594,36 @@ export class CombatSystem {
    * ==========================================================================*/
 
   spawnLevelUpVFX(worldPos: THREE.Vector3): void {
-    const pillarGeo = new THREE.CylinderGeometry(0.75, 1.35, 10.0, 16, 1, true);
-    const pillarMat = new THREE.MeshBasicMaterial({
-      map: this.vfx.finishPillarTex,
-      color: 0xffe46b,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+    this.spawnPixelFx('holy/holy-pillar', worldPos.clone().setY(0.16), {
+      variant: 'level-up-pillar',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 8.0,
+      duration: 1.45,
+      fps: 14,
+      maxFrames: 20,
     });
-    const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-    pillar.position.set(worldPos.x, 5.0, worldPos.z);
-    this.vfxGroup.add(pillar);
-
-    this.vfxList.push({
-      mesh: pillar,
-      life: 1.05,
-      maxLife: 1.05,
-      updateFn: (t) => {
-        const expand = 0.7 + t * 1.15;
-        pillar.scale.set(expand, 0.35 + Math.min(1, t * 3.0) * 0.85, expand);
-        pillar.position.y = 4.6 + t * 2.2;
-        pillar.rotation.y = t * 5.2;
-        pillarMat.opacity = (1 - t) * 0.92;
-      },
+    this.spawnPixelFx('holy/feather-burst', worldPos.clone().setY(1.6), {
+      variant: 'level-up-feathers',
+      palette: CLASS_FX_PALETTES.supportHoly,
+      worldHeight: 4.5,
+      duration: 1.35,
+      usePivot: false,
+      fps: 14,
+      maxFrames: 18,
     });
-
     this.spawnRotatingMagicCircle(worldPos.clone().setY(0.18), 5.2, this.vfx.breakSeal, 0xffe46b, 1.0);
-    this.spawnPixelSparks(worldPos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xffe46b, 22, 8.5);
-    this.spawnPixelSparks(worldPos.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xfffef2, 12, 6.2);
+    this.spawnPixelSparks(worldPos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xffe46b, 14, 8.2);
   }
 
   spawnRespawnVFX(worldPos: THREE.Vector3, isBoss: boolean): void {
-    this.spawnDustPuffs(worldPos.clone().add(new THREE.Vector3(0, 0.4, 0)), isBoss ? 18 : 9, isBoss ? 7.2 : 4.2);
+    this.spawnPixelFx('spawn/spawn-portal', worldPos.clone().setY(0.16), {
+      variant: isBoss ? 'boss-respawn' : 'mob-respawn',
+      palette: isBoss ? CLASS_FX_PALETTES.crimsonFire : CLASS_FX_PALETTES.archerWind,
+      worldHeight: isBoss ? 6.2 : 3.4,
+      duration: isBoss ? 1.25 : 0.85,
+      fps: 14,
+      maxFrames: 18,
+    });
     this.spawnRotatingMagicCircle(
       worldPos.clone().setY(0.175),
       isBoss ? 8.2 : 3.6,
@@ -2025,124 +2631,158 @@ export class CombatSystem {
       isBoss ? 0xff5a45 : 0x9bff75,
       isBoss ? 0.95 : 0.65,
     );
-    this.spawnPixelSparks(
-      worldPos.clone().add(new THREE.Vector3(0, isBoss ? 1.4 : 0.7, 0)),
-      isBoss ? 0xff7b47 : 0x9bff75,
-      isBoss ? 24 : 10,
-      isBoss ? 8.5 : 5.0,
-    );
   }
 
   spawnPotionVFX(worldPos: THREE.Vector3, isMana: boolean): void {
     const color = isMana ? 0x5eeeff : 0x6bff9c;
+    this.spawnPixelFx('holy/heal', worldPos.clone().setY(0.16), {
+      variant: isMana ? 'potion-mp' : 'potion-hp',
+      palette: isMana ? CLASS_FX_PALETTES.mageIce : CLASS_FX_PALETTES.supportHeal,
+      worldHeight: 3.1,
+      duration: 0.9,
+      fps: 14,
+      maxFrames: 16,
+    });
     this.spawnRotatingMagicCircle(worldPos.clone().setY(0.17), 3.0, this.vfx.arcaneCircle, color, 0.55);
-    this.spawnPixelSparks(worldPos.clone().add(new THREE.Vector3(0, 0.95, 0)), color, 14, 5.5);
   }
 
-  private spawnMeteorVFX(target: THREE.Vector3): void {
-    const geo = new THREE.DodecahedronGeometry(1.15, 0);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff6b26, transparent: true, opacity: 0.98 });
-    const meteor = new THREE.Mesh(geo, mat);
-    meteor.position.set(target.x + 2.5, 11.0, target.z - 2.0);
-    this.vfxGroup.add(meteor);
-
-    this.vfxList.push({
-      mesh: meteor,
-      life: 0.52,
-      maxLife: 0.52,
-      updateFn: (t) => {
-        const drop = Math.min(1, t * 2.2);
-        meteor.position.set(
-          THREE.MathUtils.lerp(target.x + 2.5, target.x, drop),
-          THREE.MathUtils.lerp(11.0, 0.9, drop * drop),
-          THREE.MathUtils.lerp(target.z - 2.0, target.z, drop),
-        );
-        meteor.rotation.x += 0.2;
-        meteor.rotation.y += 0.25;
-        if (t > 0.5) {
-          const ex = (t - 0.5) * 2;
-          meteor.scale.setScalar(1 + ex * 2.6);
-          mat.opacity = 1 - ex;
-        }
-      },
+  spawnLootPickupVFX(worldPos: THREE.Vector3, isRare: boolean): void {
+    this.spawnPixelFx('pickups/collect-burst', worldPos.clone().setY(0.95), {
+      variant: isRare ? 'loot-pickup-rare' : 'loot-pickup',
+      palette: isRare ? CLASS_FX_PALETTES.supportHoly : CLASS_FX_PALETTES.goldCoin,
+      worldHeight: isRare ? 2.6 : 1.9,
+      duration: 0.48,
+      usePivot: false,
+      fps: 16,
+      maxFrames: 12,
     });
   }
 
-  private spawnArrowRainVFX(target: THREE.Vector3): void {
-    const group = new THREE.Group();
-    for (let i = 0; i < 14; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 4.0;
-      const arrow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 1.1, 0.11),
-        new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xffe86e : 0x9bff66, transparent: true, opacity: 0.95 }),
-      );
-      arrow.position.set(target.x + Math.cos(a) * r, 7.5 + Math.random() * 5.0, target.z + Math.sin(a) * r);
-      arrow.rotation.z = 0.18;
-      group.add(arrow);
-    }
-    this.vfxGroup.add(group);
-    this.vfxList.push({
-      mesh: group,
-      life: 0.58,
-      maxLife: 0.58,
-      updateFn: (t, dt) => {
-        for (const child of group.children) {
-          if (child.position.y > 0.55) {
-            child.position.y = Math.max(0.55, child.position.y - 26 * dt);
-          }
-          if (child instanceof THREE.Mesh) {
-            (child.material as THREE.MeshBasicMaterial).opacity = t > 0.7 ? (1 - t) / 0.3 : 0.95;
-          }
-        }
-      },
+  spawnCoinDropVFX(worldPos: THREE.Vector3): void {
+    this.spawnPixelFx('spawn/coin-drop', worldPos.clone().setY(0.16), {
+      variant: 'loot-coin',
+      palette: CLASS_FX_PALETTES.goldCoin,
+      worldHeight: 2.3,
+      duration: 0.68,
+      fps: 16,
+      maxFrames: 14,
     });
   }
 
-  private spawnPixelSlashArc(
-    origin: THREE.Vector3,
-    direction: THREE.Vector3,
-    size: number,
-    sheetTex: THREE.CanvasTexture,
-    tintHex: number,
-    duration: number,
+  /* ============================================================================
+   * AUTHENTIC `patch-gg/pixelfx` POOLED THREE.JS SPAWNERS
+   * ==========================================================================*/
+
+  private spawnPixelFx(
+    id: PixelFxId,
+    worldPos: THREE.Vector3,
+    opts: {
+      variant?: string;
+      palette?: readonly string[];
+      worldHeight: number;
+      duration?: number;
+      direction?: THREE.Vector3;
+      usePivot?: boolean;
+      additive?: boolean;
+      fps?: number;
+      maxFrames?: number;
+      startTime?: number;
+      clipDuration?: number;
+      cropBottomPx?: number;
+      extra?: Record<string, unknown>;
+    },
   ): void {
-    const tex = sheetTex.clone();
-    tex.needsUpdate = true;
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.repeat.set(0.25, 1);
+    const bakeOpts: PixelFxBakeOptions = {
+      palette: opts.palette,
+      fps: opts.fps,
+      maxFrames: opts.maxFrames,
+      startTime: opts.startTime,
+      clipDuration: opts.clipDuration,
+      cropBottomPx: opts.cropBottomPx,
+      extra: opts.extra,
+    };
+    const pooled = pixelFxManager.acquireBillboard(id, {
+      variant: opts.variant ?? 'default',
+      worldHeight: opts.worldHeight,
+      usePivot: opts.usePivot,
+      additive: opts.additive,
+      renderOrder: 14,
+      bakeOpts,
+    });
 
-    const geo = new THREE.PlaneGeometry(size, size);
+    pooled.root.position.copy(worldPos);
+
+    // Flip directional pixelfx horizontally when the attack points to the camera's screen-left
+    let flipSign: 1 | -1 = 1;
+    if (opts.direction) {
+      this.engine.camera.getWorldDirection(_tmpCamFwd);
+      _tmpCamRight.crossVectors(_tmpCamFwd, _upAxis).normalize();
+      if (_tmpCamRight.dot(opts.direction) < -0.05) {
+        flipSign = -1;
+      }
+    }
+    pooled.setFlipX(flipSign);
+    const camPos = this.engine.camera.position;
+    pooled.root.rotation.y = Math.atan2(camPos.x - worldPos.x, camPos.z - worldPos.z);
+
+    this.vfxGroup.add(pooled.root);
+
+    const sheet = pooled.sheet;
+    const playDuration = opts.duration ?? Math.min(1.4, sheet.duration);
+    this.vfxList.push({
+      mesh: pooled.root,
+      life: playDuration,
+      maxLife: playDuration,
+      onDispose: () => pooled.release(),
+      updateFn: (t) => {
+        const frameIdx = Math.min(sheet.frameCount - 1, Math.floor(t * sheet.frameCount));
+        pooled.setFrame(frameIdx);
+        const cp = this.engine.camera.position;
+        pooled.root.rotation.y = Math.atan2(cp.x - pooled.root.position.x, cp.z - pooled.root.position.z);
+        pooled.setOpacity(t > 0.82 ? Math.max(0, (1 - t) / 0.18) : 1.0);
+      },
+    });
+  }
+
+  private createPixelFxProjectileMesh(
+    id: PixelFxId,
+    variant: string,
+    worldHeight: number,
+    bakeOpts: PixelFxBakeOptions = {},
+  ): { mesh: THREE.Mesh; sheet: BakedPixelFxSheet; tex: THREE.CanvasTexture } {
+    const sheet = pixelFxManager.getSheet(id, variant, bakeOpts);
+    const tex = pixelFxManager.acquireSheetTexture(sheet);
+    const geo = new THREE.PlaneGeometry(worldHeight * sheet.aspect, worldHeight);
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
-      color: tintHex,
       transparent: true,
-      opacity: 0.96,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
+      fog: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(origin).addScaledVector(direction, size * 0.28);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = Math.atan2(-direction.z, direction.x);
-    this.vfxGroup.add(mesh);
+    mesh.renderOrder = 12;
+    return { mesh, sheet, tex };
+  }
 
-    this.vfxList.push({
-      mesh,
-      life: duration,
-      maxLife: duration,
-      disposableTextures: [tex],
-      updateFn: (t) => {
-        const frame = Math.min(3, Math.floor(t * 4));
-        tex.offset.x = frame * 0.25;
-        mesh.scale.setScalar(0.9 + t * 0.28);
-        mat.opacity = t > 0.72 ? (1 - t) / 0.28 : 0.96;
-      },
-    });
+  private orientProjectileMesh(
+    mesh: THREE.Mesh,
+    velocity: THREE.Vector3,
+    directional: boolean,
+  ): void {
+    const cam = this.engine.camera;
+    if (!directional) {
+      mesh.lookAt(cam.position);
+      return;
+    }
+    // Billboard toward camera and rotate around view axis so right-facing PixelFX projectile aligns with flight vector
+    mesh.lookAt(cam.position);
+    cam.getWorldDirection(_tmpCamFwd);
+    _tmpCamRight.crossVectors(_tmpCamFwd, _upAxis).normalize();
+    _tmpCamUp.crossVectors(_tmpCamRight, _tmpCamFwd).normalize();
+    const vx = velocity.dot(_tmpCamRight);
+    const vy = velocity.dot(_tmpCamUp);
+    mesh.rotateZ(Math.atan2(vy, vx));
   }
 
   private spawnRotatingMagicCircle(
@@ -2261,32 +2901,6 @@ export class CombatSystem {
     }
   }
 
-  private spawnDustPuffs(origin: THREE.Vector3, count: number, speed: number): void {
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.vfx.dustPuffSprite,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
-      mesh.position.copy(origin);
-      this.vfxGroup.add(mesh);
-
-      const angle = Math.random() * Math.PI * 2;
-      const spd = speed * (0.3 + Math.random() * 0.7);
-      const life = 0.35 + Math.random() * 0.25;
-      this.particles.push({
-        mesh,
-        vel: new THREE.Vector3(Math.cos(angle) * spd, 1.2 + Math.random() * 1.8, Math.sin(angle) * spd),
-        life,
-        maxLife: life,
-        gravity: 4.5,
-        baseScale: 0.9 + Math.random() * 0.65,
-      });
-    }
-  }
-
   /** Silat Tendangan Sapuan: expanding 360° wind/dust sweeping ring */
   private spawnWindRingVFX(origin: THREE.Vector3, maxRadius: number, colorHex: number, duration: number): void {
     const ringGeo = new THREE.RingGeometry(0.45, 1.0, 28);
@@ -2373,69 +2987,6 @@ export class CombatSystem {
     });
   }
 
-  /** Support Holy Smite / Sanctuary: crisp pillar of golden light */
-  private spawnHolyPillarVFX(
-    targetPos: THREE.Vector3,
-    radius: number,
-    height: number,
-    colorHex: number,
-    duration: number,
-  ): void {
-    const geo = new THREE.CylinderGeometry(radius * 0.72, radius * 1.15, height, 14, 1, true);
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.vfx.finishPillarTex,
-      color: colorHex,
-      transparent: true,
-      opacity: 0.94,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const pillar = new THREE.Mesh(geo, mat);
-    pillar.position.set(targetPos.x, height * 0.5, targetPos.z);
-    this.vfxGroup.add(pillar);
-
-    this.vfxList.push({
-      mesh: pillar,
-      life: duration,
-      maxLife: duration,
-      updateFn: (t) => {
-        const expand = t < 0.25 ? 0.5 + (t / 0.25) * 0.65 : 1.15 + (t - 0.25) * 0.45;
-        pillar.scale.set(expand, 1, expand);
-        pillar.rotation.y = t * 4.2;
-        mat.opacity = (1 - t) * 0.94;
-      },
-    });
-  }
-
-  /** Assassin Shadow Step / Phantom Execution: violet-indigo smoke puff */
-  private spawnSmokePuffVFX(origin: THREE.Vector3, colorHex: number): void {
-    for (let i = 0; i < 10; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.vfx.dustPuffSprite,
-        color: colorHex,
-        transparent: true,
-        opacity: 0.9,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
-      mesh.position.copy(origin);
-      this.vfxGroup.add(mesh);
-
-      const angle = Math.random() * Math.PI * 2;
-      const spd = 2.0 + Math.random() * 4.5;
-      const life = 0.28 + Math.random() * 0.22;
-      this.particles.push({
-        mesh,
-        vel: new THREE.Vector3(Math.cos(angle) * spd, 0.8 + Math.random() * 2.4, Math.sin(angle) * spd),
-        life,
-        maxLife: life,
-        gravity: 2.5,
-        baseScale: 1.05 + Math.random() * 0.75,
-      });
-    }
-  }
-
   /** Assassin Phantom Execution: dark translucent shadow silhouette afterimage */
   private spawnShadowSilhouetteVFX(pos: THREE.Vector3, colorHex: number): void {
     const geo = new THREE.PlaneGeometry(1.15, 2.0);
@@ -2466,3 +3017,6 @@ export class CombatSystem {
 
 const _tmpV = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
+const _tmpCamFwd = new THREE.Vector3();
+const _tmpCamRight = new THREE.Vector3();
+const _tmpCamUp = new THREE.Vector3();

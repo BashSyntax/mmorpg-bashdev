@@ -211,8 +211,10 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const ENV_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
+
 function normalizeAssetName(name: string): string {
-  return name.endsWith('.png') ? name.slice(0, -4) : name;
+  return name.replace(ENV_IMAGE_EXT_RE, '');
 }
 
 /**
@@ -360,7 +362,7 @@ export class EnvironmentAssetLoader {
       const payload = (await res.json()) as EnvManifestPayload;
       if (Array.isArray(payload.files)) {
         files = payload.files.filter(
-          (entry): entry is string => typeof entry === 'string' && entry.endsWith('.png'),
+          (entry): entry is string => typeof entry === 'string' && ENV_IMAGE_EXT_RE.test(entry),
         );
       }
     } catch {
@@ -384,7 +386,6 @@ export class EnvironmentAssetLoader {
         try {
           const texture = await loader.loadAsync(url);
           const isTileable = category === 'ground' || category === 'buildings';
-
           texture.magFilter = THREE.NearestFilter;
           texture.minFilter = THREE.NearestFilter;
           texture.generateMipmaps = false;
@@ -548,6 +549,9 @@ export class EnvironmentAssetLoader {
       tintHex?: string;
       roughness?: number;
       metalness?: number;
+      polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
+      polygonOffsetUnits?: number;
     },
   ): THREE.MeshStandardMaterial | null {
     const list = typeof candidates === 'string' ? [candidates] : candidates;
@@ -563,6 +567,13 @@ export class EnvironmentAssetLoader {
       roughness: opts?.roughness ?? 0.92,
       metalness: opts?.metalness ?? 0.02,
       ...(opts?.tintHex ? { color: new THREE.Color(opts.tintHex) } : {}),
+      ...(opts?.polygonOffset
+        ? {
+            polygonOffset: true,
+            polygonOffsetFactor: opts.polygonOffsetFactor ?? -2,
+            polygonOffsetUnits: opts.polygonOffsetUnits ?? -2,
+          }
+        : {}),
     });
   }
 

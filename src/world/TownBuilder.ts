@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
+import { CLASS_FX_PALETTES, type PixelFxBakeOptions, type PixelFxId } from '../vfx/PixelFxManager';
 import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
+import { pixelSplatLibrary, type PixelSplatPropId } from './PixelSplatProps';
 import type { BoxObstacle, CircleObstacle, MinimapBuildingRect } from './WorldManager';
 
 /**
@@ -38,6 +40,23 @@ export interface TownBuildContext {
   setArcaneRingMat: (mat: THREE.MeshBasicMaterial) => void;
   addAnimatedParticles: (pts: THREE.Points, basePositions: Float32Array, kind: 'splash' | 'ember') => void;
   addLanternPost: (zg: THREE.Group, lx: number, lz: number, idx: number, alwaysWarm?: boolean) => void;
+  addAmbientPixelFx: (
+    zg: THREE.Group,
+    id: PixelFxId,
+    opts: {
+      variant: string;
+      x: number;
+      y: number;
+      z: number;
+      worldHeight: number;
+      mode?: 'billboard' | 'ground';
+      fps?: number;
+      phase?: number;
+      opacity?: number;
+      additive?: boolean;
+      bakeOpts?: PixelFxBakeOptions;
+    },
+  ) => void;
 }
 
 function makeTilesetMaterial(
@@ -71,16 +90,31 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const envManual = assets.envManual;
 
   // Helper: prefer manual seamless ground tile when present, else procedural PBR tileset
-  const makeCobbleForSize = (w: number, d: number, tintHex?: string): THREE.MeshStandardMaterial =>
-    envManual.createTiledMaterial('ground', 'town-cobble', w / 3.8, d / 3.8, {
-      tintHex,
-      roughness: 0.86,
-      metalness: 0.04,
-    }) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.1, 0.86, 0.05, tintHex);
+  const makeCobbleForSize = (
+    w: number,
+    d: number,
+    tintHex?: string,
+    polyFactor = -2,
+  ): THREE.MeshStandardMaterial => {
+    const mat =
+      envManual.createTiledMaterial('ground', 'town-cobble', w / 3.8, d / 3.8, {
+        tintHex,
+        roughness: 0.86,
+        metalness: 0.04,
+        polygonOffset: true,
+        polygonOffsetFactor: polyFactor,
+        polygonOffsetUnits: polyFactor,
+      }) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.1, 0.86, 0.05, tintHex);
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = polyFactor;
+    mat.polygonOffsetUnits = polyFactor;
+    return mat;
+  };
 
   // 1. Expansive Sunlit Meadow Ground (190×190 so horizon is lush beyond 130×130 walls)
+  // Uses seamless pixel-art meadow-grass.jpeg at ~4.3 units per 512×512 tile
   const grassMat =
-    envManual.createTiledMaterial('ground', 'meadow-grass', 48, 48, {
+    envManual.createTiledMaterial('ground', 'meadow-grass', 44, 44, {
       roughness: 0.94,
       metalness: 0.02,
     }) ?? makeTilesetMaterial(assets.env.grassTileset, 0.06, 0.94, 0.02);
@@ -89,99 +123,125 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   ground.receiveShadow = true;
   zg.add(ground);
 
-  // 2. Grand Cobblestone Roads & Open District Courtyards
+  // Subtle dirt footpath & border transition helper (uses seamless dirt-path.jpeg)
+  const makeDirtForSize = (
+    w: number,
+    d: number,
+    tintHex?: string,
+    polyFactor = -1,
+  ): THREE.MeshStandardMaterial => {
+    const mat =
+      envManual.createTiledMaterial('ground', 'dirt-path', w / 4.2, d / 4.2, {
+        tintHex,
+        roughness: 0.95,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: polyFactor,
+        polygonOffsetUnits: polyFactor,
+      }) ?? makeTilesetMaterial(assets.env.dirtArenaTileset, 0.08, 0.95, 0.02, tintHex);
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = polyFactor;
+    mat.polygonOffsetUnits = polyFactor;
+    return mat;
+  };
+
+  // Helper: lays a flat pixel-art road/border plane at y = 0.015 with polygonOffset (zero Z-fighting)
+  const addFlatRoadRect = (
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    mat: THREE.MeshStandardMaterial,
+    y = 0.015,
+    rotY = 0,
+    renderOrder = 1,
+  ): THREE.Mesh => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    m.rotation.order = 'YXZ';
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.y = rotY;
+    m.position.set(x, y, z);
+    m.receiveShadow = true;
+    m.renderOrder = renderOrder;
+    zg.add(m);
+    return m;
+  };
+
+  const addFlatRoadDisc = (
+    x: number,
+    z: number,
+    radius: number,
+    mat: THREE.MeshStandardMaterial,
+    y = 0.015,
+    segments = 32,
+    renderOrder = 2,
+  ): THREE.Mesh => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(radius, segments), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, y, z);
+    m.receiveShadow = true;
+    m.renderOrder = renderOrder;
+    zg.add(m);
+    return m;
+  };
+
+  // 2. Grand Cobblestone Roads & Open District Courtyards (cleanly layered at y = 0.015 + polygonOffset)
   const stoneMat =
     envManual.createTiledMaterial('buildings', 'stone-wall', 2, 2, {
       roughness: 0.84,
       metalness: 0.06,
     }) ?? makeTilesetMaterial(assets.env.pillarTileset, 0.11, 0.84, 0.08);
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#6e4424', roughness: 0.88 });
-  const timberMat = new THREE.MeshStandardMaterial({ color: '#462916', roughness: 0.9 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#e6b85c', roughness: 0.35, metalness: 0.65 });
 
-  // Main N-S Avenue (splits gracefully around South-Central Guild Hall at z = 34)
-  const roadNorth = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.06, 78), makeCobbleForSize(7.6, 78));
-  roadNorth.position.set(0, 0.03, -24);
-  roadNorth.receiveShadow = true;
-  zg.add(roadNorth);
+  // Subtle dirt border shoulders framing the 4 Cardinal Avenues & Diagonal Promenades (polygonOffset -1)
+  addFlatRoadRect(0, -24, 9.4, 79.5, makeDirtForSize(9.4, 79.5, '#cbb99d', -1), 0.015, 0, 1);
+  addFlatRoadRect(0, 52, 9.4, 23.5, makeDirtForSize(9.4, 23.5, '#cbb99d', -1), 0.015, 0, 1);
+  addFlatRoadRect(0, 0, 127.5, 9.4, makeDirtForSize(127.5, 9.4, '#cbb99d', -1), 0.015, 0, 1);
+  addFlatRoadRect(-14, -10, 6.6, 35, makeDirtForSize(6.6, 35, '#cbb99d', -1), 0.015, Math.atan2(-26, -18), 1);
+  addFlatRoadRect(14, -10, 6.6, 35, makeDirtForSize(6.6, 35, '#cbb99d', -1), 0.015, Math.atan2(26, -18), 1);
 
-  const roadSouthGate = new THREE.Mesh(
-    new THREE.BoxGeometry(7.6, 0.06, 22),
-    makeCobbleForSize(7.6, 22),
-  );
-  roadSouthGate.position.set(0, 0.03, 52);
-  roadSouthGate.receiveShadow = true;
-  zg.add(roadSouthGate);
+  // Main N-S Cardinal Avenue (North Gate -> Central Plaza -> Guild Hall bypass -> South Gate)
+  addFlatRoadRect(0, -24, 7.6, 78, makeCobbleForSize(7.6, 78, undefined, -2), 0.015, 0, 2);
+  addFlatRoadRect(0, 52, 7.6, 22, makeCobbleForSize(7.6, 22, undefined, -2), 0.015, 0, 2);
 
   // Courtyard bypass walkways around Guild Hall connecting plaza -> South Gate
-  const bypassCobbleMat = makeCobbleForSize(4.4, 30);
+  const bypassCobbleMat = makeCobbleForSize(4.4, 30, undefined, -2);
   for (const sx of [-11.5, 11.5]) {
-    const bypass = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 30), bypassCobbleMat);
-    bypass.position.set(sx, 0.03, 33);
-    bypass.receiveShadow = true;
-    zg.add(bypass);
+    addFlatRoadRect(sx, 33, 4.4, 30, bypassCobbleMat, 0.015, 0, 2);
   }
-  const guildLinkSouth = new THREE.Mesh(
-    new THREE.BoxGeometry(27.4, 0.06, 4.4),
-    makeCobbleForSize(27.4, 4.4),
-  );
-  guildLinkSouth.position.set(0, 0.03, 45.5);
-  guildLinkSouth.receiveShadow = true;
-  zg.add(guildLinkSouth);
+  addFlatRoadRect(0, 45.5, 27.4, 4.4, makeCobbleForSize(27.4, 4.4, undefined, -2), 0.015, 0, 2);
 
-  // Main E-W Avenue
-  const roadEW = new THREE.Mesh(new THREE.BoxGeometry(126, 0.06, 7.6), makeCobbleForSize(126, 7.6));
-  roadEW.position.set(0, 0.03, 0);
-  roadEW.receiveShadow = true;
-  zg.add(roadEW);
+  // Main E-W Cardinal Avenue (West Gate <-> Central Plaza <-> East Gate)
+  addFlatRoadRect(0, 0, 126, 7.6, makeCobbleForSize(126, 7.6, undefined, -2), 0.015, 0, 2);
 
   // Diagonal Cobblestone Promenades linking Central Plaza to NW Market Square & NE Blacksmith Quarter
-  const diagCobbleMat = makeCobbleForSize(5.2, 34);
-  const diagNW = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.055, 34), diagCobbleMat);
-  diagNW.position.set(-14, 0.028, -10);
-  diagNW.rotation.y = Math.atan2(-26, -18);
-  diagNW.receiveShadow = true;
-  zg.add(diagNW);
+  const diagCobbleMat = makeCobbleForSize(5.2, 34, undefined, -2);
+  addFlatRoadRect(-14, -10, 5.2, 34, diagCobbleMat, 0.015, Math.atan2(-26, -18), 2);
+  addFlatRoadRect(14, -10, 5.2, 34, diagCobbleMat, 0.015, Math.atan2(26, -18), 2);
 
-  const diagNE = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.055, 34), diagCobbleMat);
-  diagNE.position.set(14, 0.028, -10);
-  diagNE.rotation.y = Math.atan2(26, -18);
-  diagNE.receiveShadow = true;
-  zg.add(diagNE);
+  // Cozy dirt garden footpaths branching from main avenues to peripheral Tavern, Inn, and Cottages
+  const townDirtPaths: Array<[number, number, number, number]> = [
+    [-21.5, 22, 18.5, 3.6], // West path to Sanctuary Tavern
+    [21.5, 22, 18.5, 3.6], // East path to Inn
+    [-35, -31, 3.4, 14], // NW Cottage lane from Market Square
+    [35, -31, 3.4, 14], // NE Cottage lane from Blacksmith Quarter
+  ];
+  for (const [px, pz, pw, pd] of townDirtPaths) {
+    addFlatRoadRect(px, pz, pw, pd, makeDirtForSize(pw, pd, undefined, -1), 0.015, 0, 1);
+  }
 
-  // District Paved Courtyards
-  const marketPlaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(11.5, 12.2, 0.07, 20),
-    makeCobbleForSize(23, 23, '#f6e7cc'),
-  );
-  marketPlaza.position.set(-26, 0.035, -20);
-  marketPlaza.receiveShadow = true;
-  zg.add(marketPlaza);
+  // District Paved Courtyards with dirt border transitions
+  addFlatRoadDisc(-26, -20, 13.0, makeDirtForSize(26, 26, '#cbb99d', -1), 0.015, 28, 1);
+  addFlatRoadDisc(-26, -20, 11.8, makeCobbleForSize(24, 24, '#f6e7cc', -3), 0.015, 28, 3);
 
-  const forgePlaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(11.5, 12.2, 0.07, 20),
-    makeCobbleForSize(23, 23),
-  );
-  forgePlaza.position.set(26, 0.035, -20);
-  forgePlaza.receiveShadow = true;
-  zg.add(forgePlaza);
+  addFlatRoadDisc(26, -20, 13.0, makeDirtForSize(26, 26, '#cbb99d', -1), 0.015, 28, 1);
+  addFlatRoadDisc(26, -20, 11.8, makeCobbleForSize(24, 24, undefined, -3), 0.015, 28, 3);
 
-  const guildPlaza = new THREE.Mesh(
-    new THREE.BoxGeometry(22, 0.07, 16),
-    makeCobbleForSize(22, 16, '#f6e7cc'),
-  );
-  guildPlaza.position.set(0, 0.035, 22);
-  guildPlaza.receiveShadow = true;
-  zg.add(guildPlaza);
+  addFlatRoadRect(0, 22, 23.8, 17.8, makeDirtForSize(24, 18, '#cbb99d', -1), 0.015, 0, 1);
+  addFlatRoadRect(0, 22, 22, 16, makeCobbleForSize(22, 16, '#f6e7cc', -3), 0.015, 0, 3);
 
-  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0)
-  const grandPlaza = new THREE.Mesh(
-    new THREE.CylinderGeometry(16.8, 17.6, 0.09, 32),
-    makeCobbleForSize(34, 34, '#f6e7cc'),
-  );
-  grandPlaza.position.set(0, 0.048, 0);
-  grandPlaza.receiveShadow = true;
-  zg.add(grandPlaza);
+  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0) with stone/dirt border transition at y = 0.015
+  addFlatRoadDisc(0, 0, 18.5, makeDirtForSize(37, 37, '#cbb99d', -1), 0.015, 36, 1);
+  addFlatRoadDisc(0, 0, 17.2, makeCobbleForSize(34, 34, '#f6e7cc', -4), 0.015, 36, 4);
 
   const arcaneRingMat = new THREE.MeshBasicMaterial({
     map: assets.vfx.arcaneCircle,
@@ -190,59 +250,70 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     opacity: 0.24,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
   });
   ctx.setArcaneRingMat(arcaneRingMat);
   const plazaRing = new THREE.Mesh(new THREE.PlaneGeometry(17.2, 17.2), arcaneRingMat);
   plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.y = 0.1;
+  plazaRing.position.y = 0.03;
+  plazaRing.renderOrder = 5;
   zg.add(plazaRing);
 
-  // Grand 3-Tier Stone Fountain at (0, 0) — 3D architectural centerpiece wrapped with stone-wall pixel texture
-  const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.55, 0.68, 16), stoneMat);
-  basinOuter.position.set(0, 0.36, 0);
-  basinOuter.castShadow = true;
-  basinOuter.receiveShadow = true;
-  zg.add(basinOuter);
+  // Grand 3-Tier Stone Fountain at (0, 0) — 3D Pixel-Splat architectural centerpiece + PixelFX water/fountain & ripples
+  const fountainSplat = pixelSplatLibrary.spawn('grand-fountain', {
+    x: 0,
+    y: 0.02,
+    z: 0,
+  });
+  zg.add(fountainSplat);
 
+  // Subtle animated water shimmer disc nested inside the lower Pixel-Splat basin
   const fountainWaterMat = new THREE.MeshBasicMaterial({
     color: '#5cdfff',
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.36,
+    depthWrite: false,
   });
   ctx.setFountainWaterMat(fountainWaterMat);
-  const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(2.82, 20), fountainWaterMat);
+  const waterDisc = new THREE.Mesh(new THREE.CircleGeometry(2.74, 24), fountainWaterMat);
   waterDisc.rotation.x = -Math.PI / 2;
-  waterDisc.position.set(0, 0.72, 0);
+  waterDisc.position.set(0, 0.78, 0);
   zg.add(waterDisc);
 
-  const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 1.5, 12), stoneMat);
-  tier1.position.set(0, 1.15, 0);
-  tier1.castShadow = true;
-  zg.add(tier1);
+  // Authentic `pixelfx` animated water/ripples + water/fountain spray atop the 3D Pixel-Splat fountain
+  ctx.addAmbientPixelFx(zg, 'water/ripples', {
+    variant: 'fountain',
+    x: 0,
+    y: 0.8,
+    z: 0,
+    worldHeight: 4.8,
+    mode: 'ground',
+    fps: 12,
+    opacity: 0.85,
+    bakeOpts: { palette: CLASS_FX_PALETTES.waterSparkle, fps: 12, maxFrames: 16 },
+  });
+  ctx.addAmbientPixelFx(zg, 'water/fountain', {
+    variant: 'town-fountain-jet',
+    x: 0,
+    y: 1.55,
+    z: 0,
+    worldHeight: 3.1,
+    mode: 'billboard',
+    fps: 12,
+    opacity: 0.95,
+    bakeOpts: {
+      palette: CLASS_FX_PALETTES.waterSparkle,
+      fps: 12,
+      maxFrames: 18,
+      cropBottomPx: 26,
+    },
+  });
 
-  const midBowl = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 0.85, 0.38, 14), stoneMat);
-  midBowl.position.set(0, 1.95, 0);
-  midBowl.castShadow = true;
-  zg.add(midBowl);
+  obstacles.push({ x: 0, z: 0, radius: 3.55 });
 
-  const midWater = new THREE.Mesh(new THREE.CircleGeometry(1.25, 16), fountainWaterMat);
-  midWater.rotation.x = -Math.PI / 2;
-  midWater.position.set(0, 2.15, 0);
-  zg.add(midWater);
-
-  const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.25, 10), stoneMat);
-  tier2.position.set(0, 2.75, 0);
-  tier2.castShadow = true;
-  zg.add(tier2);
-
-  const crestOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), goldMat);
-  crestOrb.position.set(0, 3.65, 0);
-  crestOrb.castShadow = true;
-  zg.add(crestOrb);
-
-  obstacles.push({ x: 0, z: 0, radius: 3.45 });
-
-  // Fountain Splash Droplets (animated points)
+  // Fountain Splash Droplets (animated points complementing PixelFX spray)
   const splashCount = 34;
   const splashPos = new Float32Array(splashCount * 3);
   const splashBase = new Float32Array(splashCount * 3);
@@ -272,16 +343,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   zg.add(splashPts);
   ctx.addAnimatedParticles(splashPts, splashBase, 'splash');
 
-  // 8 Wooden/Stone Idling Benches & 4 Lush Flowerbeds around the Grand Plaza
-  const leafMat = new THREE.MeshStandardMaterial({ color: '#3b8c47', roughness: 0.9 });
-  const flowerColors = ['#ff6b8b', '#ffd859', '#7ad8ff', '#ff9f6b'];
-  const benchTemplate = envManual.createSharedSpriteTemplate({
-    category: 'props',
-    name: 'wooden-bench',
-    baseHeight: 1.5,
-    baseShadowRadius: 0.9,
-    shadowOpacity: 0.32,
-  });
+  // 8 Sculpted 3D Pixel-Splat Wrought-Iron & Oak Benches ringing the Grand Plaza
   const benchAngles = [
     Math.PI * 0.18,
     Math.PI * 0.32,
@@ -295,101 +357,47 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   benchAngles.forEach((ang) => {
     const bx = Math.cos(ang) * 9.8;
     const bz = Math.sin(ang) * 9.8;
-    if (benchTemplate) {
-      // Face inward toward the central plaza fountain (0, 0)
-      const facingInwardYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
-      const built = benchTemplate.spawn(bx, bz, 1.0, 0.09, facingInwardYaw);
-      zg.add(built.mesh);
-      if (built.shadowMesh) zg.add(built.shadowMesh);
-      ctx.billboardProps.push(built.mesh);
-      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
-    } else {
-      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.34, 0.58), woodMat);
-      seat.position.set(bx, 0.34, bz);
-      seat.rotation.y = -ang + Math.PI / 2;
-      seat.castShadow = true;
-      seat.receiveShadow = true;
-      zg.add(seat);
-
-      const back = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.42, 0.14), timberMat);
-      back.position.set(bx + Math.cos(ang) * 0.24, 0.65, bz + Math.sin(ang) * 0.24);
-      back.rotation.y = -ang + Math.PI / 2;
-      back.castShadow = true;
-      zg.add(back);
-    }
-    obstacles.push({ x: bx, z: bz, radius: 0.75 });
+    // Bench front faces +Z in local space; orient each bench inward toward the central fountain (0, 0)
+    const facingInwardYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
+    const benchSplat = pixelSplatLibrary.spawn('wooden-bench', {
+      x: bx,
+      y: 0.02,
+      z: bz,
+      rotY: facingInwardYaw,
+    });
+    zg.add(benchSplat);
+    obstacles.push({ x: bx, z: bz, radius: 0.85 });
   });
 
-  const flowerbedTemplate = envManual.createSharedSpriteTemplate({
-    category: 'plants',
-    name: 'flowerbed',
-    baseHeight: 2.1,
-    baseShadowRadius: 1.75,
-    shadowOpacity: 0.3,
-  });
+  // 4 Sculpted 3D Pixel-Splat Stone Planter Flowerbeds around the Grand Plaza
+  const flowerbedIds: readonly PixelSplatPropId[] = [
+    'flowerbed-rose',
+    'flowerbed-gold',
+    'flowerbed-azure',
+    'flowerbed-coral',
+  ];
   const flowerAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
   flowerAngles.forEach((ang, idx) => {
     const fx = Math.cos(ang) * 13.4;
     const fz = Math.sin(ang) * 13.4;
-    if (flowerbedTemplate) {
-      const facingYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
-      const built = flowerbedTemplate.spawn(fx, fz, 1.0, 0.09, facingYaw);
-      zg.add(built.mesh);
-      if (built.shadowMesh) zg.add(built.shadowMesh);
-      ctx.billboardProps.push(built.mesh);
-      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
-    } else {
-      const bed = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.05, 0.38, 8), stoneMat);
-      bed.position.set(fx, 0.19, fz);
-      bed.receiveShadow = true;
-      zg.add(bed);
-      const bush = new THREE.Mesh(new THREE.CylinderGeometry(1.62, 1.72, 0.24, 8), leafMat);
-      bush.position.set(fx, 0.44, fz);
-      zg.add(bush);
-      const petals = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.3, 1.4, 0.16, 8),
-        new THREE.MeshBasicMaterial({ color: flowerColors[idx % flowerColors.length] }),
-      );
-      petals.position.set(fx, 0.58, fz);
-      zg.add(petals);
-    }
+    const bedSplat = pixelSplatLibrary.spawn(flowerbedIds[idx % flowerbedIds.length], {
+      x: fx,
+      y: 0.02,
+      z: fz,
+      rotY: ang,
+    });
+    zg.add(bedSplat);
     obstacles.push({ x: fx, z: fz, radius: 1.95 });
   });
 
-  // Directional Wooden Signpost near Grand Plaza edge (faces SW toward main plaza & south terrace)
-  const manualSign = envManual.createBillboardSprite({
-    category: 'props',
-    name: 'signpost',
+  // 3D Pixel-Splat Wayfinding Signpost near Grand Plaza edge
+  const signSplat = pixelSplatLibrary.spawn('signpost', {
     x: 6.2,
+    y: 0.02,
     z: 6.2,
-    worldHeight: 2.35,
-    worldFacingYaw: -Math.PI * 0.25,
-    yOffset: 0.09,
-    shadowRadius: 0.65,
-    shadowOpacity: 0.32,
+    rotY: -Math.PI * 0.25,
   });
-  if (manualSign) {
-    zg.add(manualSign.mesh);
-    if (manualSign.shadowMesh) zg.add(manualSign.shadowMesh);
-    ctx.billboardProps.push(manualSign.mesh);
-    if (manualSign.directional) ctx.directionalEnvSprites.push(manualSign.directional);
-  } else {
-    const signGeo = new THREE.PlaneGeometry(1.95, 2.35);
-    signGeo.translate(0, 1.15, 0);
-    const signMesh = new THREE.Mesh(
-      signGeo,
-      new THREE.MeshStandardMaterial({
-        map: assets.env.woodenSignpost,
-        alphaTest: 0.5,
-        side: THREE.DoubleSide,
-        roughness: 0.9,
-      }),
-    );
-    signMesh.position.set(6.2, 0.05, 6.2);
-    signMesh.castShadow = true;
-    zg.add(signMesh);
-    ctx.billboardProps.push(signMesh);
-  }
+  zg.add(signSplat);
   obstacles.push({ x: 6.2, z: 6.2, radius: 0.45 });
 
   // Warm Streetlamps framing the Grand Plaza & Main Avenues
@@ -410,81 +418,43 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   lampCoords.forEach(([lx, lz], i) => ctx.addLanternPost(zg, lx, lz, i, true));
 
   // 4. NORTH-WEST MARKET SQUARE — MERCHANT ELARA AT (-26, 0.08, -18)
-  // Open-front market stalls behind/west of Elara so she is 100% unobstructed from every angle
-  const marketStallTemplate = envManual.createSharedSpriteTemplate({
-    category: 'props',
-    name: 'market-stall',
-    baseHeight: 3.7,
-    baseShadowRadius: 2.2,
-    shadowOpacity: 0.34,
-  });
+  // 3D Pixel-Splat open-front market stalls behind/west of Elara with counter wares & striped awnings
   const placeMarketStall = (
     sx: number,
     sz: number,
     rotY: number,
-    canopyA: string,
-    canopyB: string,
+    propId: PixelSplatPropId,
     label?: string,
   ) => {
-    if (marketStallTemplate) {
-      const built = marketStallTemplate.spawn(sx, sz, 1.0, 0.07, rotY);
-      zg.add(built.mesh);
-      if (built.shadowMesh) zg.add(built.shadowMesh);
-      ctx.billboardProps.push(built.mesh);
-      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
-      boxObstacles.push({ minX: sx - 2.4, maxX: sx + 2.4, minZ: sz - 1.3, maxZ: sz + 1.3 });
-      if (label) {
-        minimapBuildings.push({ x: sx, z: sz, w: 6.5, d: 3.4, color: '#39a37d', label });
-      }
-      return;
+    const stallSplat = pixelSplatLibrary.spawn(propId, {
+      x: sx,
+      y: 0.02,
+      z: sz,
+      rotY,
+    });
+    zg.add(stallSplat);
+    boxObstacles.push({ minX: sx - 2.4, maxX: sx + 2.4, minZ: sz - 1.3, maxZ: sz + 1.3 });
+    if (label) {
+      minimapBuildings.push({ x: sx, z: sz, w: 6.5, d: 3.4, color: '#39a37d', label });
     }
-    addMarketStall(zg, sx, sz, rotY, canopyA, canopyB, woodMat, boxObstacles, minimapBuildings, label);
   };
-  placeMarketStall(-26, -26.5, 0, '#c93838', '#f5ebd6', 'Market');
-  placeMarketStall(-34.2, -21.5, Math.PI * 0.35, '#258567', '#f5ebd6');
-  placeMarketStall(-17.8, -24.5, -Math.PI * 0.22, '#c98828', '#f5ebd6');
+  placeMarketStall(-26, -26.5, 0, 'market-stall-crimson', 'Market');
+  placeMarketStall(-34.2, -21.5, Math.PI * 0.35, 'market-stall-emerald');
+  placeMarketStall(-17.8, -24.5, -Math.PI * 0.22, 'market-stall-gold');
 
-  // Market supply crates & barrels flanking the stalls
-  const crateBarrelTemplate = envManual.createSharedSpriteTemplate({
-    category: 'props',
-    name: 'crate-barrel',
-    baseHeight: 1.45,
-    baseShadowRadius: 0.75,
-    shadowOpacity: 0.32,
-  });
-  const crateMat = new THREE.MeshStandardMaterial({ color: '#8a5a30', roughness: 0.86 });
-  const barrelMat = new THREE.MeshStandardMaterial({ color: '#5c361d', roughness: 0.84 });
-  const marketProps: Array<[number, number, 'crate' | 'barrel']> = [
-    [-31.2, -16.8, 'crate'],
-    [-32.3, -17.6, 'barrel'],
-    [-20.6, -21.2, 'crate'],
-    [-21.8, -22.2, 'barrel'],
+  // 3D Pixel-Splat Cargo Crates & Oak Barrels flanking the Market Square & Tavern
+  const marketProps: Array<[number, number, 'wooden-crate' | 'oak-barrel', number]> = [
+    [-31.2, -16.8, 'wooden-crate', 0.22],
+    [-32.3, -17.6, 'oak-barrel', 0.8],
+    [-20.6, -21.2, 'wooden-crate', -0.35],
+    [-21.8, -22.2, 'oak-barrel', 1.4],
+    [-29.8, 19.6, 'oak-barrel', 0.5],
+    [-29.6, 20.8, 'wooden-crate', 0.15],
   ];
-  marketProps.forEach(([px, pz, kind], idx) => {
-    if (crateBarrelTemplate) {
-      const built = crateBarrelTemplate.spawn(
-        px,
-        pz,
-        kind === 'crate' ? 1.0 : 0.92,
-        0.07,
-        idx * 1.25,
-      );
-      zg.add(built.mesh);
-      if (built.shadowMesh) zg.add(built.shadowMesh);
-      ctx.billboardProps.push(built.mesh);
-      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
-    } else {
-      const m =
-        kind === 'crate'
-          ? new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.95), crateMat)
-          : new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.95, 10), barrelMat);
-      m.position.set(px, 0.45, pz);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      zg.add(m);
-    }
-    obstacles.push({ x: px, z: pz, radius: 0.55 });
-  });
+  for (const [px, pz, propId, rotY] of marketProps) {
+    zg.add(pixelSplatLibrary.spawn(propId, { x: px, y: 0.02, z: pz, rotY }));
+    obstacles.push({ x: px, z: pz, radius: 0.58 });
+  }
 
   // 5. NORTH-EAST BLACKSMITH QUARTER — BLACKSMITH DORAN AT (+26, 0.08, -18)
   addTownHouse(ctx, {
@@ -502,45 +472,49 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     hasChimney: true,
   });
 
-  // Glowing Forge Furnace & Quenching Trough beside the Smithy
-  const furnace = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 2.1), stoneMat);
-  furnace.position.set(32.5, 1.2, -21.5);
-  furnace.castShadow = true;
-  zg.add(furnace);
-  const fireMouth = new THREE.Mesh(
-    new THREE.BoxGeometry(1.1, 0.85, 0.2),
-    new THREE.MeshBasicMaterial({ color: '#ff902b' }),
-  );
-  fireMouth.position.set(32.5, 0.85, -20.42);
-  zg.add(fireMouth);
+  // 3D Pixel-Splat Arched Stone Forge Furnace + Roaring `pixelfx` fire/brazier Forge Flame!
+  zg.add(pixelSplatLibrary.spawn('forge-furnace', { x: 32.5, y: 0.02, z: -21.5 }));
+  ctx.addAmbientPixelFx(zg, 'fire/brazier', {
+    variant: 'brazier-fire',
+    x: 32.5,
+    y: 0.65,
+    z: -20.52,
+    worldHeight: 1.75,
+    mode: 'billboard',
+    fps: 14,
+    phase: 0.4,
+    bakeOpts: {
+      palette: CLASS_FX_PALETTES.crimsonFire,
+      fps: 14,
+      maxFrames: 18,
+      cropBottomPx: 25,
+    },
+  });
   const forgeGlow = new THREE.PointLight('#ff8828', 5.2, 16, 1.5);
   forgeGlow.position.set(31.4, 2.0, -19.5);
   zg.add(forgeGlow);
   ctx.lanterns.push({
-    glassMat: new THREE.MeshStandardMaterial({
-      color: '#ffaa44',
-      emissive: new THREE.Color('#ff7b1c'),
-      emissiveIntensity: 1.4,
-    }),
     light: forgeGlow,
     phase: 0.8,
     alwaysWarm: true,
   });
   obstacles.push({ x: 32.5, z: -21.5, radius: 1.55 });
 
-  // Water quenching trough & weapon rack
-  const trough = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.72, 1.0), woodMat);
-  trough.position.set(21.4, 0.36, -21.2);
-  trough.castShadow = true;
-  zg.add(trough);
-  const troughWater = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.7, 0.7),
-    new THREE.MeshBasicMaterial({ color: '#45b8e6' }),
-  );
-  troughWater.rotation.x = -Math.PI / 2;
-  troughWater.position.set(21.4, 0.73, -21.2);
-  zg.add(troughWater);
+  // 3D Pixel-Splat Blacksmith Forge Anvil on Oak Stump right beside Blacksmith Doran!
+  zg.add(pixelSplatLibrary.spawn('forge-anvil', { x: 28.6, y: 0.02, z: -19.2, rotY: -0.52 }));
+  obstacles.push({ x: 28.6, z: -19.2, radius: 0.78 });
+
+  // 3D Pixel-Splat Water Quenching Trough & Armory Weapon Rack + Forge Supplies
+  zg.add(pixelSplatLibrary.spawn('quenching-trough', { x: 21.4, y: 0.02, z: -21.2, rotY: 0.18 }));
   obstacles.push({ x: 21.4, z: -21.2, radius: 1.05 });
+
+  zg.add(pixelSplatLibrary.spawn('weapon-rack', { x: 23.8, y: 0.02, z: -23.6, rotY: 0.22 }));
+  obstacles.push({ x: 23.8, z: -23.6, radius: 0.92 });
+
+  zg.add(pixelSplatLibrary.spawn('oak-barrel', { x: 31.4, y: 0.02, z: -17.2, rotY: 0.4 }));
+  obstacles.push({ x: 31.4, z: -17.2, radius: 0.56 });
+  zg.add(pixelSplatLibrary.spawn('wooden-crate', { x: 21.5, y: 0.02, z: -18.4, rotY: -0.25 }));
+  obstacles.push({ x: 21.5, z: -18.4, radius: 0.58 });
 
   // Rising Forge Ember Particles
   const emberCount = 26;
@@ -594,19 +568,8 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     zg.add(step);
   }
 
-  // Quest Notice Board on the west edge of the Guild Courtyard
-  const boardPostL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.2, 0.22), timberMat);
-  boardPostL.position.set(-6.4, 1.1, 24.5);
-  const boardPostR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.2, 0.22), timberMat);
-  boardPostR.position.set(-4.4, 1.1, 24.5);
-  const boardPanel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.35, 0.16), woodMat);
-  boardPanel.position.set(-5.4, 1.55, 24.5);
-  const parchment = new THREE.Mesh(
-    new THREE.BoxGeometry(1.85, 0.95, 0.18),
-    new THREE.MeshBasicMaterial({ color: '#f4e2b8' }),
-  );
-  parchment.position.set(-5.4, 1.55, 24.5);
-  zg.add(boardPostL, boardPostR, boardPanel, parchment);
+  // 3D Pixel-Splat Quest Notice Board on the west edge of the Guild Courtyard
+  zg.add(pixelSplatLibrary.spawn('notice-board', { x: -5.4, y: 0.02, z: 24.5, rotY: 0.12 }));
   obstacles.push({ x: -5.4, z: 24.5, radius: 1.25 });
 
   // 7. SCENIC PERIPHERY: SANCTUARY TAVERN/INN & COZY HALF-TIMBERED HOUSES
@@ -811,58 +774,6 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
       ctx.swayingFoliage.push({ mesh: m, phase: tx * 0.4, amp: 0.016 });
       obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
     }
-  }
-}
-
-function addMarketStall(
-  zg: THREE.Group,
-  x: number,
-  z: number,
-  rotY: number,
-  canopyColorA: string,
-  canopyColorB: string,
-  woodMat: THREE.Material,
-  boxObstacles: BoxObstacle[],
-  minimapBuildings: MinimapBuildingRect[],
-  label?: string,
-): void {
-  const g = new THREE.Group();
-  g.position.set(x, 0, z);
-  g.rotation.y = rotY;
-
-  const counter = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.05, 1.7), woodMat);
-  counter.position.set(0, 0.54, 0);
-  counter.castShadow = true;
-  counter.receiveShadow = true;
-  g.add(counter);
-
-  for (const px of [-2.1, 2.1]) {
-    for (const pz of [-0.75, 0.75]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.65, 0.18), woodMat);
-      post.position.set(px, 1.35, pz);
-      g.add(post);
-    }
-  }
-
-  // Striped colorful awning roof
-  const stripes = 5;
-  const stripeW = 5.0 / stripes;
-  for (let i = 0; i < stripes; i++) {
-    const mat = new THREE.MeshStandardMaterial({
-      color: i % 2 === 0 ? canopyColorA : canopyColorB,
-      roughness: 0.72,
-    });
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(stripeW, 0.16, 2.45), mat);
-    strip.position.set(-2.5 + stripeW * (i + 0.5), 2.72, 0);
-    strip.rotation.x = 0.15;
-    strip.castShadow = true;
-    g.add(strip);
-  }
-
-  zg.add(g);
-  boxObstacles.push({ minX: x - 2.4, maxX: x + 2.4, minZ: z - 1.3, maxZ: z + 1.3 });
-  if (label) {
-    minimapBuildings.push({ x, z, w: 6.5, d: 3.4, color: '#39a37d', label });
   }
 }
 

@@ -17,6 +17,7 @@ import {
   type PBRPixelTileset,
 } from './EnvironmentTexturePainter';
 import { generateVfxAssets, type VfxAssets } from './VfxTexturePainter';
+import { pixelFxManager } from '../vfx/PixelFxManager';
 import { EnvironmentAssetLoader } from '../world/EnvironmentAssetLoader';
 import type { JobType } from '../systems/SkillsSystem';
 import {
@@ -152,6 +153,7 @@ export async function loadGameAssets(callbacks?: AssetLoadCallbacks): Promise<Ga
   }
 
   callbacks?.onProceduralStart?.();
+  pixelFxManager.prewarmCore();
 
   return {
     sprites: {

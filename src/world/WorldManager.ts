@@ -1,11 +1,23 @@
 import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
+import {
+  CLASS_FX_PALETTES,
+  pixelFxManager,
+  type BakedPixelFxSheet,
+  type PixelFxBakeOptions,
+  type PixelFxId,
+} from '../vfx/PixelFxManager';
 import type { DayNightState } from '../systems/DayNightCycle';
 import {
   normalizeAngle,
   resolveEnvSpriteDirection8,
   type DirectionalEnvSprite,
 } from './EnvironmentAssetLoader';
+import {
+  isSharedPixelSplatMaterial,
+  syncPixelSplatDayNight,
+} from './PixelSplatEngine';
+import { pixelSplatLibrary } from './PixelSplatProps';
 import { buildGrandAetheriaTown } from './TownBuilder';
 
 export type PortalDirection = 'north' | 'east' | 'south' | 'west';
@@ -307,8 +319,16 @@ interface BrazierAnim {
   fireMesh: THREE.Mesh;
   fireMat: THREE.MeshBasicMaterial;
   fireTex: THREE.CanvasTexture;
-  coalMat?: THREE.MeshBasicMaterial;
+  fireSheet: BakedPixelFxSheet;
   light: THREE.PointLight;
+  phase: number;
+}
+
+interface AmbientPixelFxItem {
+  mesh: THREE.Mesh;
+  tex: THREE.CanvasTexture;
+  sheet: BakedPixelFxSheet;
+  fps: number;
   phase: number;
 }
 
@@ -332,8 +352,6 @@ interface FootprintItem {
   maxLife: number;
 }
 
-const COAL_OFF_COLOR = new THREE.Color('#2b2326');
-const COAL_LIT_COLOR = new THREE.Color('#ff8a2b');
 const LANTERN_GLASS_OFF = new THREE.Color('#5a677d');
 const LANTERN_GLASS_LIT = new THREE.Color('#ffd67a');
 
@@ -394,6 +412,7 @@ export class WorldManager {
   private readonly tmpCamForward = new THREE.Vector3();
   private swayingFoliage: Array<{ mesh: THREE.Mesh; phase: number; amp: number }> = [];
   private braziers: BrazierAnim[] = [];
+  private ambientPixelFx: AmbientPixelFxItem[] = [];
   private lanterns: LanternAnim[] = [];
   private pillarRuneMats: THREE.MeshBasicMaterial[] = [];
   private fountainWaterMat: THREE.MeshBasicMaterial | null = null;
@@ -465,6 +484,7 @@ export class WorldManager {
     this.lastEnvDirCamYaw = Number.NaN;
     this.swayingFoliage = [];
     this.braziers = [];
+    this.ambientPixelFx = [];
     this.lanterns = [];
     this.pillarRuneMats = [];
     this.animParticles = [];
@@ -496,6 +516,7 @@ export class WorldManager {
           this.animParticles.push({ pts, basePositions, kind });
         },
         addLanternPost: (g, lx, lz, idx, warm) => this.addLanternPost(g, lx, lz, idx, warm),
+        addAmbientPixelFx: (g, id, opts) => this.addAmbientPixelFx(g, id, opts),
       });
     } else if (zone.theme === 'meadow') {
       this.buildEmeraldMeadow(zg);
@@ -533,7 +554,7 @@ export class WorldManager {
   private buildEmeraldMeadow(zg: THREE.Group): void {
     const envManual = this.assets.envManual;
     const groundMat =
-      envManual.createTiledMaterial('ground', 'meadow-grass', 50, 50, {
+      envManual.createTiledMaterial('ground', 'meadow-grass', 46, 46, {
         roughness: 0.94,
         metalness: 0.02,
       }) ?? makeTilesetMaterial(this.assets.env.grassTileset, 0.07, 0.94, 0.02);
@@ -542,36 +563,61 @@ export class WorldManager {
     ground.receiveShadow = true;
     zg.add(ground);
 
-    // Winding Dirt Hunting Trails branching from South Town Gate
-    const makeDirtMat = (w: number, d: number) =>
-      envManual.createTiledMaterial('ground', 'dirt-path', w / 4.2, d / 4.2, {
-        roughness: 0.95,
-        metalness: 0.02,
-      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.08, 0.95, 0.02);
+    // Scenic Winding Dirt Hunting Trails branching from South Town Gate (y = 0.015 + polygonOffset)
+    const makeDirtMat = (w: number, d: number, polyFactor = -2) => {
+      const mat =
+        envManual.createTiledMaterial('ground', 'dirt-path', w / 4.2, d / 4.2, {
+          roughness: 0.95,
+          metalness: 0.02,
+          polygonOffset: true,
+          polygonOffsetFactor: polyFactor,
+          polygonOffsetUnits: polyFactor,
+        }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.08, 0.95, 0.02);
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = polyFactor;
+      mat.polygonOffsetUnits = polyFactor;
+      return mat;
+    };
 
-    const trailMain = new THREE.Mesh(
-      new THREE.BoxGeometry(6.8, 0.05, 118),
-      makeDirtMat(6.8, 118),
+    // Scenic winding main dirt road from South Portal (0, 62) -> Central Clearing -> North Meadow (-4, -54)
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [0, 63],
+        [-2.5, 42],
+        [4.5, 18],
+        [-3.0, -6],
+        [5.0, -30],
+        [-2.0, -54],
+      ],
+      6.6,
+      'dirt-path',
+      { tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
     );
-    trailMain.position.set(0, 0.025, 4);
-    trailMain.receiveShadow = true;
-    zg.add(trailMain);
-
-    const trailCross = new THREE.Mesh(
-      new THREE.BoxGeometry(88, 0.05, 5.6),
-      makeDirtMat(88, 5.6),
+    // Scenic winding cross-trail branching toward East Glade & West Meadow Pond overlook
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [-44, -14],
+        [-22, -4],
+        [0, -8],
+        [22, -12],
+        [44, -4],
+      ],
+      5.2,
+      'dirt-path',
+      { tileSize: 4.2, polyFactor: -1, renderOrder: 1 },
     );
-    trailCross.position.set(0, 0.025, -8);
-    trailCross.receiveShadow = true;
-    zg.add(trailCross);
 
     // Sparkling Meadow Pond with Reeds in West Clearing (-28, 10)
     const pondBank = new THREE.Mesh(
-      new THREE.CylinderGeometry(11.5, 12.6, 0.08, 22),
-      makeDirtMat(24, 24),
+      new THREE.CircleGeometry(12.2, 26),
+      makeDirtMat(24, 24, -1),
     );
-    pondBank.position.set(-28, 0.03, 10);
+    pondBank.rotation.x = -Math.PI / 2;
+    pondBank.position.set(-28, 0.015, 10);
     pondBank.receiveShadow = true;
+    pondBank.renderOrder = 1;
     zg.add(pondBank);
 
     this.fountainWaterMat = new THREE.MeshBasicMaterial({
@@ -583,6 +629,17 @@ export class WorldManager {
     pondWater.rotation.x = -Math.PI / 2;
     pondWater.position.set(-28, 0.09, 10);
     zg.add(pondWater);
+    this.addAmbientPixelFx(zg, 'water/ripples', {
+      variant: 'meadow-pond',
+      x: -28,
+      y: 0.11,
+      z: 10,
+      worldHeight: 11.5,
+      mode: 'ground',
+      fps: 10,
+      opacity: 0.78,
+      bakeOpts: { palette: CLASS_FX_PALETTES.waterSparkle, fps: 10, maxFrames: 16 },
+    });
     this.obstacles.push({ x: -28, z: 10, radius: 9.2 });
 
     // Pond-Edge Reeds ringing the shoreline (uses public/environment/plants/reeds.png if present)
@@ -631,34 +688,61 @@ export class WorldManager {
   private buildWhisperingWoods(zg: THREE.Group): void {
     const envManual = this.assets.envManual;
     const groundMat =
-      envManual.createTiledMaterial('ground', 'woods-floor', 50, 50, {
+      envManual.createTiledMaterial('ground', 'woods-floor', 46, 46, {
         roughness: 0.94,
         metalness: 0.02,
-      }) ?? makeTilesetMaterial(this.assets.env.grassTileset, 0.08, 0.94, 0.02, '#6d966d');
+      }) ??
+      envManual.createTiledMaterial('ground', 'meadow-grass', 46, 46, {
+        tintHex: '#6c9168',
+        roughness: 0.94,
+        metalness: 0.02,
+      }) ??
+      makeTilesetMaterial(this.assets.env.grassTileset, 0.08, 0.94, 0.02, '#6d966d');
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     zg.add(ground);
 
-    // Mossy Forest Path from West Town Gate to Deep Ancient Shrine
-    const makePathMat = (w: number, d: number) =>
-      envManual.createTiledMaterial('ground', ['stone-path', 'town-cobble'], w / 4.0, d / 4.0, {
-        tintHex: '#b8ccb4',
-        roughness: 0.88,
-        metalness: 0.04,
-      }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.88, 0.05, '#869982');
+    // Scenic Winding Dirt Forest Trail from West Town Gate (-62, 0) -> Central Ancient Shrine Clearing (10, 0) -> Deep Woods
+    const makePathMat = (w: number, d: number, polyFactor = -3) => {
+      const mat =
+        envManual.createTiledMaterial('ground', ['stone-path', 'town-cobble'], w / 4.0, d / 4.0, {
+          tintHex: '#b8ccb4',
+          roughness: 0.88,
+          metalness: 0.04,
+          polygonOffset: true,
+          polygonOffsetFactor: polyFactor,
+          polygonOffsetUnits: polyFactor,
+        }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.88, 0.05, '#869982');
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = polyFactor;
+      mat.polygonOffsetUnits = polyFactor;
+      return mat;
+    };
 
-    const pathEW = new THREE.Mesh(new THREE.BoxGeometry(114, 0.05, 6.4), makePathMat(114, 6.4));
-    pathEW.position.set(-4, 0.025, 0);
-    pathEW.receiveShadow = true;
-    zg.add(pathEW);
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [-62, 0],
+        [-42, -5.5],
+        [-18, 4.5],
+        [10, 0],
+        [34, -4.0],
+        [52, 2.0],
+      ],
+      7.2,
+      'dirt-path',
+      { tintHex: '#9ba388', tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
+    );
 
     const centralGlade = new THREE.Mesh(
-      new THREE.CylinderGeometry(16.5, 17.5, 0.08, 24),
-      makePathMat(34, 34),
+      new THREE.CircleGeometry(17.0, 28),
+      makePathMat(34, 34, -3),
     );
-    centralGlade.position.set(10, 0.04, 0);
+    centralGlade.rotation.x = -Math.PI / 2;
+    centralGlade.position.set(10, 0.015, 0);
     centralGlade.receiveShadow = true;
+    centralGlade.renderOrder = 3;
     zg.add(centralGlade);
 
     // Ancient Carved Rune Monoliths around the Central Woodland Shrine
@@ -806,39 +890,62 @@ export class WorldManager {
   private buildCrimsonRuins(zg: THREE.Group): void {
     const envManual = this.assets.envManual;
     const groundMat =
-      envManual.createTiledMaterial('ground', 'ruins-basalt', 50, 50, {
+      envManual.createTiledMaterial('ground', 'ruins-basalt', 46, 46, {
         roughness: 0.94,
         metalness: 0.04,
-      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.12, 0.94, 0.05, '#59423d');
+      }) ??
+      envManual.createTiledMaterial('ground', 'dirt-path', 46, 46, {
+        tintHex: '#73534b',
+        roughness: 0.94,
+        metalness: 0.04,
+      }) ??
+      makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.12, 0.94, 0.05, '#59423d');
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     zg.add(ground);
 
-    // Grand Circular Warlord Boss Arena at (0, 14) with Glowing Crimson Runes
-    const makeArenaMat = (w: number, d: number) =>
-      envManual.createTiledMaterial('ground', ['stone-path', 'ruins-basalt'], w / 4.2, d / 4.2, {
-        tintHex: '#8d7572',
-        roughness: 0.85,
-        metalness: 0.07,
-      }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.13, 0.85, 0.08, '#665350');
+    // Grand Circular Warlord Boss Arena at (0, 14) + Scenic Winding Ash-Dirt Approach from North Town Gate
+    const makeArenaMat = (w: number, d: number, polyFactor = -3) => {
+      const mat =
+        envManual.createTiledMaterial('ground', ['stone-path', 'ruins-basalt', 'town-cobble'], w / 4.2, d / 4.2, {
+          tintHex: '#8d7572',
+          roughness: 0.85,
+          metalness: 0.07,
+          polygonOffset: true,
+          polygonOffsetFactor: polyFactor,
+          polygonOffsetUnits: polyFactor,
+        }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.13, 0.85, 0.08, '#665350');
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = polyFactor;
+      mat.polygonOffsetUnits = polyFactor;
+      return mat;
+    };
+
+    // Scenic winding scorched dirt road from North Portal (0, -62) curving to Warlord Boss Arena (0, 14)
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [0, -62],
+        [-5.0, -44],
+        [4.8, -24],
+        [-2.8, -8],
+        [0, 14],
+      ],
+      7.2,
+      'dirt-path',
+      { tintHex: '#9c776e', tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
+    );
 
     const bossArena = new THREE.Mesh(
-      new THREE.CylinderGeometry(20, 21.5, 0.12, 28),
-      makeArenaMat(42, 42),
+      new THREE.CircleGeometry(21.0, 32),
+      makeArenaMat(42, 42, -3),
     );
-    bossArena.position.set(0, 0.06, 14);
+    bossArena.rotation.x = -Math.PI / 2;
+    bossArena.position.set(0, 0.015, 14);
     bossArena.receiveShadow = true;
+    bossArena.renderOrder = 3;
     zg.add(bossArena);
-
-    // Cracked Basalt Road from North Town Gate straight to the Boss Arena
-    const roadN = new THREE.Mesh(
-      new THREE.BoxGeometry(7.2, 0.06, 66),
-      makeArenaMat(7.2, 66),
-    );
-    roadN.position.set(0, 0.03, -32);
-    roadN.receiveShadow = true;
-    zg.add(roadN);
 
     this.arcaneRingMat = new THREE.MeshBasicMaterial({
       map: this.assets.vfx.arcaneCircle,
@@ -847,10 +954,14 @@ export class WorldManager {
       opacity: 0.42,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     const bossRune = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), this.arcaneRingMat);
     bossRune.rotation.x = -Math.PI / 2;
-    bossRune.position.set(0, 0.14, 14);
+    bossRune.position.set(0, 0.03, 14);
+    bossRune.renderOrder = 4;
     zg.add(bossRune);
 
     // Broken Stone Pillars & Ruined Wall Segments framing the Boss Arena & Stronghold
@@ -954,25 +1065,46 @@ export class WorldManager {
     ground.receiveShadow = true;
     zg.add(ground);
 
-    const makeRidgeMat = (w: number, d: number) =>
-      envManual.createTiledMaterial('ground', ['stone-path', 'highlands-rock'], w / 4.2, d / 4.2, {
-        tintHex: '#a5b2d6',
-        roughness: 0.9,
-        metalness: 0.05,
-      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.1, 0.9, 0.06, '#7f89a6');
+    const makeRidgeMat = (w: number, d: number, polyFactor = -3) => {
+      const mat =
+        envManual.createTiledMaterial('ground', ['stone-path', 'town-cobble', 'highlands-rock'], w / 4.2, d / 4.2, {
+          tintHex: '#a5b2d6',
+          roughness: 0.9,
+          metalness: 0.05,
+          polygonOffset: true,
+          polygonOffsetFactor: polyFactor,
+          polygonOffsetUnits: polyFactor,
+        }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.1, 0.9, 0.06, '#7f89a6');
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = polyFactor;
+      mat.polygonOffsetUnits = polyFactor;
+      return mat;
+    };
 
-    const roadE = new THREE.Mesh(new THREE.BoxGeometry(66, 0.06, 7.0), makeRidgeMat(66, 7.0));
-    roadE.position.set(32, 0.03, 0);
-    roadE.receiveShadow = true;
-    zg.add(roadE);
+    // Scenic winding highland dirt trail from East Portal (62, 0) curving into Highland Boss Sanctum (-18, 0)
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [62, 0],
+        [42, 5.2],
+        [20, -4.8],
+        [2, 3.2],
+        [-18, 0],
+      ],
+      6.8,
+      'dirt-path',
+      { tintHex: '#aeb7cf', tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
+    );
 
     // Highland Guardian Boss Sanctum Arena at (-18, 0)
     const sanctum = new THREE.Mesh(
-      new THREE.CylinderGeometry(20, 21.5, 0.12, 28),
-      makeRidgeMat(42, 42),
+      new THREE.CircleGeometry(21.0, 32),
+      makeRidgeMat(42, 42, -3),
     );
-    sanctum.position.set(-18, 0.06, 0);
+    sanctum.rotation.x = -Math.PI / 2;
+    sanctum.position.set(-18, 0.015, 0);
     sanctum.receiveShadow = true;
+    sanctum.renderOrder = 3;
     zg.add(sanctum);
 
     this.arcaneRingMat = new THREE.MeshBasicMaterial({
@@ -982,10 +1114,14 @@ export class WorldManager {
       opacity: 0.4,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     });
     const ring = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), this.arcaneRingMat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(-18, 0.14, 0);
+    ring.position.set(-18, 0.03, 0);
+    ring.renderOrder = 4;
     zg.add(ring);
 
     // Glowing Cyan & Amethyst Crystal Clusters across the Highlands
@@ -1341,49 +1477,21 @@ export class WorldManager {
     segments: number,
     rotY: number,
   ): void {
-    const manualFence = this.assets.envManual.createSharedSpriteTemplate({
-      category: 'props',
-      name: 'wooden-fence',
-      baseHeight: 1.45,
-      baseShadowRadius: 0.95,
-      shadowOpacity: 0.28,
-    });
-    if (manualFence) {
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-      const spriteCount = Math.max(1, segments - 1);
-      for (let i = 0; i < spriteCount; i++) {
-        const localX = (i - (spriteCount - 1) * 0.5) * 2.4;
-        const wx = startX + localX * cosR;
-        const wz = startZ - localX * sinR;
-        const built = manualFence.spawn(wx, wz, 1.0, 0, rotY);
-        zg.add(built.mesh);
-        if (built.shadowMesh) zg.add(built.shadowMesh);
-        this.billboardProps.push(built.mesh);
-        if (built.directional) this.directionalEnvSprites.push(built.directional);
-      }
-      return;
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const segCount = Math.max(1, segments - 1);
+    for (let i = 0; i < segCount; i++) {
+      const localX = (i - (segCount - 1) * 0.5) * 2.4;
+      const wx = startX + localX * cosR;
+      const wz = startZ - localX * sinR;
+      const fenceSplat = pixelSplatLibrary.spawn('wooden-fence', {
+        x: wx,
+        y: 0,
+        z: wz,
+        rotY,
+      });
+      zg.add(fenceSplat);
     }
-
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#784c28', roughness: 0.9 });
-    const g = new THREE.Group();
-    g.position.set(startX, 0, startZ);
-    g.rotation.y = rotY;
-    for (let i = 0; i < segments; i++) {
-      const x = (i - segments * 0.5) * 2.4;
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.25, 0.22), woodMat);
-      post.position.set(x, 0.62, 0);
-      post.castShadow = true;
-      g.add(post);
-      if (i < segments - 1) {
-        const rail1 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.12), woodMat);
-        rail1.position.set(x + 1.2, 0.92, 0);
-        const rail2 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.12), woodMat);
-        rail2.position.set(x + 1.2, 0.45, 0);
-        g.add(rail1, rail2);
-      }
-    }
-    zg.add(g);
   }
 
   private buildPortals(zg: THREE.Group, zone: ZoneDefinition): void {
@@ -1462,6 +1570,29 @@ export class WorldManager {
       pillarMesh.position.set(pos.x, 1.95, pos.z);
       zg.add(pillarMesh);
 
+      // Authentic swirling `pixelfx` dimensional portal rift framed inside the stone archway
+      const portalPalette =
+        p.color === 0x56f098
+          ? CLASS_FX_PALETTES.archerWind
+          : p.color === 0x62d9ff
+            ? CLASS_FX_PALETTES.mageArcane
+            : p.color === 0xff6259
+              ? CLASS_FX_PALETTES.crimsonFire
+              : p.color === 0xc27bff
+                ? CLASS_FX_PALETTES.assassinShadow
+                : CLASS_FX_PALETTES.supportHoly;
+      this.addAmbientPixelFx(zg, 'arcane/portal', {
+        variant: `portal-${p.color.toString(16)}`,
+        x: pos.x,
+        y: 0.18,
+        z: pos.z,
+        worldHeight: 3.9,
+        mode: 'billboard',
+        fps: 12,
+        opacity: 0.92,
+        bakeOpts: { palette: portalPalette, fps: 12, maxFrames: 16 },
+      });
+
       this.portals.push({
         direction: p.direction,
         position: pos,
@@ -1499,145 +1630,152 @@ export class WorldManager {
     }
   }
 
+  /**
+   * Generates a flat, seamless pixel-art curved road ribbon along Catmull-Rom control points
+   * at `y = 0.015` with `polygonOffset: true` and continuous arc-length UVs (zero Z-fighting or stretching).
+   */
+  private addWindingRoadRibbon(
+    zg: THREE.Group,
+    controlPoints: ReadonlyArray<[number, number]>,
+    width: number,
+    textureName: string,
+    opts?: {
+      tintHex?: string;
+      tileSize?: number;
+      polyFactor?: number;
+      renderOrder?: number;
+      y?: number;
+    },
+  ): void {
+    if (controlPoints.length < 2) return;
+    const pts = controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
+    const segments = Math.max(24, controlPoints.length * 10);
+    const halfW = width * 0.5;
+    const tileSize = opts?.tileSize ?? 4.2;
+    const polyFactor = opts?.polyFactor ?? -2;
+    const y = opts?.y ?? 0.015;
+
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    let accDist = 0;
+    let prevPt = curve.getPoint(0);
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      const p = curve.getPoint(u);
+      if (i > 0) accDist += p.distanceTo(prevPt);
+      prevPt = p;
+
+      const tan = curve.getTangent(u).setY(0).normalize();
+      // Right-hand perpendicular in XZ plane
+      const rx = -tan.z;
+      const rz = tan.x;
+
+      positions.push(p.x - rx * halfW, y, p.z - rz * halfW);
+      positions.push(p.x + rx * halfW, y, p.z + rz * halfW);
+      normals.push(0, 1, 0, 0, 1, 0);
+
+      const vCoord = accDist / tileSize;
+      const uSpan = width / tileSize;
+      uvs.push(0, vCoord, uSpan, vCoord);
+
+      if (i < segments) {
+        const base = i * 2;
+        indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+
+    const mat =
+      this.assets.envManual.createTiledMaterial('ground', textureName, 1, 1, {
+        tintHex: opts?.tintHex,
+        roughness: 0.94,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: polyFactor,
+        polygonOffsetUnits: polyFactor,
+      }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.08, 0.94, 0.02, opts?.tintHex);
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = polyFactor;
+    mat.polygonOffsetUnits = polyFactor;
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    mesh.renderOrder = opts?.renderOrder ?? 2;
+    zg.add(mesh);
+  }
+
   private addAncientPillars(
     zg: THREE.Group,
     spots: Array<{ x: number; z: number; h: number }>,
     spriteCandidates: readonly string[] = ['stone-monolith', 'ruined-pillar'],
   ): void {
-    const envManual = this.assets.envManual;
-    let chosenSpriteName: string | null = null;
-    for (const name of spriteCandidates) {
-      if (envManual.has('rocks', name)) {
-        chosenSpriteName = name;
-        break;
-      }
-    }
+    // 3D Pixel-Splat Ruined Pillars, Ancient Monoliths & Highland Shrines (360° solid, zero billboard snapping)
+    const primary = spriteCandidates[0];
+    const splatId =
+      primary === 'ruined-pillar'
+        ? 'ruined-pillar'
+        : primary === 'highland-shrine'
+          ? 'highland-shrine'
+          : 'stone-monolith';
 
-    if (chosenSpriteName) {
-      for (const p of spots) {
-        const built = envManual.createBillboardSprite({
-          category: 'rocks',
-          name: chosenSpriteName,
+    spots.forEach((p, idx) => {
+      const scale = THREE.MathUtils.clamp(p.h / 5.0, 0.85, 1.18);
+      const facingYaw = Math.atan2(-p.x, -p.z) + idx * 0.25;
+      zg.add(
+        pixelSplatLibrary.spawn(splatId, {
           x: p.x,
+          y: 0.015,
           z: p.z,
-          worldHeight: p.h + 0.65,
-          worldFacingYaw: Math.atan2(-p.x, -p.z),
-          yOffset: 0,
-          shadowRadius: 1.25,
-          shadowOpacity: 0.36,
-        });
-        if (built) {
-          zg.add(built.mesh);
-          if (built.shadowMesh) zg.add(built.shadowMesh);
-          this.billboardProps.push(built.mesh);
-          if (built.directional) this.directionalEnvSprites.push(built.directional);
-        }
-        this.obstacles.push({ x: p.x, z: p.z, radius: 1.05 });
-      }
-      return;
-    }
-
-    const pillarMat = makeTilesetMaterial(this.assets.env.pillarTileset, 0.13, 0.85, 0.06);
-    for (const p of spots) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.5, 1.8), pillarMat);
-      base.position.set(p.x, 0.25, p.z);
-      base.castShadow = true;
-      base.receiveShadow = true;
-      zg.add(base);
-
-      const shaft = new THREE.Mesh(new THREE.BoxGeometry(1.25, p.h, 1.25), pillarMat);
-      shaft.position.set(p.x, 0.5 + p.h * 0.5, p.z);
-      shaft.castShadow = true;
-      shaft.receiveShadow = true;
-      zg.add(shaft);
-
-      const runeMat = new THREE.MeshBasicMaterial({
-        color: '#78e8ff',
-        transparent: true,
-        opacity: 0.18,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const runeStrip = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.28, Math.min(2.1, p.h * 0.55)),
-        runeMat,
+          rotY: facingYaw,
+          scale,
+        }),
       );
-      runeStrip.position.set(p.x, 0.5 + p.h * 0.54, p.z + 0.64);
-      zg.add(runeStrip);
-      this.pillarRuneMats.push(runeMat);
       this.obstacles.push({ x: p.x, z: p.z, radius: 1.05 });
-    }
+    });
   }
 
   private addBraziers(zg: THREE.Group, coords: Array<[number, number]>): void {
-    const manualBrazier = this.assets.envManual.createSharedSpriteTemplate({
-      category: 'props',
-      name: 'iron-brazier',
-      baseHeight: 1.85,
-      baseShadowRadius: 0.85,
-      shadowOpacity: 0.34,
+    const fireSheet = pixelFxManager.getSheet('fire/brazier', 'brazier-fire', {
+      palette: CLASS_FX_PALETTES.crimsonFire,
+      fps: 14,
+      maxFrames: 18,
+      cropBottomPx: 25,
     });
-    const ironMat = manualBrazier
-      ? null
-      : new THREE.MeshStandardMaterial({
-          color: '#343c54',
-          roughness: 0.62,
-          metalness: 0.55,
-        });
-    const fireGeo = new THREE.PlaneGeometry(1.25, 1.35);
-    fireGeo.translate(0, 0.6, 0);
+    const fireGeo = pixelFxManager.createPivotedPlaneGeometry(fireSheet, 2.35);
 
     coords.forEach(([bx, bz], idx) => {
-      let coalMat: THREE.MeshBasicMaterial | undefined;
-      if (manualBrazier) {
-        const facingArenaYaw = Math.atan2(-bx, 14 - bz);
-        const built = manualBrazier.spawn(bx, bz, 1.0, 0, facingArenaYaw);
-        zg.add(built.mesh);
-        if (built.shadowMesh) zg.add(built.shadowMesh);
-        this.billboardProps.push(built.mesh);
-        if (built.directional) this.directionalEnvSprites.push(built.directional);
-      } else if (ironMat) {
-        const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 1.1, 8), ironMat);
-        ped.position.set(bx, 0.55, bz);
-        ped.castShadow = true;
-        zg.add(ped);
+      // 3D Pixel-Splat Tripod Iron Brazier with heaped glowing coals + `pixelfx` fire/brazier flames
+      zg.add(pixelSplatLibrary.spawn('iron-brazier', { x: bx, y: 0, z: bz, rotY: idx * 0.9 }));
 
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.4, 0.36, 8), ironMat);
-        bowl.position.set(bx, 1.25, bz);
-        bowl.castShadow = true;
-        zg.add(bowl);
-
-        coalMat = new THREE.MeshBasicMaterial({ color: COAL_OFF_COLOR.clone() });
-        const coal = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 8), coalMat);
-        coal.position.set(bx, 1.42, bz);
-        zg.add(coal);
-      }
-
-      const fireTex = this.assets.env.brazierFireSheet.clone();
-      fireTex.needsUpdate = true;
-      fireTex.magFilter = THREE.NearestFilter;
-      fireTex.minFilter = THREE.NearestFilter;
-      fireTex.generateMipmaps = false;
-      fireTex.colorSpace = THREE.SRGBColorSpace;
-      fireTex.repeat.set(0.25, 1);
-
+      const fireTex = pixelFxManager.cloneSheetTexture(fireSheet);
       const fireMat = new THREE.MeshBasicMaterial({
         map: fireTex,
-        alphaTest: 0.35,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
+        depthWrite: false,
+        fog: false,
       });
       const fireMesh = new THREE.Mesh(fireGeo, fireMat);
-      fireMesh.position.set(bx, 1.4, bz);
+      fireMesh.position.set(bx, 1.38, bz);
       fireMesh.visible = false;
+      fireMesh.renderOrder = 10;
       zg.add(fireMesh);
 
       const light = new THREE.PointLight('#ff9a3b', 0, 18, 1.5);
       light.position.set(bx, 2.3, bz);
       zg.add(light);
 
-      this.braziers.push({ fireMesh, fireMat, fireTex, coalMat, light, phase: idx * 1.7 });
+      this.braziers.push({ fireMesh, fireMat, fireTex, fireSheet, light, phase: idx * 1.7 });
       this.obstacles.push({ x: bx, z: bz, radius: 0.72 });
     });
   }
@@ -1650,109 +1788,80 @@ export class WorldManager {
     alwaysWarm = false,
   ): void {
     const inward = lx < 0 ? 1 : -1;
-    const manualLamp = this.assets.envManual.createBillboardSprite({
-      category: 'props',
-      name: 'streetlamp',
-      x: lx,
-      z: lz,
-      worldHeight: 3.35,
-      // Point lantern arm inward toward the main avenue / central plaza
-      worldFacingYaw: inward > 0 ? Math.PI / 2 : -Math.PI / 2,
-      yOffset: 0,
-      shadowRadius: 0.62,
-      shadowOpacity: 0.3,
-    });
-    if (manualLamp) {
-      zg.add(manualLamp.mesh);
-      if (manualLamp.shadowMesh) zg.add(manualLamp.shadowMesh);
-      this.billboardProps.push(manualLamp.mesh);
-      if (manualLamp.directional) this.directionalEnvSprites.push(manualLamp.directional);
+    // 3D Pixel-Splat Ornate Wrought-Iron Streetlamp (local bracket points +X; rotY aligns arm inward)
+    zg.add(
+      pixelSplatLibrary.spawn('streetlamp', {
+        x: lx,
+        y: 0.02,
+        z: lz,
+        rotY: inward > 0 ? 0 : Math.PI,
+      }),
+    );
 
-      const light = new THREE.PointLight('#ffb854', alwaysWarm && idx < 6 ? 1.5 : 0, 14, 1.5);
-      light.position.set(lx, 2.6, lz);
-      if (idx < 6) zg.add(light);
-
-      this.lanterns.push({ light, phase: idx * 2.1 + 0.5, alwaysWarm: alwaysWarm && idx < 6 });
-      this.obstacles.push({ x: lx, z: lz, radius: 0.38 });
-      return;
-    }
-
-    const ironMat = new THREE.MeshStandardMaterial({
-      color: '#343c54',
-      roughness: 0.58,
-      metalness: 0.58,
-    });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 2.8, 6), ironMat);
-    post.position.set(lx, 1.4, lz);
-    post.castShadow = true;
-    zg.add(post);
-
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.09, 0.09), ironMat);
-    arm.position.set(lx + inward * 0.28, 2.72, lz);
-    zg.add(arm);
-
-    const lanternX = lx + inward * 0.5;
-    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.22, 6), ironMat);
-    hood.position.set(lanternX, 2.58, lz);
-    zg.add(hood);
-
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: LANTERN_GLASS_OFF.clone(),
-      emissive: new THREE.Color('#ffaa38'),
-      emissiveIntensity: alwaysWarm ? 0.55 : 0,
-      roughness: 0.35,
-      metalness: 0.1,
-    });
-    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.38, 6), glassMat);
-    glass.position.set(lanternX, 2.3, lz);
-    zg.add(glass);
-
-    // Keep total active point lights reasonable (only first 6 streetlamps cast real PointLights, all glow visually!)
+    const lanternX = lx + inward * 0.54;
+    // Keep total active point lights reasonable (first 6 streetlamps cast dynamic PointLights, all glow visually!)
     const light = new THREE.PointLight('#ffb854', alwaysWarm && idx < 6 ? 1.5 : 0, 14, 1.5);
-    light.position.set(lanternX, 2.3, lz);
+    light.position.set(lanternX, 2.5, lz);
     if (idx < 6) zg.add(light);
 
-    this.lanterns.push({ glassMat, light, phase: idx * 2.1 + 0.5, alwaysWarm: alwaysWarm && idx < 6 });
+    this.lanterns.push({ light, phase: idx * 2.1 + 0.5, alwaysWarm: alwaysWarm && idx < 6 });
     this.obstacles.push({ x: lx, z: lz, radius: 0.38 });
   }
 
   private addWoodenSignpost(zg: THREE.Group, sx: number, sz: number): void {
-    const manualSign = this.assets.envManual.createBillboardSprite({
-      category: 'props',
-      name: 'signpost',
-      x: sx,
-      z: sz,
-      worldHeight: 2.3,
-      worldFacingYaw: Math.PI * 0.18,
-      yOffset: 0,
-      shadowRadius: 0.65,
-      shadowOpacity: 0.32,
-    });
-    if (manualSign) {
-      zg.add(manualSign.mesh);
-      if (manualSign.shadowMesh) zg.add(manualSign.shadowMesh);
-      this.billboardProps.push(manualSign.mesh);
-      if (manualSign.directional) this.directionalEnvSprites.push(manualSign.directional);
-      this.obstacles.push({ x: sx, z: sz, radius: 0.48 });
-      return;
-    }
-
-    const signGeo = new THREE.PlaneGeometry(1.9, 2.3);
-    signGeo.translate(0, 1.12, 0);
-    const sign = new THREE.Mesh(
-      signGeo,
-      new THREE.MeshStandardMaterial({
-        map: this.assets.env.woodenSignpost,
-        alphaTest: 0.5,
-        side: THREE.DoubleSide,
-        roughness: 0.9,
-      }),
-    );
-    sign.position.set(sx, 0.04, sz);
-    sign.castShadow = true;
-    zg.add(sign);
-    this.billboardProps.push(sign);
+    zg.add(pixelSplatLibrary.spawn('signpost', { x: sx, y: 0.015, z: sz, rotY: Math.PI * 0.18 }));
     this.obstacles.push({ x: sx, z: sz, radius: 0.48 });
+  }
+
+  private addAmbientPixelFx(
+    zg: THREE.Group,
+    id: PixelFxId,
+    opts: {
+      variant: string;
+      x: number;
+      y: number;
+      z: number;
+      worldHeight: number;
+      mode?: 'billboard' | 'ground';
+      fps?: number;
+      phase?: number;
+      opacity?: number;
+      additive?: boolean;
+      bakeOpts?: PixelFxBakeOptions;
+    },
+  ): void {
+    const sheet = pixelFxManager.getSheet(id, opts.variant, opts.bakeOpts);
+    const tex = pixelFxManager.cloneSheetTexture(sheet);
+    const isGround = opts.mode === 'ground';
+    const geo = isGround
+      ? new THREE.PlaneGeometry(opts.worldHeight * sheet.aspect, opts.worldHeight)
+      : pixelFxManager.createPivotedPlaneGeometry(sheet, opts.worldHeight);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: opts.opacity ?? 0.96,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
+      ...(opts.additive ? { blending: THREE.AdditiveBlending } : {}),
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(opts.x, opts.y, opts.z);
+    if (isGround) {
+      mesh.rotation.x = -Math.PI / 2;
+    } else {
+      this.billboardProps.push(mesh);
+    }
+    mesh.renderOrder = 8;
+    zg.add(mesh);
+
+    this.ambientPixelFx.push({
+      mesh,
+      tex,
+      sheet,
+      fps: opts.fps ?? 12,
+      phase: opts.phase ?? 0,
+    });
   }
 
   private addWildFoliage(zg: THREE.Group, count: number, seedStart: number, spread: number): void {
@@ -1943,6 +2052,7 @@ export class WorldManager {
   }
 
   applyDayNight(dayNight: DayNightState): void {
+    syncPixelSplatDayNight(dayNight);
     const glow = dayNight.propLightFactor;
     const runeGlow = dayNight.runeGlowFactor;
     const runePulse = 0.5 + 0.5 * Math.sin(this.elapsed * 2.4);
@@ -1951,11 +2061,10 @@ export class WorldManager {
       const lit = glow > 0.03 || this.currentZone.theme === 'crimson';
       const effGlow = this.currentZone.theme === 'crimson' ? Math.max(0.75, glow) : glow;
       b.fireMesh.visible = lit;
-      b.coalMat?.color.copy(COAL_OFF_COLOR).lerp(COAL_LIT_COLOR, effGlow);
       if (lit) {
-        const frame = Math.floor(this.elapsed * 9 + b.phase * 3) % 4;
-        b.fireTex.offset.x = frame * 0.25;
-        b.fireMesh.scale.setScalar(0.5 + effGlow * 0.6);
+        const frame = Math.floor(this.elapsed * 14 + b.phase * 5) % b.fireSheet.frameCount;
+        pixelFxManager.setTextureFrame(b.fireTex, b.fireSheet, frame);
+        b.fireMesh.scale.setScalar(0.65 + effGlow * 0.45);
         b.fireMat.opacity = Math.min(1, effGlow * 1.45);
         const flicker = Math.sin(this.elapsed * 14 + b.phase) * 0.65;
         b.light.intensity = Math.max(0, effGlow * (6.2 + flicker));
@@ -2067,7 +2176,14 @@ export class WorldManager {
     }
 
     if (this.fountainWaterMat) {
-      this.fountainWaterMat.opacity = 0.78 + Math.sin(this.elapsed * 3.4) * 0.1;
+      this.fountainWaterMat.opacity = 0.34 + Math.sin(this.elapsed * 3.4) * 0.08;
+    }
+
+    // Advance ambient `pixelfx` sprite sheets (fountain water jets/ripples, forge fire, zone portals)
+    for (let i = 0; i < this.ambientPixelFx.length; i++) {
+      const fx = this.ambientPixelFx[i];
+      const frame = Math.floor((this.elapsed + fx.phase) * fx.fps) % fx.sheet.frameCount;
+      pixelFxManager.setTextureFrame(fx.tex, fx.sheet, frame);
     }
 
     // Animate fountain water splashes & rising forge embers
@@ -2132,6 +2248,10 @@ export class WorldManager {
     for (const b of this.braziers) {
       b.fireTex.dispose();
     }
+    for (const fx of this.ambientPixelFx) {
+      fx.tex.dispose();
+    }
+    this.ambientPixelFx = [];
 
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();
@@ -2142,13 +2262,22 @@ export class WorldManager {
 
     this.zoneGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Points || obj instanceof THREE.InstancedMesh) {
-        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+        if (
+          obj.geometry &&
+          !disposedGeos.has(obj.geometry) &&
+          !pixelSplatLibrary.isSharedGeometry(obj.geometry)
+        ) {
           disposedGeos.add(obj.geometry);
           obj.geometry.dispose();
         }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
-          if (m && !disposedMats.has(m) && !envManual.isCachedMaterial(m)) {
+          if (
+            m &&
+            !disposedMats.has(m) &&
+            !envManual.isCachedMaterial(m) &&
+            !isSharedPixelSplatMaterial(m)
+          ) {
             disposedMats.add(m);
             m.dispose();
           }
@@ -2156,7 +2285,8 @@ export class WorldManager {
         if (
           obj.customDepthMaterial &&
           !disposedMats.has(obj.customDepthMaterial) &&
-          !envManual.isCachedMaterial(obj.customDepthMaterial)
+          !envManual.isCachedMaterial(obj.customDepthMaterial) &&
+          !isSharedPixelSplatMaterial(obj.customDepthMaterial)
         ) {
           disposedMats.add(obj.customDepthMaterial);
           obj.customDepthMaterial.dispose();

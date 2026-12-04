@@ -477,6 +477,7 @@ class HD2DActionRPG {
       this.progression,
       (evt) => {
         this.audio.playPickup(evt.isRare);
+        this.combat.spawnLootPickupVFX(this.player?.position ?? evt.worldPos, evt.isRare);
         this.hud.spawnFloatingNumber({
           worldPos: evt.worldPos,
           text: evt.text,
@@ -774,6 +775,7 @@ class HD2DActionRPG {
     // Spawn loot BEFORE triggering post-kill LOOTING in Auto-Combat & Auto-Quest so drops are detected immediately!
     const autoLoot = this.progression.getAutoSettings().autoLoot;
     this.loot.spawnLootForEnemy(enemy);
+    this.combat.spawnCoinDropVFX(enemy.position);
     this.autoCombat.onEnemyKilled(enemy, autoLoot);
     this.autoNav.onEnemyKilled(enemy, autoLoot);
     this.spawner.notifyEnemyKilled(enemy, this.enemies);

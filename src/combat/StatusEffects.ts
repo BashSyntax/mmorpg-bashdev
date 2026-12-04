@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { VfxAssets } from '../assets/VfxTexturePainter';
+import {
+  CLASS_FX_PALETTES,
+  pixelFxManager,
+  type BakedPixelFxSheet,
+} from '../vfx/PixelFxManager';
 
-export type StatusType = 'freeze' | 'poison' | 'stun' | 'sleep';
+export type StatusType = 'burn' | 'freeze' | 'poison' | 'stun' | 'sleep';
 
 export interface ActiveStatus {
   type: StatusType;
@@ -10,6 +15,8 @@ export interface ActiveStatus {
   tickDamage: number;
   iconMesh: THREE.Mesh;
   iconTex: THREE.CanvasTexture;
+  sheet: BakedPixelFxSheet;
+  animFps: number;
 }
 
 export interface StatusTickEvent {
@@ -17,9 +24,65 @@ export interface StatusTickEvent {
   damage: number;
 }
 
+function getStatusFxSheet(type: StatusType): { sheet: BakedPixelFxSheet; worldSize: number; fps: number } {
+  if (type === 'burn') {
+    return {
+      sheet: pixelFxManager.getSheet('status/burning', 'status-burning', {
+        palette: CLASS_FX_PALETTES.mageFire,
+        fps: 14,
+        maxFrames: 18,
+      }),
+      worldSize: 1.35,
+      fps: 14,
+    };
+  }
+  if (type === 'freeze') {
+    return {
+      sheet: pixelFxManager.getSheet('status/frozen', 'status-frozen', {
+        palette: CLASS_FX_PALETTES.mageIce,
+        fps: 12,
+        maxFrames: 16,
+      }),
+      worldSize: 1.3,
+      fps: 12,
+    };
+  }
+  if (type === 'poison') {
+    return {
+      sheet: pixelFxManager.getSheet('nature/acid-splash', 'status-poison-acid', {
+        palette: CLASS_FX_PALETTES.assassinVenom,
+        fps: 12,
+        maxFrames: 16,
+      }),
+      worldSize: 1.25,
+      fps: 12,
+    };
+  }
+  if (type === 'stun') {
+    return {
+      sheet: pixelFxManager.getSheet('status/stunned', 'status-stun', {
+        palette: CLASS_FX_PALETTES.warriorGold,
+        fps: 14,
+        maxFrames: 18,
+      }),
+      worldSize: 1.25,
+      fps: 14,
+    };
+  }
+  return {
+    sheet: pixelFxManager.getSheet('status/sleep', 'status-sleep', {
+      fps: 12,
+      maxFrames: 18,
+    }),
+    worldSize: 1.25,
+    fps: 12,
+  };
+}
+
 /**
  * Manages status effects (FREEZE, POISON, STUN, SLEEP) on an entity:
- * - Renders crisp 24x24px floating pixel icons (animated ZZZ bubbles for SLEEP!)
+ * - Renders authentic animated `patch-gg/pixelfx` floating status overlays
+ *   (spinning ice crystal, bubbling poison cloud, orbiting dizzy stars/birds, floating pixel Zzz)
  * - Encases FROZEN enemies in a translucent faceted pixel ice crystal shell!
  */
 export class StatusController {
@@ -45,6 +108,7 @@ export class StatusController {
       opacity: 0.78,
       side: THREE.DoubleSide,
       depthWrite: false,
+      fog: false,
     });
     this.iceShellMesh = new THREE.Mesh(shellGeo, shellMat);
     this.iceShellMesh.visible = false;
@@ -58,23 +122,18 @@ export class StatusController {
       return false;
     }
 
-    const baseTex = this.vfx.statusIcons[type];
-    const iconTex = baseTex.clone();
-    iconTex.needsUpdate = true;
-    iconTex.magFilter = THREE.NearestFilter;
-    iconTex.minFilter = THREE.NearestFilter;
-    iconTex.generateMipmaps = false;
-    iconTex.colorSpace = THREE.SRGBColorSpace;
-    if (type === 'sleep') {
-      iconTex.repeat.set(0.25, 1);
-    }
+    const { sheet, worldSize, fps } = getStatusFxSheet(type);
+    const iconTex = pixelFxManager.acquireSheetTexture(sheet);
+    const planeW = worldSize * Math.min(1.6, Math.max(0.7, sheet.aspect));
+    const planeH = worldSize;
 
-    const geo = new THREE.PlaneGeometry(0.76, 0.76);
+    const geo = new THREE.PlaneGeometry(planeW, planeH);
     const mat = new THREE.MeshBasicMaterial({
       map: iconTex,
-      alphaTest: 0.35,
       transparent: true,
       side: THREE.DoubleSide,
+      depthWrite: false,
+      fog: false,
     });
     const iconMesh = new THREE.Mesh(geo, mat);
     this.iconGroup.add(iconMesh);
@@ -86,6 +145,8 @@ export class StatusController {
       tickDamage,
       iconMesh,
       iconTex,
+      sheet,
+      animFps: fps,
     });
     return true;
   }
@@ -100,7 +161,7 @@ export class StatusController {
     this.iconGroup.remove(st.iconMesh);
     st.iconMesh.geometry.dispose();
     (st.iconMesh.material as THREE.Material).dispose();
-    st.iconTex.dispose();
+    pixelFxManager.releaseSheetTexture(st.sheet, st.iconTex);
     this.active.delete(type);
   }
 
@@ -109,7 +170,7 @@ export class StatusController {
       this.iconGroup.remove(s.iconMesh);
       s.iconMesh.geometry.dispose();
       (s.iconMesh.material as THREE.Material).dispose();
-      s.iconTex.dispose();
+      pixelFxManager.releaseSheetTexture(s.sheet, s.iconTex);
     }
     this.active.clear();
     this.iceShellMesh.visible = false;
@@ -127,8 +188,9 @@ export class StatusController {
 
   getTintColor(): number {
     if (this.active.has('freeze')) return 0x8be9ff;
+    if (this.active.has('burn')) return 0xff8c42;
     if (this.active.has('sleep')) return 0xb8b5ff;
-    if (this.active.has('poison')) return 0xc77dff;
+    if (this.active.has('poison')) return 0x8cff70;
     if (this.active.has('stun')) return 0xffe485;
     return 0xffffff;
   }
@@ -139,18 +201,16 @@ export class StatusController {
 
     for (const [type, st] of this.active.entries()) {
       st.remaining -= dt;
-      if (type === 'poison') {
+      if (type === 'poison' || type === 'burn') {
         st.tickTimer -= dt;
         if (st.tickTimer <= 0) {
           st.tickTimer = 1.0;
-          events.push({ type: 'poison', damage: st.tickDamage });
+          events.push({ type, damage: st.tickDamage });
         }
       }
-      if (type === 'sleep') {
-        // Animate 4-frame Zzz sleep bubble sheet!
-        const frame = Math.floor(this.elapsed * 4.5) % 4;
-        st.iconTex.offset.x = frame * 0.25;
-      }
+
+      const frame = Math.floor(this.elapsed * st.animFps) % st.sheet.frameCount;
+      pixelFxManager.setTextureFrame(st.iconTex, st.sheet, frame);
 
       if (st.remaining <= 0) {
         this.remove(type);
@@ -168,14 +228,14 @@ export class StatusController {
       );
     }
 
-    // Arrange active floating 24x24 pixel icons horizontally & billboard toward camera
+    // Arrange active floating PixelFX status animations horizontally & billboard toward camera
     const list = Array.from(this.active.values());
-    const spacing = 0.84;
+    const spacing = 1.05;
     list.forEach((st, idx) => {
       const offsetX = (idx - (list.length - 1) * 0.5) * spacing;
       st.iconMesh.position.set(
         offsetX,
-        Math.sin(this.elapsed * 5 + idx * 1.4) * 0.11,
+        0.12 + Math.sin(this.elapsed * 4.2 + idx * 1.4) * 0.08,
         0,
       );
       const wp = st.iconMesh.getWorldPosition(_tmpIconPos);

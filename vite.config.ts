@@ -3,8 +3,15 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
 const ENV_CATEGORIES = ['ground', 'trees', 'rocks', 'plants', 'props', 'buildings'] as const;
+const ENV_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
+const ENV_EXT_PRIORITY: Record<string, number> = {
+  '.png': 0,
+  '.webp': 1,
+  '.jpeg': 2,
+  '.jpg': 3,
+};
 
-function scanEnvironmentPngs(publicDir: string): string[] {
+function scanEnvironmentAssets(publicDir: string): string[] {
   const envRoot = path.join(publicDir, 'environment');
   const files: string[] = [];
   if (!fs.existsSync(envRoot)) return files;
@@ -12,10 +19,20 @@ function scanEnvironmentPngs(publicDir: string): string[] {
   for (const cat of ENV_CATEGORIES) {
     const dir = path.join(envRoot, cat);
     if (!fs.existsSync(dir)) continue;
+    const byStem = new Map<string, { file: string; prio: number }>();
     for (const entry of fs.readdirSync(dir)) {
-      if (entry.toLowerCase().endsWith('.png') && !entry.endsWith('.tmp.png')) {
-        files.push(`${cat}/${entry}`);
+      const lower = entry.toLowerCase();
+      if (!ENV_IMAGE_EXT_RE.test(lower) || lower.includes('.tmp.')) continue;
+      const ext = path.extname(lower);
+      const stem = lower.slice(0, -ext.length);
+      const prio = ENV_EXT_PRIORITY[ext] ?? 9;
+      const existing = byStem.get(stem);
+      if (!existing || prio < existing.prio) {
+        byStem.set(stem, { file: entry, prio });
       }
+    }
+    for (const { file } of byStem.values()) {
+      files.push(`${cat}/${file}`);
     }
   }
   files.sort();
@@ -24,8 +41,8 @@ function scanEnvironmentPngs(publicDir: string): string[] {
 
 /**
  * Dynamically serves `/environment/manifest.json` during `vite dev` (scanning `public/environment/`
- * live on every request so newly dropped PNGs appear immediately on reload with zero 404 console spam)
- * and emits `dist/environment/manifest.json` during `vite build`.
+ * live on every request so newly dropped PNG/JPEG/WebP textures appear immediately on reload with
+ * zero 404 console spam) and emits `dist/environment/manifest.json` during `vite build`.
  */
 function environmentManifestPlugin(): Plugin {
   let publicDir = path.resolve(process.cwd(), 'public');
@@ -36,14 +53,14 @@ function environmentManifestPlugin(): Plugin {
     },
     configureServer(server) {
       server.middlewares.use('/environment/manifest.json', (_req, res) => {
-        const files = scanEnvironmentPngs(publicDir);
+        const files = scanEnvironmentAssets(publicDir);
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.end(JSON.stringify({ files }));
       });
     },
     generateBundle() {
-      const files = scanEnvironmentPngs(publicDir);
+      const files = scanEnvironmentAssets(publicDir);
       this.emitFile({
         type: 'asset',
         fileName: 'environment/manifest.json',
