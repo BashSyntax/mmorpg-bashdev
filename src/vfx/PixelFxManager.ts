@@ -245,6 +245,10 @@ export interface PixelFxBakeOptions {
   clipDuration?: number;
   /** Crop `N` rows from the bottom of each baked frame (e.g. trims 2D stand/basin under 3D Pixel-Splat props) */
   cropBottomPx?: number;
+  /** Optional custom `[x, y]` pixel pivot inside the baked frame (overrides `meta.origin` for quad placement without shifting `pixelfx` draw coords) */
+  pivotPixelOverride?: readonly [number, number];
+  /** Optional soft circular alpha mask radius (in px) centered on the pivot to prevent rectangular edge clipping or floor glow bleed */
+  radialMaskRadiusPx?: number;
   /** Additional effect-specific options */
   extra?: Record<string, unknown>;
 }
@@ -566,10 +570,11 @@ export class PixelFxManager {
     const mod = PIXELFX_MODULES[id];
     const meta = mod.meta ?? {};
     const [rawW, rawH] = meta.size ?? [128, 128];
-    const [origX, rawOrigY] = meta.origin ?? [Math.round(rawW / 2), Math.round(rawH / 2)];
+    const [frameOrigX, rawFrameOrigY] = meta.origin ?? [Math.round(rawW / 2), Math.round(rawH / 2)];
     const cropBottom = Math.max(0, Math.min(rawH - 16, Math.round(opts.cropBottomPx ?? 0)));
     const outH = rawH - cropBottom;
-    const origY = Math.min(outH, rawOrigY);
+    const origX = opts.pivotPixelOverride ? opts.pivotPixelOverride[0] : frameOrigX;
+    const origY = Math.min(outH, opts.pivotPixelOverride ? opts.pivotPixelOverride[1] : rawFrameOrigY);
 
     const nativeDuration = Math.max(0.25, meta.duration ?? 1.0);
     const startTime = Math.max(0, opts.startTime ?? 0);
@@ -595,7 +600,7 @@ export class PixelFxManager {
 
     if (ctx) {
       ctx.imageSmoothingEnabled = false;
-      const frame = createFrame(rawW, rawH, -origX, -rawOrigY);
+      const frame = createFrame(rawW, rawH, -frameOrigX, -rawFrameOrigY);
       const imgData = ctx.createImageData(rawW, rawH);
 
       const fxOpts: Record<string, unknown> = {
@@ -636,6 +641,28 @@ export class PixelFxManager {
         clearFrame(frame);
         fx.draw(frame);
         composite(frame, imgData.data, null, opts.light ?? 1.15);
+
+        if (opts.radialMaskRadiusPx && opts.radialMaskRadiusPx > 2) {
+          const rOuter = opts.radialMaskRadiusPx;
+          const rInner = rOuter * 0.62;
+          const invSpan = 1 / Math.max(1, rOuter - rInner);
+          const buf = imgData.data;
+          for (let py = 0; py < outH; py++) {
+            const dy = py - origY;
+            for (let px = 0; px < rawW; px++) {
+              const dx = px - origX;
+              const dist = Math.hypot(dx, dy);
+              if (dist >= rOuter) {
+                buf[(py * rawW + px) * 4 + 3] = 0;
+              } else if (dist > rInner) {
+                const u = 1 - (dist - rInner) * invSpan;
+                const smoothFade = u * u * (3 - 2 * u);
+                const aIdx = (py * rawW + px) * 4 + 3;
+                buf[aIdx] = Math.round(buf[aIdx] * smoothFade);
+              }
+            }
+          }
+        }
 
         const col = i % cols;
         const row = Math.floor(i / cols);

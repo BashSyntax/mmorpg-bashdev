@@ -112,6 +112,7 @@ interface TransientVFX {
   disposableTextures?: THREE.Texture[];
   onDispose?: () => void;
   updateFn: (t: number, dt: number) => void;
+  onSyncCameraYaw?: (cameraYaw: number) => void;
 }
 
 interface PixelParticle {
@@ -297,28 +298,42 @@ export class CombatSystem {
 
     if (action.type === 'mage-bolt') {
       const dir = action.direction.clone().setY(0).normalize();
+      const camYaw = this.engine.cameraController.currentYaw;
+      const orbOrigin = actor.getMageStaffOrbWorldPosition(camYaw, { useCastReleaseAnchor: true });
       this.audio.playMagic();
-      this.spawnPixelFx('arcane/spell-charge', actor.position.clone().setY(0.16), {
-        variant: 'mage-cast',
+      this.spawnMageStaffOrbCastVFX(actor, {
+        variant: 'mage-staff-bolt',
         palette: CLASS_FX_PALETTES.mageArcane,
-        worldHeight: 2.2,
-        duration: 0.34,
+        worldHeight: 1.32,
+        duration: 0.3,
+        sparkColor: 0x6ef4ff,
+        sparkCount: 4,
         fps: 16,
         maxFrames: 10,
       });
 
-      const projFx = this.createPixelFxProjectileMesh('arcane/arcane-orb', 'mage-bolt', 1.35, {
-        palette: CLASS_FX_PALETTES.mageArcane,
-        fps: 14,
-        maxFrames: 14,
-      });
-      projFx.mesh.position.copy(action.origin);
+      const projFx = this.createPixelFxProjectileMesh(
+        'arcane/arcane-orb',
+        'mage-bolt-orb',
+        1.15,
+        {
+          palette: CLASS_FX_PALETTES.mageArcane,
+          fps: 14,
+          maxFrames: 14,
+          cropBottomPx: 18,
+          pivotPixelOverride: [68, 52],
+        },
+        true,
+      );
+      projFx.mesh.position.copy(orbOrigin);
+      const velocity = dir.multiplyScalar(18.0);
+      this.orientProjectileMesh(projFx.mesh, velocity, false);
       this.vfxGroup.add(projFx.mesh);
 
       this.projectiles.push({
         actor,
         mesh: projFx.mesh,
-        velocity: dir.multiplyScalar(18.0),
+        velocity,
         life: 1.45 * actor.attackRangeMult,
         damage: Math.round(actor.atk * 1.12),
         breakDamage: 18,
@@ -713,22 +728,37 @@ export class CombatSystem {
   }
 
   /** Mage Active 1: Fireball (fast blazing fire projectile with explosive fire-ring splash) */
-  private executeFireball(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
+  private executeFireball(actor: Player, _origin: THREE.Vector3, direction: THREE.Vector3): void {
     const dir = direction.clone().setY(0).normalize();
+    const camYaw = this.engine.cameraController.currentYaw;
+    const orbOrigin = actor.getMageStaffOrbWorldPosition(camYaw, { useCastReleaseAnchor: true });
     this.audio.playMagic();
+
+    this.spawnMageStaffOrbCastVFX(actor, {
+      variant: 'mage-staff-fireball',
+      palette: CLASS_FX_PALETTES.mageFire,
+      worldHeight: 1.46,
+      duration: 0.36,
+      sparkColor: 0xff9438,
+      sparkCount: 5,
+      fps: 16,
+      maxFrames: 12,
+    });
 
     const projFx = this.createPixelFxProjectileMesh('fire/fireball', 'mage-fireball', 1.45, {
       palette: CLASS_FX_PALETTES.mageFire,
       fps: 16,
       maxFrames: 14,
     });
-    projFx.mesh.position.copy(origin);
+    projFx.mesh.position.copy(orbOrigin);
+    const velocity = dir.multiplyScalar(20.0);
+    this.orientProjectileMesh(projFx.mesh, velocity, true);
     this.vfxGroup.add(projFx.mesh);
 
     this.projectiles.push({
       actor,
       mesh: projFx.mesh,
-      velocity: dir.multiplyScalar(20.0),
+      velocity,
       life: 1.55 * actor.attackRangeMult,
       damage: Math.round(actor.atk * 2.25),
       breakDamage: 30,
@@ -750,11 +780,22 @@ export class CombatSystem {
     });
   }
 
-  /** Mage Active 2: Frost Nova (radial freeze AoE around caster) */
+  /** Mage Active 2: Frost Nova (radial freeze AoE around caster + staff-orb frost cast flash) */
   private executeFrostNova(actor: Player, enemies: Enemy[]): void {
     this.audio.playBreak();
     this.engine.addScreenShake(0.24, 9.0);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
+
+    this.spawnMageStaffOrbCastVFX(actor, {
+      variant: 'mage-staff-frost',
+      palette: CLASS_FX_PALETTES.mageIce,
+      worldHeight: 1.52,
+      duration: 0.42,
+      sparkColor: 0x8ef2ff,
+      sparkCount: 6,
+      fps: 16,
+      maxFrames: 12,
+    });
 
     const center = actor.position.clone();
     this.spawnPixelFx('ice/frost-nova', center.clone().setY(0.16), {
@@ -787,6 +828,7 @@ export class CombatSystem {
   /**
    * Mage Active 3 / Ultimate: Meteor Strike (TRUE 3-Stage Falling Meteor — ZERO beam)
    * 1. Ground Telegraph (0.00s–0.45s): Fiery crimson-gold magic rune circle flat on ground at targetPos
+   *    + blazing crimson-gold wind-up charge locked strictly to the Mage's staff crystal orb
    * 2. Meteor Descent (0.05s–0.45s): Blazing molten meteor streaks diagonally downward from y = 14 into target center
    * 3. Impact (0.45s): Crisp `explosions/big-explosion` + flat `fire/fire-ring` + punchy micro-shake
    */
@@ -794,6 +836,18 @@ export class CombatSystem {
     const impactPos = targetPos.clone();
     const radius = 5.1 * actor.attackRangeMult;
     this.audio.playMagic();
+
+    // Staff-orb wind-up charge locked to the Mage's crystal orb throughout the 0.45s meteor summon
+    this.spawnMageStaffOrbCastVFX(actor, {
+      variant: 'mage-staff-meteor',
+      palette: CLASS_FX_PALETTES.mageFire,
+      worldHeight: 1.72,
+      duration: 0.48,
+      sparkColor: 0xffb84d,
+      sparkCount: 8,
+      fps: 16,
+      maxFrames: 14,
+    });
 
     // Stage 1 (0.00s - 0.45s): Fiery crimson-gold ground rune circle telegraph
     this.spawnPixelFx('arcane/magic-circle-cast', impactPos.clone().setY(0.06), {
@@ -1634,6 +1688,19 @@ export class CombatSystem {
     this.engine.addScreenShake(0.88, 6.0);
     this.engine.triggerCinematicPulse(0.24);
 
+    if (actor.role === 'mage') {
+      this.spawnMageStaffOrbCastVFX(actor, {
+        variant: 'mage-staff-finish',
+        palette: CLASS_FX_PALETTES.warriorGold,
+        worldHeight: 1.66,
+        duration: 0.44,
+        sparkColor: 0xffe478,
+        sparkCount: 6,
+        fps: 16,
+        maxFrames: 12,
+      });
+    }
+
     this.callbacks.onBanner(
       'FINISH',
       target.position.clone().add(new THREE.Vector3(0, target.height * 0.85, 0)),
@@ -2461,6 +2528,16 @@ export class CombatSystem {
     }
   }
 
+  /**
+   * Synchronizes camera-attached combat VFX (e.g. Mage staff crystal-orb casting glows)
+   * right after `engine.updateCamera(...)` so rapid 360° camera orbits incur zero 1-frame drift.
+   */
+  syncCameraYaw(cameraYaw: number): void {
+    for (let i = 0; i < this.vfxList.length; i++) {
+      this.vfxList[i].onSyncCameraYaw?.(cameraYaw);
+    }
+  }
+
   /* ============================================================================
    * VFX HELPERS (Level Up, Respawn, Potion, Meteor, Arrow Rain, Finish)
    * ==========================================================================*/
@@ -2815,15 +2892,149 @@ export class CombatSystem {
     });
   }
 
+  /**
+   * Attaches a glowing pixel-art charge swirl + crystal-tip flash strictly onto the Mage's
+   * staff crystal orb (`actor.getMageStaffOrbWorldPosition(cameraYaw)`), updating every frame
+   * and post-camera-orbit sync so the glow never slips onto the Mage's hand or chest across
+   * all 8 facing directions and 360° camera rotation.
+   */
+  private spawnMageStaffOrbCastVFX(
+    actor: Player,
+    opts: {
+      variant: string;
+      palette: readonly string[];
+      worldHeight: number;
+      duration: number;
+      sparkColor: number;
+      sparkCount?: number;
+      fps?: number;
+      maxFrames?: number;
+    },
+  ): void {
+    const initialCamYaw = this.engine.cameraController.currentYaw;
+    const initialOrbPos = actor.getMageStaffOrbWorldPosition(initialCamYaw);
+
+    // 1. Centered `arcane/spell-charge` swirl with pivot locked to orb core (59, 58) & smooth radial mask (zero clip line / floor glow)
+    const pooled = pixelFxManager.acquireBillboard('arcane/spell-charge', {
+      variant: opts.variant,
+      worldHeight: opts.worldHeight,
+      usePivot: true,
+      additive: true,
+      renderOrder: 16,
+      bakeOpts: {
+        palette: opts.palette,
+        fps: opts.fps ?? 16,
+        maxFrames: opts.maxFrames ?? 12,
+        pivotPixelOverride: [59, 58],
+        radialMaskRadiusPx: 27,
+      },
+    });
+    pooled.setFlipX(1);
+    pooled.root.position.copy(initialOrbPos);
+    pooled.root.rotation.y = initialCamYaw;
+    this.vfxGroup.add(pooled.root);
+
+    // 2. Crisp additive crystal-tip flare centered dead-on the staff orb
+    const flareSize = opts.worldHeight * 0.44;
+    const flareGeo = new THREE.PlaneGeometry(flareSize, flareSize);
+    const flareMat = new THREE.MeshBasicMaterial({
+      map: this.vfx.sparkSprite,
+      color: opts.sparkColor,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const flareMesh = new THREE.Mesh(flareGeo, flareMat);
+    flareMesh.renderOrder = 17;
+    flareMesh.position.copy(initialOrbPos);
+    flareMesh.rotation.y = initialCamYaw;
+    this.vfxGroup.add(flareMesh);
+
+    const orbPosScratch = new THREE.Vector3();
+    const syncToStaffOrb = (yaw: number) => {
+      if (!actor.alive) return;
+      actor.getMageStaffOrbWorldPosition(yaw, { out: orbPosScratch });
+      pooled.root.position.copy(orbPosScratch);
+      pooled.root.rotation.y = yaw;
+      flareMesh.position.copy(orbPosScratch);
+      flareMesh.rotation.y = yaw;
+    };
+
+    const sheet = pooled.sheet;
+    const playDuration = opts.duration;
+    this.vfxList.push({
+      mesh: pooled.root,
+      life: playDuration,
+      maxLife: playDuration,
+      onDispose: () => {
+        pooled.release();
+        this.vfxGroup.remove(flareMesh);
+        flareGeo.dispose();
+        flareMat.dispose();
+      },
+      onSyncCameraYaw: (yaw) => {
+        syncToStaffOrb(yaw);
+      },
+      updateFn: (t) => {
+        const frameIdx = Math.min(sheet.frameCount - 1, Math.floor(t * sheet.frameCount));
+        pooled.setFrame(frameIdx);
+        syncToStaffOrb(this.engine.cameraController.currentYaw);
+
+        const fadeIn = Math.min(1, t / 0.14);
+        const fadeOut = t > 0.72 ? Math.max(0, (1 - t) / 0.28) : 1.0;
+        pooled.setOpacity(fadeIn * fadeOut);
+
+        const flarePeak = t < 0.28 ? 0.55 + (t / 0.28) * 0.7 : Math.max(0.1, 1.25 - (t - 0.28) * 1.15);
+        flareMesh.scale.setScalar(flarePeak);
+        flareMat.opacity = 0.92 * fadeIn * fadeOut;
+      },
+    });
+
+    // 3. Subtle magic sparkles emitted directly from the crystal orb (never from hand/chest)
+    const count = opts.sparkCount ?? 4;
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.vfx.sparkSprite,
+        color: opts.sparkColor,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      mesh.renderOrder = 16;
+      mesh.position.copy(initialOrbPos);
+      this.vfxGroup.add(mesh);
+
+      const angle = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.7;
+      const spd = 1.1 + Math.random() * 1.5;
+      const life = 0.22 + Math.random() * 0.18;
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 0.8 + Math.random() * 1.4, Math.sin(angle) * spd),
+        life,
+        maxLife: life,
+        gravity: 3.5,
+        baseScale: 0.36 + Math.random() * 0.26,
+      });
+    }
+  }
+
   private createPixelFxProjectileMesh(
     id: PixelFxId,
     variant: string,
     worldHeight: number,
     bakeOpts: PixelFxBakeOptions = {},
+    usePivot = false,
   ): { mesh: THREE.Mesh; sheet: BakedPixelFxSheet; tex: THREE.CanvasTexture } {
     const sheet = pixelFxManager.getSheet(id, variant, bakeOpts);
     const tex = pixelFxManager.acquireSheetTexture(sheet);
-    const geo = new THREE.PlaneGeometry(worldHeight * sheet.aspect, worldHeight);
+    const geo = usePivot
+      ? pixelFxManager.createPivotedPlaneGeometry(sheet, worldHeight)
+      : new THREE.PlaneGeometry(worldHeight * sheet.aspect, worldHeight);
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,

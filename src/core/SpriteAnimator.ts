@@ -39,6 +39,8 @@ export class SpriteAnimator {
   private readonly depthMaterial: THREE.MeshDepthMaterial;
   private readonly motionTextures: Partial<Record<MotionName, ClonedMotionTexture>>;
   private readonly baseAspect: number;
+  private readonly baseWorldWidth: number;
+  private readonly baseWorldHeight: number;
 
   private currentState: MotionName = 'idle';
   private currentDirection: Direction8 = Direction8.S;
@@ -73,6 +75,8 @@ export class SpriteAnimator {
       cloned[motion] = { texture: tex, cols: sheet.cols, rows: sheet.rows, aspect };
     }
     this.motionTextures = cloned;
+    this.baseWorldWidth = worldWidth;
+    this.baseWorldHeight = worldHeight;
     this.baseAspect = Math.max(0.01, worldWidth / Math.max(0.01, worldHeight));
 
     const initialMotion = this.motionTextures.idle!;
@@ -203,6 +207,24 @@ export class SpriteAnimator {
 
   getDirection8(): Direction8 {
     return this.currentDirection;
+  }
+
+  /** Returns the currently playing motion state (`idle`, `walk`, `attack`, `hurt`, `skill`, `death`) */
+  getCurrentState(): MotionName {
+    return this.currentState;
+  }
+
+  /** Returns the active zero-based frame column on the current motion sheet */
+  getFrameColumn(): number {
+    return this.currentCol;
+  }
+
+  /** Returns the current rendered world-space sprite plane dimensions (including per-motion aspect scaling) */
+  getWorldDimensions(): { width: number; height: number } {
+    return {
+      width: this.baseWorldWidth * this.mesh.scale.x,
+      height: this.baseWorldHeight * this.mesh.scale.y,
+    };
   }
 
   /** Jump to a specific column frame on the active motion + direction row */

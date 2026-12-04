@@ -3,7 +3,7 @@ import type { CharacterAtlasSet, GameAssets } from '../assets/PixelArtGenerator'
 import { SpriteAnimator } from '../core/SpriteAnimator';
 import { StatusController } from '../combat/StatusEffects';
 import type { WorldManager } from '../world/WorldManager';
-import { Direction8, getCameraYaw, resolveDirection8 } from './Direction8';
+import { Direction8, getCameraYaw, resolveDirection8, resolveDirection8FromYaw } from './Direction8';
 
 export type Team = 'party' | 'enemy';
 
@@ -123,6 +123,18 @@ export class Entity {
     this.direction8 = resolveDirection8(this.facingDir, camera, this.direction8);
     this.sprite.setDirection8(this.direction8);
     return this.direction8;
+  }
+
+  /** Synchronizes the 8-POV sprite row and upright billboard angle to the live post-update camera yaw */
+  syncCameraYaw(cameraYaw: number): void {
+    if (!this.alive) return;
+    const lenSq = this.facingDir.x * this.facingDir.x + this.facingDir.z * this.facingDir.z;
+    if (lenSq > 1e-6) {
+      const worldFacingYaw = Math.atan2(this.facingDir.x, this.facingDir.z);
+      this.direction8 = resolveDirection8FromYaw(cameraYaw, worldFacingYaw, this.direction8);
+      this.sprite.setDirection8(this.direction8);
+    }
+    this.sprite.billboardToCameraYaw(cameraYaw);
   }
 
   applyKnockback(direction: THREE.Vector3, force: number): void {

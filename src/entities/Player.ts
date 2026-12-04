@@ -6,8 +6,10 @@ import {
   Direction8,
   direction8ToWorldVector,
   getCameraGroundBasis,
+  getCameraYaw,
   resolveDirection8,
 } from './Direction8';
+import { CAMERA_FIXED_PITCH } from '../core/CameraController';
 import { Entity } from './Entity';
 import type { Enemy } from './Enemy';
 import type { PlayerProgressionState } from '../systems/ProgressionSystem';
@@ -78,6 +80,132 @@ export type PlayerActionRequest =
       /** Optional strictly locked target from Auto-Combat (prevents mid-fight switching) */
       lockedTarget?: Enemy | null;
     };
+
+export interface MageStaffOrbAnchor {
+  /** Peak cast/release horizontal offset from sprite center in [-0.5, +0.5] (+ = sprite right) */
+  readonly offsetRight: number;
+  /** Peak cast/release vertical offset from sprite cell bottom in [0.0, 1.0] (+ = sprite up) */
+  readonly offsetUp: number;
+  /** Depth bias toward camera along billboard normal (+ = in front of sprite plane, prevents Z-fighting) */
+  readonly depthBias: number;
+  /** Pixel-measured crystal orb centers for each column [c0, c1, c2, c3] of `public/sprites/mage/attack.png` */
+  readonly attackFrames: readonly [
+    { readonly offsetRight: number; readonly offsetUp: number },
+    { readonly offsetRight: number; readonly offsetUp: number },
+    { readonly offsetRight: number; readonly offsetUp: number },
+    { readonly offsetRight: number; readonly offsetUp: number },
+  ];
+  /** Pixel-measured crystal orb center in `public/sprites/mage/idle.png` / `walk.png` */
+  readonly idle: { readonly offsetRight: number; readonly offsetUp: number };
+}
+
+/**
+ * Pixel-accurate crystal orb anchors measured directly from `public/sprites/mage/attack.png`
+ * (887x1774, 4 cols x 8 rows) and `idle.png` across all 8 display directions (`0: S .. 7: SE`).
+ *
+ * All 8 directions keep the crystal orb unoccluded outside the Mage's silhouette, so a small
+ * positive `depthBias` renders cast glows crisply on top of the crystal without Z-fighting.
+ */
+export const MAGE_STAFF_ORB_ANCHORS: Readonly<Record<Direction8, MageStaffOrbAnchor>> = {
+  [Direction8.S]: {
+    offsetRight: -0.255,
+    offsetUp: 0.493,
+    depthBias: 0.12,
+    attackFrames: [
+      { offsetRight: -0.298, offsetUp: 0.598 },
+      { offsetRight: -0.255, offsetUp: 0.493 },
+      { offsetRight: -0.208, offsetUp: 0.447 },
+      { offsetRight: -0.271, offsetUp: 0.596 },
+    ],
+    idle: { offsetRight: -0.275, offsetUp: 0.592 },
+  },
+  [Direction8.SW]: {
+    offsetRight: -0.35,
+    offsetUp: 0.56,
+    depthBias: 0.12,
+    attackFrames: [
+      { offsetRight: -0.315, offsetUp: 0.604 },
+      { offsetRight: -0.35, offsetUp: 0.56 },
+      { offsetRight: -0.342, offsetUp: 0.528 },
+      { offsetRight: -0.283, offsetUp: 0.607 },
+    ],
+    idle: { offsetRight: -0.272, offsetUp: 0.627 },
+  },
+  [Direction8.W]: {
+    offsetRight: -0.386,
+    offsetUp: 0.552,
+    depthBias: 0.12,
+    attackFrames: [
+      { offsetRight: -0.302, offsetUp: 0.619 },
+      { offsetRight: -0.386, offsetUp: 0.552 },
+      { offsetRight: -0.4, offsetUp: 0.5 },
+      { offsetRight: -0.267, offsetUp: 0.621 },
+    ],
+    idle: { offsetRight: -0.261, offsetUp: 0.626 },
+  },
+  [Direction8.NW]: {
+    offsetRight: -0.321,
+    offsetUp: 0.628,
+    depthBias: 0.1,
+    attackFrames: [
+      { offsetRight: -0.304, offsetUp: 0.667 },
+      { offsetRight: -0.321, offsetUp: 0.628 },
+      { offsetRight: -0.314, offsetUp: 0.6 },
+      { offsetRight: -0.273, offsetUp: 0.669 },
+    ],
+    idle: { offsetRight: -0.261, offsetUp: 0.634 },
+  },
+  [Direction8.N]: {
+    offsetRight: 0.21,
+    offsetUp: 0.744,
+    depthBias: 0.08,
+    attackFrames: [
+      { offsetRight: 0.246, offsetUp: 0.667 },
+      { offsetRight: 0.21, offsetUp: 0.744 },
+      { offsetRight: 0.233, offsetUp: 0.646 },
+      { offsetRight: 0.253, offsetUp: 0.68 },
+    ],
+    idle: { offsetRight: 0.284, offsetUp: 0.612 },
+  },
+  [Direction8.NE]: {
+    offsetRight: 0.304,
+    offsetUp: 0.715,
+    depthBias: 0.1,
+    attackFrames: [
+      { offsetRight: 0.285, offsetUp: 0.642 },
+      { offsetRight: 0.304, offsetUp: 0.715 },
+      { offsetRight: 0.307, offsetUp: 0.638 },
+      { offsetRight: 0.284, offsetUp: 0.64 },
+    ],
+    idle: { offsetRight: 0.283, offsetUp: 0.635 },
+  },
+  [Direction8.E]: {
+    offsetRight: 0.346,
+    offsetUp: 0.606,
+    depthBias: 0.12,
+    attackFrames: [
+      { offsetRight: 0.272, offsetUp: 0.609 },
+      { offsetRight: 0.346, offsetUp: 0.606 },
+      { offsetRight: 0.343, offsetUp: 0.539 },
+      { offsetRight: 0.272, offsetUp: 0.609 },
+    ],
+    idle: { offsetRight: 0.264, offsetUp: 0.622 },
+  },
+  [Direction8.SE]: {
+    offsetRight: 0.335,
+    offsetUp: 0.536,
+    depthBias: 0.12,
+    attackFrames: [
+      { offsetRight: 0.282, offsetUp: 0.606 },
+      { offsetRight: 0.335, offsetUp: 0.536 },
+      { offsetRight: 0.312, offsetUp: 0.504 },
+      { offsetRight: 0.289, offsetUp: 0.605 },
+    ],
+    idle: { offsetRight: 0.292, offsetUp: 0.62 },
+  },
+};
+
+const MAGE_ORB_PITCH_TAN = Math.tan(CAMERA_FIXED_PITCH);
 
 export interface PlayerClassVisualSpec {
   role: PlayerClass;
@@ -481,8 +609,71 @@ export class Player extends Entity {
     this.group.visible = false;
   }
 
-  private getProjectileOrigin(aimDir: THREE.Vector3): THREE.Vector3 {
-    const heightOffset = this.role === 'mage' || this.role === 'support' ? 1.08 : 1.02;
+  /**
+   * Computes the exact camera-aligned 3D world position of the crystal orb at the tip of the
+   * Mage's staff across all 8 displayed sprite directions (`0: S .. 7: SE`) and 360° camera yaw.
+   *
+   * - When `useCastReleaseAnchor` is false (default, for live frame-tracked cast glows), tracks
+   *   the active `attack`/`skill` animation column (`c0..c3`) or `idle` pose pixel-accurately.
+   * - When `useCastReleaseAnchor` is true (for projectile spawns), uses the peak cast/release
+   *   crystal position (`c1`) so spells visibly launch straight out of the extended crystal orb.
+   */
+  public getMageStaffOrbWorldPosition(
+    cameraYaw: number,
+    options?: { useCastReleaseAnchor?: boolean; out?: THREE.Vector3 },
+  ): THREE.Vector3 {
+    const out = options?.out ?? new THREE.Vector3();
+    const currentDisplayDir = this.sprite.getDirection8();
+    const anchor = MAGE_STAFF_ORB_ANCHORS[currentDisplayDir] ?? MAGE_STAFF_ORB_ANCHORS[Direction8.S];
+
+    let offsetRight = anchor.offsetRight;
+    let offsetUp = anchor.offsetUp;
+    if (!options?.useCastReleaseAnchor) {
+      const state = this.sprite.getCurrentState();
+      if (state === 'attack' || state === 'skill') {
+        const col = Math.max(0, Math.min(anchor.attackFrames.length - 1, this.sprite.getFrameColumn()));
+        const frameAnchor = anchor.attackFrames[col];
+        offsetRight = frameAnchor.offsetRight;
+        offsetUp = frameAnchor.offsetUp;
+      } else {
+        offsetRight = anchor.idle.offsetRight;
+        offsetUp = anchor.idle.offsetUp;
+      }
+    }
+
+    const { width: spriteWidth, height: spriteHeight } = this.sprite.getWorldDimensions();
+    // Sprite billboard plane uses `mesh.rotation.y = cameraYaw`:
+    //   local +X (sprite right)     = ( cos(cameraYaw), 0, -sin(cameraYaw))
+    //   local +Z (toward camera)    = ( sin(cameraYaw), 0,  cos(cameraYaw))
+    const rightX = Math.cos(cameraYaw);
+    const rightZ = -Math.sin(cameraYaw);
+    const fwdCamX = Math.sin(cameraYaw);
+    const fwdCamZ = Math.cos(cameraYaw);
+
+    const localRight = offsetRight * spriteWidth;
+    const localUp = offsetUp * spriteHeight;
+    // Shift depthBias along the camera elevation ray so the 28° perspective projection keeps
+    // 0px vertical parallax drop while still sitting `depthBias` units in front of the sprite plane
+    const depthBias = anchor.depthBias;
+    const pitchCompY = depthBias * MAGE_ORB_PITCH_TAN;
+
+    const baseX = this.position.x + this.sprite.mesh.position.x;
+    const baseY = this.position.y + this.sprite.mesh.position.y;
+    const baseZ = this.position.z + this.sprite.mesh.position.z;
+
+    return out.set(
+      baseX + rightX * localRight + fwdCamX * depthBias,
+      baseY + localUp + pitchCompY,
+      baseZ + rightZ * localRight + fwdCamZ * depthBias,
+    );
+  }
+
+  private getProjectileOrigin(aimDir: THREE.Vector3, camera?: THREE.Camera): THREE.Vector3 {
+    if (this.role === 'mage') {
+      const cameraYaw = camera ? getCameraYaw(camera) : this.sprite.mesh.rotation.y;
+      return this.getMageStaffOrbWorldPosition(cameraYaw, { useCastReleaseAnchor: true });
+    }
+    const heightOffset = this.role === 'support' ? 1.08 : 1.02;
     return this.position
       .clone()
       .add(new THREE.Vector3(0, heightOffset, 0))
@@ -754,7 +945,7 @@ export class Player extends Entity {
           actor: this,
           slotIndex: slotIdx,
           skillId: sk.id,
-          origin: this.getProjectileOrigin(worldDir),
+          origin: this.getProjectileOrigin(worldDir, camera),
           direction: worldDir,
           direction8: dir8,
           targetPos,
@@ -805,7 +996,7 @@ export class Player extends Entity {
                 actor: this,
                 slotIndex: 1,
                 skillId: sk.id,
-                origin: this.getProjectileOrigin(worldDir),
+                origin: this.getProjectileOrigin(worldDir, camera),
                 direction: worldDir,
                 direction8: dir8,
                 targetPos,
@@ -894,7 +1085,7 @@ export class Player extends Entity {
         actions.push({
           type: 'mage-bolt',
           actor: this,
-          origin: this.getProjectileOrigin(worldDir),
+          origin: this.getProjectileOrigin(worldDir, camera),
           direction: worldDir,
           direction8: dir8,
         });

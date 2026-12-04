@@ -1616,6 +1616,10 @@ class HD2DActionRPG {
     const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
     this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
     const syncedCamYaw = this.engine.cameraController.currentYaw;
+    if (this.player && this.player.alive && !this.inCharacterSelect) {
+      this.player.syncCameraYaw(syncedCamYaw);
+    }
+    this.combat.syncCameraYaw(syncedCamYaw);
     this.world.syncCameraYaw(syncedCamYaw);
     for (const npc of this.npcs) {
       if (npc.group.visible) {
