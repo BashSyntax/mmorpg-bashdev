@@ -272,9 +272,9 @@ export class WorldNPC {
 
     this.group.position.copy(def.position);
 
-    // Soft circular ground shadow anchored cleanly beneath NPC feet
-    const softShadow = assets.envManual.createGroundShadow(0, 0, 0.72, 0.44, 0);
-    softShadow.position.set(0, 0.02, 0);
+    // Clean, readable soft dark ground shadow anchored beneath NPC feet at y = 0.025
+    const softShadow = assets.envManual.createGroundShadow(0, 0, 0.82, 0.5, 0);
+    softShadow.position.set(0, 0.025, 0);
     this.group.add(softShadow);
 
     // Warm glowing sanctuary aura ring under feet

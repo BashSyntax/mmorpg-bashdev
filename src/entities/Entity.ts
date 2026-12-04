@@ -88,21 +88,10 @@ export class Entity {
     this.group.add(this.status.iconGroup);
     this.group.add(this.status.iceShellMesh);
 
-    // Subtle grounded contact shadow disc under feet (lifted cleanly at y = 0.02 without intersecting sprite)
-    const shadowGeo = new THREE.CircleGeometry(cfg.radius * 0.88, 20);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x0b0a14,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    const contactShadow = new THREE.Mesh(shadowGeo, shadowMat);
-    contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.02;
-    contactShadow.renderOrder = 1;
+    // Crisp soft radial dark ground shadow directly under feet (y = 0.025, depthWrite: false)
+    const contactShadow = cfg.assets.envManual.createGroundShadow(0, 0, cfg.radius * 1.15, 0.5, 0);
+    contactShadow.position.set(0, 0.025, 0);
+    contactShadow.renderOrder = 2;
     this.group.add(contactShadow);
 
     // Rotating 64x64 pixel-art golden magic seal shown on the floor during BREAK!

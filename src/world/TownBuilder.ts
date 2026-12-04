@@ -115,55 +115,58 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const envManual = assets.envManual;
   const ptf = pixelTextureFactory;
 
-  // Helper: prefer manual seamless ground tile when present, else procedural PBR tileset
+  // Helper: calm, low-contrast soft limestone cobble (`town-cobble.jpeg`) at architectural tile scale
+  // Lower UV repeat density (6.4 units/tile) + muted neutral-warm tint (#e8e4dc) + roughness 1.0 / metalness 0.0
+  // ensures Player and Town NPCs pop clearly with zero specular glare or busy floor noise.
   const makeCobbleForSize = (
     w: number,
     d: number,
-    tintHex?: string,
+    tintHex = '#e8e4dc',
     polyFactor = -2,
   ): THREE.MeshStandardMaterial => {
     const mat =
-      envManual.createTiledMaterial('ground', 'town-cobble', w / 3.8, d / 3.8, {
+      envManual.createTiledMaterial('ground', 'town-cobble', w / 6.4, d / 6.4, {
         tintHex,
-        roughness: 0.86,
-        metalness: 0.04,
+        roughness: 1.0,
+        metalness: 0.0,
         polygonOffset: true,
         polygonOffsetFactor: polyFactor,
         polygonOffsetUnits: polyFactor,
-      }) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.1, 0.86, 0.05, tintHex);
+      }) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.04, 1.0, 0.0, tintHex);
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = polyFactor;
     mat.polygonOffsetUnits = polyFactor;
     return mat;
   };
 
-  // 1. Expansive Sunlit Meadow Ground (190×190 so horizon is lush beyond 130×130 walls)
+  // 1. Calm Sunlit Town Meadow Ground (190×190) — muted natural green tint (#cfd8c4), matte roughness 1.0
   const grassMat =
-    envManual.createTiledMaterial('ground', 'meadow-grass', 44, 44, {
-      roughness: 0.94,
-      metalness: 0.02,
-    }) ?? makeTilesetMaterial(assets.env.grassTileset, 0.06, 0.94, 0.02);
+    envManual.createTiledMaterial('ground', 'meadow-grass', 32, 32, {
+      tintHex: '#cfd8c4',
+      roughness: 1.0,
+      metalness: 0.0,
+    }) ?? makeTilesetMaterial(assets.env.grassTileset, 0.04, 1.0, 0.0, '#cfd8c4');
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(190, 190), grassMat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   zg.add(ground);
 
-  // Subtle dirt footpath & border transition helper (uses seamless dirt-path.jpeg)
+  // Subtle muted dirt footpath & border transition helper (`dirt-path.jpeg`)
   const makeDirtForSize = (
     w: number,
     d: number,
-    tintHex?: string,
+    tintHex = '#c9bfae',
     polyFactor = -1,
   ): THREE.MeshStandardMaterial => {
     const mat =
-      envManual.createTiledMaterial('ground', 'dirt-path', w / 4.2, d / 4.2, {
+      envManual.createTiledMaterial('ground', 'dirt-path', w / 5.4, d / 5.4, {
         tintHex,
-        roughness: 0.95,
-        metalness: 0.02,
+        roughness: 1.0,
+        metalness: 0.0,
         polygonOffset: true,
         polygonOffsetFactor: polyFactor,
         polygonOffsetUnits: polyFactor,
-      }) ?? makeTilesetMaterial(assets.env.dirtArenaTileset, 0.08, 0.95, 0.02, tintHex);
+      }) ?? makeTilesetMaterial(assets.env.dirtArenaTileset, 0.04, 1.0, 0.0, tintHex);
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = polyFactor;
     mat.polygonOffsetUnits = polyFactor;
@@ -248,25 +251,25 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     addFlatRoadRect(px, pz, pw, pd, makeDirtForSize(pw, pd, undefined, -1), 0.015, 0, 1);
   }
 
-  // District Paved Courtyards
-  addFlatRoadDisc(-26, -20, 13.0, makeDirtForSize(26, 26, '#cbb99d', -1), 0.015, 28, 1);
-  addFlatRoadDisc(-26, -20, 11.8, makeCobbleForSize(24, 24, '#f6e7cc', -3), 0.015, 28, 3);
+  // District Paved Courtyards (soft muted limestone)
+  addFlatRoadDisc(-26, -20, 13.0, makeDirtForSize(26, 26, '#c4b8a4', -1), 0.015, 28, 1);
+  addFlatRoadDisc(-26, -20, 11.8, makeCobbleForSize(24, 24, '#e6e1d8', -3), 0.015, 28, 3);
 
-  addFlatRoadDisc(26, -20, 13.0, makeDirtForSize(26, 26, '#cbb99d', -1), 0.015, 28, 1);
-  addFlatRoadDisc(26, -20, 11.8, makeCobbleForSize(24, 24, undefined, -3), 0.015, 28, 3);
+  addFlatRoadDisc(26, -20, 13.0, makeDirtForSize(26, 26, '#c4b8a4', -1), 0.015, 28, 1);
+  addFlatRoadDisc(26, -20, 11.8, makeCobbleForSize(24, 24, '#e0dcd4', -3), 0.015, 28, 3);
 
-  addFlatRoadRect(0, 22, 23.8, 17.8, makeDirtForSize(24, 18, '#cbb99d', -1), 0.015, 0, 1);
-  addFlatRoadRect(0, 22, 22, 16, makeCobbleForSize(22, 16, '#f6e7cc', -3), 0.015, 0, 3);
+  addFlatRoadRect(0, 22, 23.8, 17.8, makeDirtForSize(24, 18, '#c4b8a4', -1), 0.015, 0, 1);
+  addFlatRoadRect(0, 22, 22, 16, makeCobbleForSize(22, 16, '#e6e1d8', -3), 0.015, 0, 3);
 
   // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0)
-  addFlatRoadDisc(0, 0, 18.5, makeDirtForSize(37, 37, '#cbb99d', -1), 0.015, 36, 1);
-  addFlatRoadDisc(0, 0, 17.2, makeCobbleForSize(34, 34, '#f6e7cc', -4), 0.015, 36, 4);
+  addFlatRoadDisc(0, 0, 18.5, makeDirtForSize(37, 37, '#c4b8a4', -1), 0.015, 36, 1);
+  addFlatRoadDisc(0, 0, 17.2, makeCobbleForSize(34, 34, '#e8e4dc', -4), 0.015, 36, 4);
 
   const arcaneRingMat = new THREE.MeshBasicMaterial({
     map: assets.vfx.arcaneCircle,
-    color: '#ffe082',
+    color: '#e8d294',
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.14,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     polygonOffset: true,
@@ -281,9 +284,9 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   zg.add(plazaRing);
 
   // ============================================================================
-  // HERO CENTERPIECE: OCTAGONAL TIERED MEDIEVAL STONE FOUNTAIN AT (0, 0)
+  // HERO CENTERPIECE: MANUAL 2.5D PIXEL-ART TOWN FOUNTAIN SPRITE AT (0, 0)
   // ============================================================================
-  buildCentralStoneFountain(ctx, carvedStoneLightMat, carvedStoneDarkMat, goldTrimMat);
+  buildCentralFountainSprite(ctx);
   obstacles.push({ x: 0, z: 0, radius: 3.55 });
 
   // ============================================================================
@@ -752,177 +755,56 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
  * ==========================================================================*/
 
 /**
- * Refined Octagonal Medieval Stone Fountain:
- * - Stepped octagonal masonry plinth & wide hollowed 8-sided carved stone curb with coping lip
- * - Shimmering animated pixel-art cyan-blue water basin slightly below rim
- * - Ornate central carved column + two graduated octagonal bowls + gilded finial
- * - Tastefully scaled `pixelfx` water jet & surface ripples (never oversized or chaotic)
+ * Grand Central Town Fountain (`public/environment/props/town-fountain.png`):
+ * - Crisp 2.5D upright Y-axis billboard sprite (`NearestFilter`, `SRGBColorSpace`,
+ *   `transparent: true`, `alphaTest: 0.5`) aligned cleanly to global `cameraYaw` so the
+ *   radially symmetrical fountain looks naturally 3D from every 360° horizontal angle.
+ * - Bottom-edge auto-grounded via transparent-padding alpha scan onto the plaza pavement
+ *   backed by a wide soft elliptical ground shadow at `y = 0.02`.
+ * - Subtle, tasteful animated `pixelfx` `water/ripples` sparkle around the basin.
  */
-function buildCentralStoneFountain(
-  ctx: TownBuildContext,
-  stoneLightMat: THREE.MeshStandardMaterial,
-  stoneDarkMat: THREE.MeshStandardMaterial,
-  goldMat: THREE.MeshStandardMaterial,
-): void {
-  const { zg } = ctx;
-  const ptf = pixelTextureFactory;
-  const g = new THREE.Group();
-  g.position.set(0, 0.015, 0);
+function buildCentralFountainSprite(ctx: TownBuildContext): void {
+  const { assets, zg } = ctx;
+  const envManual = assets.envManual;
 
-  const rimBrickMat = makePixelMat(ptf.cloneTiled(ptf.getCarvedStone('light'), 1.8, 0.7), { roughness: 0.84 });
-  const plinthMat = makePixelMat(ptf.cloneTiled(ptf.getCarvedStone('dark'), 6, 0.6), { roughness: 0.88 });
-  const colBrickMat = makePixelMat(ptf.cloneTiled(ptf.getCarvedStone('light'), 2.4, 1.6), { roughness: 0.82 });
+  const spriteName = envManual.has('props', 'town-fountain') ? 'town-fountain' : 'fountain';
+  const built = envManual.createBillboardSprite({
+    category: 'props',
+    name: spriteName,
+    x: 0,
+    z: 0,
+    worldHeight: 5.8,
+    worldWidth: 5.8,
+    billboardMode: 'single-frame',
+    transparent: true,
+    yOffset: 0.015,
+    shadowRadius: 0,
+    castShadow: true,
+    receiveShadow: true,
+  });
 
-  // 1. Stepped octagonal base plinth
-  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(3.68, 3.85, 0.18, 8), plinthMat);
-  step1.position.y = 0.09;
-  step1.receiveShadow = true;
-  step1.castShadow = true;
-  g.add(step1);
-
-  // Dark wet inner basin floor
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(3.12, 3.12, 0.24, 8), stoneDarkMat);
-  floor.position.y = 0.26;
-  floor.receiveShadow = true;
-  g.add(floor);
-
-  // 2. Hollowed octagonal carved stone basin curb (8 crisp beveled brick wall segments + overhanging coping stones)
-  const sides = 8;
-  const wallR = 3.12;
-  const segLen = 2 * wallR * Math.tan(Math.PI / sides) + 0.18;
-  const segGeo = new THREE.BoxGeometry(segLen, 0.68, 0.44);
-  const capGeo = new THREE.BoxGeometry(segLen + 0.12, 0.14, 0.58);
-  const cornerPostGeo = new THREE.BoxGeometry(0.54, 0.84, 0.54);
-
-  for (let i = 0; i < sides; i++) {
-    const a = (i / sides) * Math.PI * 2 + Math.PI / sides;
-    const wall = new THREE.Mesh(segGeo, rimBrickMat);
-    wall.position.set(Math.sin(a) * wallR, 0.48, Math.cos(a) * wallR);
-    wall.rotation.y = a;
-    wall.castShadow = true;
-    wall.receiveShadow = true;
-    g.add(wall);
-
-    const cap = new THREE.Mesh(capGeo, stoneLightMat);
-    cap.position.set(Math.sin(a) * wallR, 0.85, Math.cos(a) * wallR);
-    cap.rotation.y = a;
-    cap.castShadow = true;
-    cap.receiveShadow = true;
-    g.add(cap);
-
-    // Carved corner pilasters at each octagon vertex
-    const va = (i / sides) * Math.PI * 2;
-    const cornerR = wallR / Math.cos(Math.PI / sides);
-    const pilaster = new THREE.Mesh(cornerPostGeo, stoneDarkMat);
-    pilaster.position.set(Math.sin(va) * cornerR, 0.52, Math.cos(va) * cornerR);
-    pilaster.rotation.y = va;
-    pilaster.castShadow = true;
-    pilaster.receiveShadow = true;
-    g.add(pilaster);
+  if (built) {
+    zg.add(built.mesh);
+    ctx.billboardProps.push(built.mesh);
   }
 
-  // 3. Shimmering animated pixel-art cyan-blue water surface slightly below the stone rim
-  const waterTex = ptf.cloneTiled(ptf.getFountainWater(), 3.2, 3.2);
-  const fountainWaterMat = new THREE.MeshBasicMaterial({
-    map: waterTex,
-    color: '#d9f8ff',
-    transparent: true,
-    opacity: 0.92,
-  });
-  ctx.setFountainWaterMat(fountainWaterMat);
+  // Wide soft elliptical ground shadow beneath the fountain stone base at y = 0.02
+  const fountainShadow = envManual.createGroundShadow(0, 0, 3.25, 0.4, 0);
+  fountainShadow.position.set(0, 0.02, 0);
+  fountainShadow.scale.set(1.12, 0.92, 1);
+  zg.add(fountainShadow);
 
-  const mainWater = new THREE.Mesh(new THREE.CircleGeometry(3.02, 8), fountainWaterMat);
-  mainWater.rotation.x = -Math.PI / 2;
-  mainWater.rotation.z = Math.PI / 8;
-  mainWater.position.y = 0.72;
-  g.add(mainWater);
-
-  // 4. Ornate central carved stone column & two graduated octagonal water bowls
-  const centerPlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.12, 0.55, 8), stoneDarkMat);
-  centerPlinth.position.y = 0.62;
-  centerPlinth.castShadow = true;
-  g.add(centerPlinth);
-
-  const lowerCol = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.68, 1.15, 8), colBrickMat);
-  lowerCol.position.y = 1.42;
-  lowerCol.castShadow = true;
-  g.add(lowerCol);
-
-  // Lower graduated bowl (flared stone body + lip ring + nested water surface)
-  const bowl1 = new THREE.Mesh(new THREE.CylinderGeometry(1.52, 0.74, 0.36, 8), stoneLightMat);
-  bowl1.position.y = 2.02;
-  bowl1.castShadow = true;
-  bowl1.receiveShadow = true;
-  g.add(bowl1);
-
-  const bowl1Rim = new THREE.Mesh(new THREE.TorusGeometry(1.46, 0.1, 6, 8), stoneDarkMat);
-  bowl1Rim.rotation.x = Math.PI / 2;
-  bowl1Rim.rotation.z = Math.PI / 8;
-  bowl1Rim.position.y = 2.2;
-  g.add(bowl1Rim);
-
-  const bowl1Water = new THREE.Mesh(new THREE.CircleGeometry(1.36, 8), fountainWaterMat);
-  bowl1Water.rotation.x = -Math.PI / 2;
-  bowl1Water.rotation.z = Math.PI / 8;
-  bowl1Water.position.y = 2.21;
-  g.add(bowl1Water);
-
-  // Upper column + top catchment bowl
-  const upperCol = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 0.72, 8), colBrickMat);
-  upperCol.position.y = 2.58;
-  upperCol.castShadow = true;
-  g.add(upperCol);
-
-  const bowl2 = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.38, 0.26, 8), stoneLightMat);
-  bowl2.position.y = 2.98;
-  bowl2.castShadow = true;
-  g.add(bowl2);
-
-  const bowl2Water = new THREE.Mesh(new THREE.CircleGeometry(0.74, 8), fountainWaterMat);
-  bowl2Water.rotation.x = -Math.PI / 2;
-  bowl2Water.rotation.z = Math.PI / 8;
-  bowl2Water.position.y = 3.12;
-  g.add(bowl2Water);
-
-  // Sculpted stone & gilded spire finial
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.24, 0.42, 8), stoneDarkMat);
-  spire.position.y = 3.32;
-  g.add(spire);
-
-  const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), goldMat);
-  finial.position.y = 3.64;
-  finial.castShadow = true;
-  g.add(finial);
-
-  zg.add(g);
-
-  // Subtle, tastefully scaled `pixelfx` surface ripples + gentle fountain water jet
+  // Subtle, tasteful animated `pixelfx` water ripple/sparkle around the fountain basin
   ctx.addAmbientPixelFx(zg, 'water/ripples', {
-    variant: 'fountain',
+    variant: 'fountain-subtle',
     x: 0,
-    y: 0.76,
+    y: 0.035,
     z: 0,
-    worldHeight: 4.2,
+    worldHeight: 3.5,
     mode: 'ground',
-    fps: 12,
-    opacity: 0.56,
-    bakeOpts: { palette: CLASS_FX_PALETTES.waterSparkle, fps: 12, maxFrames: 16 },
-  });
-  ctx.addAmbientPixelFx(zg, 'water/fountain', {
-    variant: 'town-fountain-jet',
-    x: 0,
-    y: 2.32,
-    z: 0,
-    worldHeight: 1.95,
-    mode: 'billboard',
-    fps: 12,
-    opacity: 0.84,
-    bakeOpts: {
-      palette: CLASS_FX_PALETTES.waterSparkle,
-      fps: 12,
-      maxFrames: 18,
-      cropBottomPx: 26,
-    },
+    fps: 10,
+    opacity: 0.36,
+    bakeOpts: { palette: CLASS_FX_PALETTES.waterSparkle, fps: 10, maxFrames: 16 },
   });
 }
 

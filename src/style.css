@@ -3478,6 +3478,8 @@ body,
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .md-capacity-pill {
@@ -3489,6 +3491,61 @@ body,
   background: rgba(20, 12, 8, 0.7);
   border: 1px solid rgba(216, 169, 86, 0.35);
   border-radius: 3px;
+}
+
+/* Ornate Gold Inventory Expansion Button */
+.md-expand-bag-btn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #241507;
+  padding: 5px 10px;
+  background: linear-gradient(180deg, #ffe58f 0%, #e0ab43 52%, #b87e22 100%);
+  border: 1px solid #fff0b8;
+  border-radius: 4px;
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.md-expand-bag-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 10px rgba(255, 212, 102, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.md-expand-bag-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.md-expand-bag-btn.is-insufficient {
+  color: #b8a384;
+  background: linear-gradient(180deg, rgba(64, 46, 30, 0.85) 0%, rgba(36, 24, 16, 0.92) 100%);
+  border-color: rgba(168, 126, 72, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 150, 0.12);
+  opacity: 0.78;
+}
+
+.md-expand-bag-btn.is-insufficient:hover {
+  filter: brightness(1.06);
+  transform: none;
+  box-shadow: 0 0 0 1px rgba(232, 104, 86, 0.45);
+}
+
+.md-expand-bag-btn.is-maxed,
+.md-expand-bag-btn:disabled {
+  color: #b79c73;
+  background: rgba(24, 15, 10, 0.78);
+  border: 1px solid rgba(186, 146, 82, 0.32);
+  box-shadow: none;
+  cursor: default;
+  opacity: 0.8;
 }
 
 .md-sort-btn {
@@ -3646,6 +3703,31 @@ body,
   border-color: rgba(132, 98, 58, 0.2);
 }
 
+@keyframes mdSlotUnlockFlash {
+  0% {
+    background: rgba(255, 226, 122, 0.72);
+    border-color: #fff4bd;
+    box-shadow: 0 0 14px rgba(255, 214, 92, 0.9), inset 0 0 8px rgba(255, 245, 196, 0.85);
+    transform: scale(1.06);
+  }
+  55% {
+    background: rgba(235, 182, 68, 0.36);
+    border-color: #ffd76b;
+    box-shadow: 0 0 10px rgba(255, 200, 72, 0.55);
+    transform: scale(1.02);
+  }
+  100% {
+    background: rgba(20, 12, 8, 0.54);
+    border-color: rgba(132, 98, 58, 0.2);
+    box-shadow: none;
+    transform: scale(1);
+  }
+}
+
+.md-slot.is-newly-unlocked {
+  animation: mdSlotUnlockFlash 1.15s ease-out forwards;
+}
+
 /* Cracked/Locked Expansion Slots */
 .md-slot.is-expansion {
   background:
@@ -3655,7 +3737,13 @@ body,
       rgba(48, 30, 20, 0.32) 6px,
       rgba(48, 30, 20, 0.32) 8px);
   border: 1px dashed rgba(154, 114, 68, 0.3);
-  opacity: 0.56;
+  opacity: 0.62;
+  cursor: pointer;
+}
+
+.md-slot.is-expansion:hover {
+  opacity: 0.92;
+  border-color: rgba(255, 214, 102, 0.72);
 }
 
 .md-exp-lock {
@@ -4456,7 +4544,18 @@ body,
   }
 
   .md-grid-header {
-    padding: 8px 10px 7px;
+    padding: 7px 10px 6px;
+    gap: 6px;
+  }
+
+  .md-capacity-pill {
+    font-size: 9.5px;
+    padding: 3px 6px;
+  }
+
+  .md-expand-bag-btn {
+    font-size: 9.5px;
+    padding: 3px 7px;
   }
 
   .md-cat-title {

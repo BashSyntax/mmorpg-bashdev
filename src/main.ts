@@ -261,6 +261,12 @@ class HD2DActionRPG {
         else this.audio.playDenied();
         return res;
       },
+      onExpandBag: () => {
+        const res = this.progression.expandInventory();
+        if (res.ok) this.audio.playLevelUp();
+        else this.audio.playDenied();
+        return res;
+      },
       onSort: (mode) => {
         this.progression.sortInventory(mode);
         this.audio.playSwitch();

@@ -16,9 +16,11 @@ import {
   type StatBonus,
 } from '../systems/Items';
 import {
+  INVENTORY_EXPAND_STEP,
   JOB_CURVES,
   LOCKED_EXPANSION_SLOTS,
   type ActionResult,
+  type InventoryExpandResult,
   type InventorySortMode,
   type ProgressionSystem,
 } from '../systems/ProgressionSystem';
@@ -35,6 +37,7 @@ export interface InventoryModalCallbacks {
   onToggleLock: (uid: string, equipSlot: EquipSlot | null) => ActionResult;
   onDropSlot: (uid: string, amount: 'one' | 'all') => ActionResult;
   onClearJunk: () => ActionResult;
+  onExpandBag?: () => InventoryExpandResult;
   onSort: (mode: InventorySortMode) => void;
   onResetSave: () => void;
   onSwitchTab?: (tab: ModalTabId) => void;
@@ -101,10 +104,13 @@ export class InventoryModal {
   private confirmResetPending = false;
   private toastText = '';
   private toastIsError = false;
+  private newlyUnlockedFromIdx = -1;
+  private newlyUnlockedTimer: number | null = null;
 
   private readonly sidebarEl: HTMLElement;
   private readonly catTitleEl: HTMLElement;
   private readonly capacityEl: HTMLElement;
+  private readonly expandBagBtn: HTMLButtonElement;
   private readonly rarityDotEl: HTMLSpanElement;
   private readonly raritySelect: HTMLSelectElement;
   private readonly jobSelect: HTMLSelectElement;
@@ -156,7 +162,8 @@ export class InventoryModal {
               <span class="md-cat-subtitle">Inventory</span>
             </div>
             <div class="md-header-controls">
-              <span class="md-capacity-pill" id="md-capacity-pill">Capacity 0/40</span>
+              <span class="md-capacity-pill" id="md-capacity-pill">0 / 40 Slots</span>
+              <button class="md-expand-bag-btn" id="md-expand-bag-btn" type="button" title="Permanently expand inventory capacity using Gold">+ Expand Bag (+5 Slots · 500G)</button>
             </div>
           </header>
 
@@ -231,6 +238,7 @@ export class InventoryModal {
     this.sidebarEl = this.root.querySelector('#md-cat-sidebar')!;
     this.catTitleEl = this.root.querySelector('#md-cat-title')!;
     this.capacityEl = this.root.querySelector('#md-capacity-pill')!;
+    this.expandBagBtn = this.root.querySelector('#md-expand-bag-btn')!;
     this.rarityDotEl = this.root.querySelector('#md-rarity-dot')!;
     this.raritySelect = this.root.querySelector('#md-rarity-select')!;
     this.jobSelect = this.root.querySelector('#md-job-select')!;
@@ -300,6 +308,10 @@ export class InventoryModal {
               : 'Newest / Type';
       this.setToast(`Sorted by ${label}`, false);
       this.render();
+    });
+
+    this.expandBagBtn.addEventListener('click', () => {
+      this.handleExpandBagClick();
     });
 
     this.clearJunkBtn.addEventListener('click', () => {
@@ -475,10 +487,29 @@ export class InventoryModal {
       this.sidebarEl.appendChild(btn);
     }
 
-    // 2. Center Header, Capacity & Toolbar State
+    // 2. Center Header, Capacity, Expand Bag Button & Toolbar State
     const activeTabMeta = CATEGORY_TABS.find((t) => t.id === this.activeCategory) ?? CATEGORY_TABS[0];
     this.catTitleEl.textContent = activeTabMeta.title;
-    this.capacityEl.textContent = `Capacity ${this.progression.usedBagSlots}/${this.progression.bagCapacity}`;
+    const maxSlots = this.progression.getMaxSlots();
+    this.capacityEl.textContent = `${this.progression.usedBagSlots} / ${maxSlots} Slots`;
+
+    const nextExpandCost = this.progression.getNextExpandCost();
+    if (nextExpandCost === null) {
+      this.expandBagBtn.textContent = 'Max Capacity';
+      this.expandBagBtn.disabled = true;
+      this.expandBagBtn.classList.add('is-maxed');
+      this.expandBagBtn.classList.remove('is-insufficient');
+      this.expandBagBtn.title = `Inventory is at maximum capacity (${maxSlots} slots)`;
+    } else {
+      const canAfford = this.progression.canExpandInventory();
+      this.expandBagBtn.disabled = false;
+      this.expandBagBtn.classList.remove('is-maxed');
+      this.expandBagBtn.classList.toggle('is-insufficient', !canAfford);
+      this.expandBagBtn.textContent = `+ Expand Bag (+${INVENTORY_EXPAND_STEP} Slots · ${nextExpandCost.toLocaleString()}G)`;
+      this.expandBagBtn.title = canAfford
+        ? `Permanently unlock +${INVENTORY_EXPAND_STEP} bag slots for ${nextExpandCost.toLocaleString()}G`
+        : `Requires ${nextExpandCost.toLocaleString()}G (You have ${this.progression.gold.toLocaleString()}G)`;
+    }
 
     this.raritySelect.value = this.rarityFilter;
     this.rarityDotEl.className = `md-rarity-dot dot-${this.rarityFilter}`;
@@ -541,22 +572,31 @@ export class InventoryModal {
     const isUnfilteredAll =
       this.activeCategory === 'all' && this.rarityFilter === 'all' && this.jobFilter === 'all';
     const minActiveSlots = isUnfilteredAll
-      ? this.progression.bagCapacity
+      ? maxSlots
       : Math.max(15, Math.ceil(entries.length / 5) * 5);
     const emptyCount = Math.max(0, minActiveSlots - entries.length);
     for (let i = 0; i < emptyCount; i++) {
+      const slotAbsoluteIdx = entries.length + i;
+      const isFresh =
+        isUnfilteredAll &&
+        this.newlyUnlockedFromIdx >= 0 &&
+        slotAbsoluteIdx >= this.newlyUnlockedFromIdx &&
+        slotAbsoluteIdx < this.newlyUnlockedFromIdx + INVENTORY_EXPAND_STEP;
       const empty = document.createElement('div');
-      empty.className = 'md-slot is-empty';
+      empty.className = isFresh ? 'md-slot is-empty is-newly-unlocked' : 'md-slot is-empty';
       empty.setAttribute('aria-hidden', 'true');
       this.gridEl.appendChild(empty);
     }
 
-    if (isUnfilteredAll) {
-      for (let i = 0; i < LOCKED_EXPANSION_SLOTS; i++) {
-        const exp = document.createElement('div');
+    if (isUnfilteredAll && nextExpandCost !== null) {
+      const remainingLocked = Math.min(LOCKED_EXPANSION_SLOTS, Math.max(0, this.progression.getMaxSlots() < 80 ? LOCKED_EXPANSION_SLOTS : 0));
+      for (let i = 0; i < remainingLocked; i++) {
+        const exp = document.createElement('button');
+        exp.type = 'button';
         exp.className = 'md-slot is-expansion';
-        exp.title = 'Locked Expansion Slot (Future Bag Upgrade)';
+        exp.title = `Unlock +${INVENTORY_EXPAND_STEP} Slots for ${nextExpandCost.toLocaleString()}G`;
         exp.innerHTML = `<span class="md-exp-lock">🔒</span>`;
+        exp.addEventListener('click', () => this.handleExpandBagClick());
         this.gridEl.appendChild(exp);
       }
     }
@@ -590,6 +630,34 @@ export class InventoryModal {
     } else {
       this.toastEl.textContent = '';
       this.toastEl.classList.remove('is-error', 'is-ok');
+    }
+  }
+
+  private handleExpandBagClick(): void {
+    this.resetTransientConfirms();
+    const res = this.callbacks.onExpandBag
+      ? this.callbacks.onExpandBag()
+      : this.progression.expandInventory();
+
+    if (res.ok) {
+      this.newlyUnlockedFromIdx = res.previousMax;
+      if (this.newlyUnlockedTimer !== null) {
+        window.clearTimeout(this.newlyUnlockedTimer);
+      }
+      this.newlyUnlockedTimer = window.setTimeout(() => {
+        this.newlyUnlockedFromIdx = -1;
+        this.newlyUnlockedTimer = null;
+      }, 1300);
+      this.setToast(res.message, false);
+      this.render();
+      // Gently scroll bag grid to reveal the newly unlocked golden slots
+      const scrollEl = this.gridEl.parentElement;
+      if (scrollEl) {
+        scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' });
+      }
+    } else {
+      this.setToast(res.message, true);
+      this.render();
     }
   }
 

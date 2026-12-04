@@ -39,13 +39,23 @@ import {
   type QuickSlotEntry,
 } from './AutoSettings';
 
-export type { JobType };
+import {
+  BASE_INVENTORY_SLOTS,
+  INVENTORY_EXPAND_STEP,
+  InventorySystem,
+  MAX_INVENTORY_SLOTS,
+  sanitizeMaxInventorySlots,
+  type InventoryExpandResult,
+} from './InventorySystem';
+
+export type { JobType, InventoryExpandResult };
+export { BASE_INVENTORY_SLOTS, INVENTORY_EXPAND_STEP, MAX_INVENTORY_SLOTS };
 
 export const SAVE_STORAGE_KEY = 'aetheria_mmorpg_save_v1';
 export const MAX_LEVEL = 40;
 export const DEF_MITIGATION_K = 50;
-export const BAG_CAPACITY = 40;
-export const LOCKED_EXPANSION_SLOTS = 5;
+export const BAG_CAPACITY = BASE_INVENTORY_SLOTS;
+export const LOCKED_EXPANSION_SLOTS = INVENTORY_EXPAND_STEP;
 
 export type InventorySortMode = 'rarity-desc' | 'rarity-asc' | 'job' | 'newest';
 
@@ -305,6 +315,7 @@ export interface ActionResult {
 interface SerializedSingleCharSave {
   version: 2;
   gold: number;
+  maxInventorySlots?: number;
   currentZone?: { x: number; y: number };
   character: {
     name: string;
@@ -387,10 +398,11 @@ export function applyDefenseMitigation(rawDamage: number, targetDef: number): nu
  */
 export class ProgressionSystem {
   public gold = 0;
-  public bagCapacity = BAG_CAPACITY;
+  public bagCapacity = BASE_INVENTORY_SLOTS;
   public currentZone: { x: number; y: number } = { x: 0, y: 0 };
   public character: PlayerProgressionState | null = null;
   public inventory: InventorySlot[] = [];
+  public readonly inventorySystem: InventorySystem;
 
   private uidCounter = 1;
   private readonly listeners = new Set<() => void>();
@@ -398,9 +410,42 @@ export class ProgressionSystem {
   private loadedQuestsData: unknown = null;
 
   constructor(loadFromStorage = true) {
+    const self = this;
+    this.inventorySystem = new InventorySystem({
+      get gold() {
+        return self.gold;
+      },
+      set gold(v: number) {
+        self.gold = v;
+      },
+      get bagCapacity() {
+        return self.bagCapacity;
+      },
+      set bagCapacity(v: number) {
+        self.bagCapacity = v;
+      },
+      save: () => this.save(),
+      notifyChanged: () => this.emitChange(),
+    });
     if (loadFromStorage) {
       this.load();
     }
+  }
+
+  public getMaxSlots(): number {
+    return this.inventorySystem.getMaxSlots();
+  }
+
+  public getNextExpandCost(): number | null {
+    return this.inventorySystem.getNextExpandCost();
+  }
+
+  public canExpandInventory(): boolean {
+    return this.inventorySystem.canExpandInventory();
+  }
+
+  public expandInventory(): InventoryExpandResult {
+    return this.inventorySystem.expandInventory();
   }
 
   /** Attach QuestSystem serializer so quest progress persists inside `aetheria_mmorpg_save_v1` */
@@ -471,6 +516,7 @@ export class ProgressionSystem {
     }
 
     this.gold = 100;
+    this.bagCapacity = BASE_INVENTORY_SLOTS;
     this.currentZone = { x: 0, y: 0 };
     this.loadedQuestsData = null;
     this.character = {
@@ -1753,6 +1799,7 @@ export class ProgressionSystem {
       const payload: SerializedSingleCharSave = {
         version: 2,
         gold: this.gold,
+        maxInventorySlots: this.getMaxSlots(),
         currentZone: { x: this.currentZone.x, y: this.currentZone.y },
         character: {
           name: ch.name,
@@ -1828,6 +1875,8 @@ export class ProgressionSystem {
         typeof parsed.gold === 'number' && Number.isFinite(parsed.gold)
           ? Math.max(0, Math.round(parsed.gold))
           : 0;
+
+      this.bagCapacity = sanitizeMaxInventorySlots(parsed.maxInventorySlots);
 
       if (
         parsed.currentZone &&
@@ -1941,6 +1990,7 @@ export class ProgressionSystem {
       }
     }
     this.gold = 0;
+    this.bagCapacity = BASE_INVENTORY_SLOTS;
     this.currentZone = { x: 0, y: 0 };
     this.character = null;
     this.inventory = [];

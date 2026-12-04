@@ -148,6 +148,8 @@ export interface SpritePlacementOptions {
   castShadow?: boolean;
   /** Receive directional 3D shadows (default true) */
   receiveShadow?: boolean;
+  /** Enable alpha blending alongside alphaTest: 0.5 for crisp translucent pixel edges */
+  transparent?: boolean;
 }
 
 export interface BuiltEnvSprite {
@@ -594,6 +596,7 @@ export class EnvironmentAssetLoader {
       tintHex?: string;
       emissive?: string;
       emissiveIntensity?: number;
+      transparent?: boolean;
     },
   ): CachedSpriteMaterialSet | null {
     const asset = this.get(category, name);
@@ -606,7 +609,8 @@ export class EnvironmentAssetLoader {
     const tintKey = (opts?.tintHex ?? '#ffffff').toLowerCase();
     const emissiveKey = (opts?.emissive ?? '').toLowerCase();
     const emissiveInt = opts?.emissive ? (opts.emissiveIntensity ?? 0.35) : 0;
-    const cacheKey = `${asset.key}|${effectiveMode}|${tintKey}|${emissiveKey}|${emissiveInt}`;
+    const transKey = opts?.transparent ? '1' : '0';
+    const cacheKey = `${asset.key}|${effectiveMode}|${tintKey}|${emissiveKey}|${emissiveInt}|t${transKey}`;
 
     const cached = this.materialSetCache.get(cacheKey);
     if (cached) return cached;
@@ -622,7 +626,7 @@ export class EnvironmentAssetLoader {
         map: sliceTex,
         color: new THREE.Color(opts?.tintHex ?? '#ffffff'),
         alphaTest: 0.5,
-        transparent: false,
+        transparent: opts?.transparent ?? false,
         depthWrite: true,
         side: THREE.DoubleSide,
         fog: false,
@@ -703,6 +707,7 @@ export class EnvironmentAssetLoader {
       tintHex: opts.tintHex,
       emissive: opts.emissive,
       emissiveIntensity: opts.emissiveIntensity,
+      transparent: opts.transparent,
     });
     if (!matSet) return null;
 
@@ -766,12 +771,14 @@ export class EnvironmentAssetLoader {
     emissiveIntensity?: number;
     castShadow?: boolean;
     receiveShadow?: boolean;
+    transparent?: boolean;
   }): SharedSpriteTemplate | null {
     const matSet = this.createSpriteMaterialSet(opts.category, opts.name, {
       billboardMode: opts.billboardMode,
       tintHex: opts.tintHex,
       emissive: opts.emissive,
       emissiveIntensity: opts.emissiveIntensity,
+      transparent: opts.transparent,
     });
     if (!matSet) return null;
 
