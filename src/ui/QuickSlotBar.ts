@@ -8,7 +8,7 @@ import {
 } from '../systems/AutoSettings';
 import { canClassEquipItem, clampEnhanceLevel, getItemDef } from '../systems/Items';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
-import { getSkillDef } from '../systems/SkillsSystem';
+import { getSkillDef, MAX_SKILL_LEVEL } from '../systems/SkillsSystem';
 import { applyIconToElement } from './IconMapper';
 
 const AUTO_SWORDS_SVG = `<svg class="auto-swords-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/><path d="M14.5 6.5 18 3h3v3l-3.5 3.5"/><path d="M5 14l4 4"/><path d="M7 17l-3 3"/><path d="M3 19l2 2"/></svg>`;
@@ -456,7 +456,16 @@ export class QuickSlotBar {
               ui.cdSweepEl.classList.add('hidden');
             }
           }
-          ui.btn.title = `${sk.name} (${sk.mpCost} MP · ${sk.cooldown}s CD) — ${sk.description}`;
+          const skLvl = player.getSkillLevel(sk.id);
+          const scaled = player.getScaledSkillStats(sk.id);
+          const scaledCd = (scaled?.cooldown ?? sk.cooldown).toFixed(1);
+          const lvlLabel =
+            skLvl >= MAX_SKILL_LEVEL
+              ? `Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL} MAX`
+              : skLvl > 0
+                ? `Lv. ${skLvl}/${MAX_SKILL_LEVEL}`
+                : `Lv. 0/${MAX_SKILL_LEVEL} Base`;
+          ui.btn.title = `${sk.name} [${lvlLabel}] (${sk.mpCost} MP · ${scaledCd}s CD) — ${sk.description}`;
         }
       } else {
         // equipment quick-swap slot

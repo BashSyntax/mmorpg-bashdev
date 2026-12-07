@@ -17,13 +17,18 @@ import {
   type JobRequirement,
 } from './Items';
 import {
+  clampSkillLevel,
   getDefaultActiveLoadout,
   getDefaultPassiveLoadout,
+  getScaledSkillStats,
   getSkillDef,
   getSkillsForClass,
   isPlayerClass,
+  MAX_SKILL_LEVEL,
+  SKILL_RESET_GOLD_COST,
   type JobType,
   type PlayerClass,
+  type ScaledSkillStats,
   type SkillDefinition,
 } from './SkillsSystem';
 import {
@@ -240,6 +245,8 @@ export interface PlayerProgressionState {
   equipmentEnhance: EquippedGearEnhance;
   activeSlots: [string | null, string | null, string | null];
   passiveSlots: [string | null, string | null];
+  skillPoints: number;
+  skillLevels: Record<string, number>;
   autoSettings: AutoSettingsConfig;
   quickSlots: Array<QuickSlotEntry | null>;
 }
@@ -294,11 +301,25 @@ export interface SellActionResult extends ActionResult {
 
 export interface LevelUpEvent {
   newLevel: number;
+  levelsGained: number;
+  skillPointsGained: number;
   hpGain: number;
   mpGain: number;
   atkGain: number;
   defGain: number;
   newlyUnlockedSkills: SkillDefinition[];
+}
+
+export interface SkillUpgradeResult extends ActionResult {
+  skillId?: string;
+  skillName?: string;
+  newLevel?: number;
+  isMaxed?: boolean;
+}
+
+export interface SkillResetResult extends ActionResult {
+  refundedPoints?: number;
+  goldSpent?: number;
 }
 
 export interface ActionResult {
@@ -329,6 +350,8 @@ interface SerializedSingleCharSave {
     equipmentEnhance?: Partial<EquippedGearEnhance>;
     activeSlots: [string | null, string | null, string | null];
     passiveSlots: [string | null, string | null];
+    skillPoints?: number;
+    skillLevels?: Record<string, number>;
     autoSettings?: Partial<AutoSettingsConfig>;
     quickSlots?: Array<QuickSlotEntry | null>;
   };
@@ -554,6 +577,8 @@ export class ProgressionSystem {
       equipmentEnhance: createEmptyEquipmentEnhance(),
       activeSlots: getDefaultActiveLoadout(role, 1),
       passiveSlots: getDefaultPassiveLoadout(role, 1),
+      skillPoints: 0,
+      skillLevels: {},
       autoSettings: createDefaultAutoSettings(),
       quickSlots: createDefaultQuickSlots(),
     };
@@ -714,6 +739,9 @@ export class ProgressionSystem {
       return null;
     }
 
+    const levelsGained = ch.level - prevLevel;
+    ch.skillPoints += levelsGained;
+
     const newlyUnlockedSkills = getSkillsForClass(ch.role).filter(
       (s) => s.unlockLevel > prevLevel && s.unlockLevel <= ch.level,
     );
@@ -734,11 +762,141 @@ export class ProgressionSystem {
 
     return {
       newLevel: ch.level,
+      levelsGained,
+      skillPointsGained: levelsGained,
       hpGain: ch.maxHp - prevMaxHp,
       mpGain: ch.maxMp - prevMaxMp,
       atkGain: ch.atk - prevAtk,
       defGain: ch.def - prevDef,
       newlyUnlockedSkills,
+    };
+  }
+
+  /** Direct character level-up helper (grants +1 Skill Point per level gained, matching awardExp) */
+  levelUp(levels = 1): LevelUpEvent | null {
+    const ch = this.character;
+    if (!ch || levels <= 0 || ch.level >= MAX_LEVEL) return null;
+    const count = Math.min(Math.floor(levels), MAX_LEVEL - ch.level);
+    if (count <= 0) return null;
+
+    let totalExpNeeded = 0;
+    for (let i = 0; i < count; i++) {
+      totalExpNeeded += computeExpToNextLevel(ch.level + i);
+    }
+    const expToGrant = Math.max(1, totalExpNeeded - ch.exp);
+    return this.awardExp(expToGrant);
+  }
+
+  // ============================================================================
+  // SKILL UPGRADE & SKILL POINT SYSTEM (0..10 MAX, +1 PT PER LEVEL, RESET RESPEC)
+  // ============================================================================
+
+  getSkillPoints(): number {
+    return this.character ? this.character.skillPoints : 0;
+  }
+
+  getSkillLevel(skillId: string): number {
+    const ch = this.character;
+    if (!ch) return 0;
+    return clampSkillLevel(ch.skillLevels[skillId] ?? 0);
+  }
+
+  getScaledSkillStats(skillId: string): ScaledSkillStats | null {
+    return getScaledSkillStats(skillId, this.getSkillLevel(skillId));
+  }
+
+  getTotalSkillPointsSpent(): number {
+    const ch = this.character;
+    if (!ch) return 0;
+    let total = 0;
+    for (const [sid, lvl] of Object.entries(ch.skillLevels)) {
+      const sk = getSkillDef(sid);
+      if (!sk || sk.kind !== 'active' || sk.role !== ch.role) continue;
+      total += clampSkillLevel(lvl);
+    }
+    return total;
+  }
+
+  upgradeSkill(skillId: string): SkillUpgradeResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+
+    const sk = getSkillDef(skillId);
+    if (!sk || sk.kind !== 'active' || sk.role !== ch.role) {
+      return { ok: false, message: 'Only active class skills can be upgraded.' };
+    }
+    if (ch.level < sk.unlockLevel) {
+      return { ok: false, message: `Unlocks at Level ${sk.unlockLevel}!` };
+    }
+
+    const currentLevel = clampSkillLevel(ch.skillLevels[skillId] ?? 0);
+    if (currentLevel >= MAX_SKILL_LEVEL) {
+      return {
+        ok: false,
+        skillId: sk.id,
+        skillName: sk.name,
+        newLevel: currentLevel,
+        isMaxed: true,
+        message: `${sk.name} is already at MAX Level (${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL})!`,
+      };
+    }
+
+    if (ch.skillPoints <= 0) {
+      return {
+        ok: false,
+        skillId: sk.id,
+        skillName: sk.name,
+        newLevel: currentLevel,
+        message: 'No Skill Points available! Level up to earn +1 Skill Point.',
+      };
+    }
+
+    const nextLevel = currentLevel + 1;
+    ch.skillLevels[skillId] = nextLevel;
+    ch.skillPoints -= 1;
+    this.save();
+    this.emitChange();
+
+    const isMaxed = nextLevel >= MAX_SKILL_LEVEL;
+    return {
+      ok: true,
+      skillId: sk.id,
+      skillName: sk.name,
+      newLevel: nextLevel,
+      isMaxed,
+      message: isMaxed
+        ? `${sk.name} reached MAX Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL}!`
+        : `${sk.name} upgraded to Lv. ${nextLevel}/${MAX_SKILL_LEVEL}!`,
+    };
+  }
+
+  resetSkills(): SkillResetResult {
+    const ch = this.character;
+    if (!ch) return { ok: false, message: 'No active character.' };
+
+    const totalSpent = this.getTotalSkillPointsSpent();
+    if (totalSpent <= 0) {
+      return { ok: false, message: 'No Skill Points have been invested yet.' };
+    }
+
+    if (this.gold < SKILL_RESET_GOLD_COST) {
+      return {
+        ok: false,
+        message: `Insufficient Gold (Need ${SKILL_RESET_GOLD_COST}G to reset skills).`,
+      };
+    }
+
+    this.gold -= SKILL_RESET_GOLD_COST;
+    ch.skillLevels = {};
+    ch.skillPoints += totalSpent;
+    this.save();
+    this.emitChange();
+
+    return {
+      ok: true,
+      refundedPoints: totalSpent,
+      goldSpent: SKILL_RESET_GOLD_COST,
+      message: `Skills reset! Refunded ${totalSpent} Skill Point${totalSpent === 1 ? '' : 's'} (-${SKILL_RESET_GOLD_COST}G).`,
     };
   }
 
@@ -1813,6 +1971,8 @@ export class ProgressionSystem {
           equipmentEnhance: { ...ch.equipmentEnhance },
           activeSlots: [...ch.activeSlots],
           passiveSlots: [...ch.passiveSlots],
+          skillPoints: Math.max(0, Math.floor(ch.skillPoints)),
+          skillLevels: { ...ch.skillLevels },
           autoSettings: { ...ch.autoSettings },
           quickSlots: ch.quickSlots.map((slot) => (slot ? { ...slot } : null)),
         },
@@ -1870,6 +2030,41 @@ export class ProgressionSystem {
             sanitizeSkill(sc.passiveSlots[1], 'passive'),
           ]
         : defaultPassives;
+
+      // Sanitize saved Skill Upgrade levels (0..10) for current class active skills
+      const loadedSkillLevels: Record<string, number> = {};
+      let totalPointsSpent = 0;
+      if (sc.skillLevels && typeof sc.skillLevels === 'object') {
+        for (const [sid, rawVal] of Object.entries(sc.skillLevels)) {
+          const sk = getSkillDef(sid);
+          if (!sk || sk.kind !== 'active' || sk.role !== sc.role) continue;
+          const clamped = clampSkillLevel(rawVal);
+          if (clamped > 0) {
+            loadedSkillLevels[sid] = clamped;
+            totalPointsSpent += clamped;
+          }
+        }
+      }
+
+      // Retroactive Save Migration: existing saves above Level 1 automatically receive unspent Skill Points
+      const hasSavedSkillPoints =
+        typeof sc.skillPoints === 'number' && Number.isFinite(sc.skillPoints);
+      const loadedSkillPoints = hasSavedSkillPoints
+        ? Math.max(0, Math.floor(sc.skillPoints!))
+        : Math.max(0, level - 1 - totalPointsSpent);
+
+      // Legacy save migration: auto-slot all 3 Level-1 unlocked active class skills into any empty active slots
+      if (!hasSavedSkillPoints && !sc.skillLevels) {
+        const unlockedActives = getSkillsForClass(sc.role).filter(
+          (s) => s.kind === 'active' && level >= s.unlockLevel,
+        );
+        for (const sk of unlockedActives) {
+          if (!activeSlots.includes(sk.id)) {
+            const emptyIdx = activeSlots.indexOf(null);
+            if (emptyIdx >= 0) activeSlots[emptyIdx] = sk.id;
+          }
+        }
+      }
 
       this.gold =
         typeof parsed.gold === 'number' && Number.isFinite(parsed.gold)
@@ -1948,6 +2143,8 @@ export class ProgressionSystem {
         equipmentEnhance: loadedEnhance,
         activeSlots,
         passiveSlots,
+        skillPoints: loadedSkillPoints,
+        skillLevels: loadedSkillLevels,
         autoSettings: sanitizeAutoSettings(sc.autoSettings ?? parsed.autoSettings),
         quickSlots: sanitizeQuickSlots(sc.quickSlots ?? parsed.quickSlots, sc.role),
       };

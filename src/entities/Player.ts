@@ -13,7 +13,13 @@ import { CAMERA_FIXED_PITCH } from '../core/CameraController';
 import { Entity } from './Entity';
 import type { Enemy } from './Enemy';
 import type { PlayerProgressionState } from '../systems/ProgressionSystem';
-import { getSkillDef, type PlayerClass } from '../systems/SkillsSystem';
+import {
+  clampSkillLevel,
+  getScaledSkillStats,
+  getSkillDef,
+  type PlayerClass,
+  type ScaledSkillStats,
+} from '../systems/SkillsSystem';
 
 export type PlayerActionRequest =
   | {
@@ -356,6 +362,8 @@ export class Player extends Entity {
   // Active Skill Loadout (Slots 0=[K], 1=[L], 2=[U]) & Passive Slots
   public activeSlots: [string | null, string | null, string | null] = [null, null, null];
   public passiveSlots: [string | null, string | null] = [null, null];
+  public skillPoints = 0;
+  public skillLevels: Record<string, number> = {};
   public readonly skillCooldowns: [number, number, number] = [0, 0, 0];
   public readonly skillMaxCooldowns: [number, number, number] = [1, 1, 1];
   public readonly skillCooldownById = new Map<string, number>();
@@ -468,10 +476,19 @@ export class Player extends Entity {
     return this.combatCooldownTimer <= 0;
   }
 
+  getSkillLevel(skillId: string): number {
+    return clampSkillLevel(this.skillLevels[skillId] ?? 0);
+  }
+
+  getScaledSkillStats(skillId: string): ScaledSkillStats | null {
+    return getScaledSkillStats(skillId, this.getSkillLevel(skillId));
+  }
+
   /** Synchronized remaining & max cooldown for any Active Skill (whether in K/L/U or Quick-Slot Bar) */
   getSkillCooldown(skillId: string): { remain: number; max: number } {
     const sk = getSkillDef(skillId);
-    const max = Math.max(0.1, sk?.cooldown ?? 1);
+    const scaled = this.getScaledSkillStats(skillId);
+    const max = Math.max(0.1, scaled?.cooldown ?? sk?.cooldown ?? 1);
     const slotIdx = this.activeSlots.indexOf(skillId);
     const slotCd = slotIdx >= 0 ? this.skillCooldowns[slotIdx] : 0;
     const mapCd = this.skillCooldownById.get(skillId) ?? 0;
@@ -518,10 +535,14 @@ export class Player extends Entity {
     this.hasGuardianGrace = state.hasGuardianGrace;
     this.activeSlots = [...state.activeSlots];
     this.passiveSlots = [...state.passiveSlots];
+    this.skillPoints = state.skillPoints;
+    this.skillLevels = { ...state.skillLevels };
 
     for (let i = 0; i < 3; i++) {
-      const sk = getSkillDef(this.activeSlots[i]);
-      this.skillMaxCooldowns[i] = sk ? sk.cooldown : 1;
+      const sid = this.activeSlots[i];
+      const sk = getSkillDef(sid);
+      const scaledCd = sid ? this.getScaledSkillStats(sid)?.cooldown : null;
+      this.skillMaxCooldowns[i] = scaledCd ?? (sk ? sk.cooldown : 1);
     }
 
     if (syncVitals) {
@@ -908,15 +929,16 @@ export class Player extends Entity {
           break;
         }
 
+        const scaledCd = this.getScaledSkillStats(sk.id)?.cooldown ?? sk.cooldown;
         if (!isFinishTrigger) {
           this.mp = Math.max(0, this.mp - sk.mpCost);
-          this.skillCooldowns[slotIdx] = sk.cooldown;
-          this.skillMaxCooldowns[slotIdx] = sk.cooldown;
-          this.skillCooldownById.set(sk.id, sk.cooldown);
+          this.skillCooldowns[slotIdx] = scaledCd;
+          this.skillMaxCooldowns[slotIdx] = scaledCd;
+          this.skillCooldownById.set(sk.id, scaledCd);
         } else {
-          const finCd = Math.min(sk.cooldown, 2.5);
+          const finCd = Math.min(scaledCd, 2.5);
           this.skillCooldowns[slotIdx] = finCd;
-          this.skillMaxCooldowns[slotIdx] = sk.cooldown;
+          this.skillMaxCooldowns[slotIdx] = scaledCd;
           this.skillCooldownById.set(sk.id, finCd);
         }
 
@@ -965,8 +987,9 @@ export class Player extends Entity {
               actions.push({ type: 'no-mp', actor: this });
               castedSkill = true;
             } else {
+              const scaledCd = this.getScaledSkillStats(sk.id)?.cooldown ?? sk.cooldown;
               this.mp = Math.max(0, this.mp - sk.mpCost);
-              this.skillCooldownById.set(sk.id, sk.cooldown);
+              this.skillCooldownById.set(sk.id, scaledCd);
               this.markInCombat();
               const isLongRangeSkill =
                 !this.isMeleeRole ||

@@ -2,6 +2,10 @@ export type JobType = 'warrior' | 'mage' | 'archer' | 'silat' | 'support' | 'ass
 export type PlayerClass = JobType;
 export type SkillKind = 'active' | 'passive';
 
+export const MAX_SKILL_LEVEL = 10;
+export const MIN_SKILL_COOLDOWN = 1.5;
+export const SKILL_RESET_GOLD_COST = 200;
+
 export const ALL_PLAYER_CLASSES: readonly JobType[] = [
   'warrior',
   'mage',
@@ -43,6 +47,56 @@ export interface PassiveEffects {
   guardianGrace?: boolean;
 }
 
+export interface SkillScalingSpec {
+  /** Base primary power multiplier at Upgrade Lv.0 (e.g. 1.85 = 185% ATK, or 0.42 = 42% Max HP heal) */
+  basePowerMult: number;
+  /** Power bonus fraction added per upgrade level (e.g. 0.13 = +13% per level -> +130% at Lv.10) */
+  powerPerLevel: number;
+  /** Cooldown reduction fraction per upgrade level (default 0.025 = -2.5%/lv -> -25% at Lv.10) */
+  cdRedPerLevel: number;
+  /** Primary metric label shown in the Skill Modal preview */
+  primaryLabel: 'Damage' | 'Heal' | 'Shield';
+  /** Optional suffix for primary preview (e.g. 'Max HP') */
+  primarySuffix?: string;
+  /** Optional base status/buff duration in seconds */
+  baseDurationSec?: number;
+  /** Milestone duration bonus granted at Lv.5 (and doubled at Lv.10) */
+  durationMilestoneStepSec?: number;
+  /** Label for the duration effect (e.g. 'Stun', 'Freeze', 'Burn', 'Poison', 'Dome') */
+  durationLabel?: string;
+  /** Whether AoE radius / range increases by +8% at Lv.5 and +16% at Lv.10 */
+  hasAreaMilestone?: boolean;
+  /** Optional milestone crit chance bonus per tier (Lv.5 & Lv.10) */
+  critMilestoneStep?: number;
+}
+
+export interface ScaledSkillStats {
+  skillId: string;
+  upgradeLevel: number;
+  maxLevel: number;
+  /** Relative power multiplier over base (1.0 at Lv.0, e.g. 2.30 at Lv.10) */
+  powerMult: number;
+  /** Effective absolute multiplier (basePowerMult * powerMult) */
+  effectiveMult: number;
+  /** Rounded percentage for UI preview (e.g. 185 -> 209 -> ... -> 426) */
+  effectivePct: number;
+  primaryLabel: 'Damage' | 'Heal' | 'Shield';
+  primarySuffix: string;
+  /** Scaled cooldown in seconds, clamped to >= MIN_SKILL_COOLDOWN */
+  cooldown: number;
+  /** Area / radius multiplier (1.0 at Lv.0..4, 1.08 at Lv.5..9, 1.16 at Lv.10) */
+  areaMult: number;
+  /** Extra duration seconds gained at Lv.5 & Lv.10 milestones */
+  bonusDurationSec: number;
+  /** Total effective status/buff duration in seconds (0 if skill has no duration) */
+  effectiveDurationSec: number;
+  durationLabel: string | null;
+  /** Extra crit chance gained at Lv.5 & Lv.10 milestones */
+  bonusCritChance: number;
+  /** Concise milestone perk text unlocked at this exact level (e.g. Lv.5 or Lv.10) */
+  milestonePerk: string | null;
+}
+
 export interface SkillDefinition {
   id: string;
   role: PlayerClass;
@@ -56,6 +110,7 @@ export interface SkillDefinition {
   iconId: string;
   description: string;
   passiveEffects?: PassiveEffects;
+  scaling?: SkillScalingSpec;
 }
 
 export const SKILL_CATALOG: Record<string, SkillDefinition> = {
@@ -71,6 +126,16 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     cooldown: 3.5,
     iconId: 'shield_bash',
     description: 'Forward shield smash dealing heavy impact, knockback, and a brief stun.',
+    scaling: {
+      basePowerMult: 1.85,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 1.8,
+      durationMilestoneStepSec: 0.2,
+      durationLabel: 'Stun',
+      hasAreaMilestone: true,
+    },
   },
   whirlwind_slash: {
     id: 'whirlwind_slash',
@@ -78,11 +143,18 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     name: 'Whirlwind Slash',
     shortName: 'WHIRLWIND',
     kind: 'active',
-    unlockLevel: 3,
+    unlockLevel: 1,
     mpCost: 22,
     cooldown: 5.5,
     iconId: 'whirlwind_slash',
     description: '360° spinning steel tempest cleaving all surrounding enemies with high Break.',
+    scaling: {
+      basePowerMult: 2.8,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      hasAreaMilestone: true,
+    },
   },
   blade_storm: {
     id: 'blade_storm',
@@ -91,11 +163,21 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     shortName: 'BLADE STORM',
     kind: 'active',
     isUltimate: true,
-    unlockLevel: 5,
+    unlockLevel: 1,
     mpCost: 36,
     cooldown: 10.0,
     iconId: 'blade_storm',
     description: 'Ultimate golden slashing energy slam that shatters the earth for massive AoE damage.',
+    scaling: {
+      basePowerMult: 4.6,
+      powerPerLevel: 0.14,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 2.2,
+      durationMilestoneStepSec: 0.3,
+      durationLabel: 'Stun',
+      hasAreaMilestone: true,
+    },
   },
   iron_will: {
     id: 'iron_will',
@@ -136,6 +218,16 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     cooldown: 2.8,
     iconId: 'fireball',
     description: 'Launches a blazing orb that erupts into a fiery splash explosion on impact.',
+    scaling: {
+      basePowerMult: 2.25,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 4.5,
+      durationMilestoneStepSec: 0.5,
+      durationLabel: 'Burn',
+      hasAreaMilestone: true,
+    },
   },
   frost_nova: {
     id: 'frost_nova',
@@ -143,11 +235,21 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     name: 'Frost Nova',
     shortName: 'FROST NOVA',
     kind: 'active',
-    unlockLevel: 3,
+    unlockLevel: 1,
     mpCost: 26,
     cooldown: 5.5,
     iconId: 'frost_nova',
     description: 'Radial wave of glacial spikes that damages and freezes all nearby enemies.',
+    scaling: {
+      basePowerMult: 2.45,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 4.2,
+      durationMilestoneStepSec: 0.5,
+      durationLabel: 'Freeze',
+      hasAreaMilestone: true,
+    },
   },
   meteor_strike: {
     id: 'meteor_strike',
@@ -156,11 +258,21 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     shortName: 'METEOR',
     kind: 'active',
     isUltimate: true,
-    unlockLevel: 5,
+    unlockLevel: 1,
     mpCost: 42,
     cooldown: 10.5,
     iconId: 'meteor_strike',
     description: 'Ultimate astral cataclysm calling down a colossal flaming meteor on foes.',
+    scaling: {
+      basePowerMult: 4.7,
+      powerPerLevel: 0.14,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 2.2,
+      durationMilestoneStepSec: 0.3,
+      durationLabel: 'Stun',
+      hasAreaMilestone: true,
+    },
   },
   arcane_focus: {
     id: 'arcane_focus',
@@ -201,6 +313,15 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     cooldown: 3.0,
     iconId: 'piercing_shot',
     description: 'High-velocity wind-spiraled arrow piercing cleanly through multiple enemies.',
+    scaling: {
+      basePowerMult: 2.25,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 5.2,
+      durationMilestoneStepSec: 0.5,
+      durationLabel: 'Poison',
+    },
   },
   rain_of_arrows: {
     id: 'rain_of_arrows',
@@ -208,12 +329,22 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     name: 'Cyclone Shot',
     shortName: 'CYCLONE',
     kind: 'active',
-    unlockLevel: 3,
+    unlockLevel: 1,
     mpCost: 24,
     cooldown: 6.0,
     iconId: 'rain_of_arrows',
     description:
       'Fires a wind-charged arrow that erupts into a raging cyclone on impact, tearing through nearby enemies with slashing gales.',
+    scaling: {
+      basePowerMult: 2.65,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 6.0,
+      durationMilestoneStepSec: 0.6,
+      durationLabel: 'Poison',
+      hasAreaMilestone: true,
+    },
   },
   eagle_eye: {
     id: 'eagle_eye',
@@ -222,11 +353,18 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     shortName: 'EAGLE EYE',
     kind: 'active',
     isUltimate: true,
-    unlockLevel: 5,
+    unlockLevel: 1,
     mpCost: 34,
     cooldown: 9.5,
     iconId: 'eagle_eye',
     description: 'Ultimate long-range radiant arrow with +50% Crit Chance and devastating damage.',
+    scaling: {
+      basePowerMult: 4.35,
+      powerPerLevel: 0.14,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      critMilestoneStep: 0.05,
+    },
   },
   swift_reflexes: {
     id: 'swift_reflexes',
@@ -267,6 +405,13 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     cooldown: 4.0,
     iconId: 'jurus_harimau',
     description: 'Forward martial lunge unleashing a rapid 3-hit tiger claw/palm combo with escalating 3rd-strike impact.',
+    scaling: {
+      basePowerMult: 3.8,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      hasAreaMilestone: true,
+    },
   },
   tendangan_sapuan: {
     id: 'tendangan_sapuan',
@@ -274,11 +419,21 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     name: 'Tendangan Sapuan',
     shortName: 'SAPUAN',
     kind: 'active',
-    unlockLevel: 3,
+    unlockLevel: 1,
     mpCost: 24,
     cooldown: 9.0,
     iconId: 'tendangan_sapuan',
     description: '360° low sweeping kick AoE dealing area damage, knockback, and 1.5s Stun inside a dust wind ring.',
+    scaling: {
+      basePowerMult: 2.55,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 1.5,
+      durationMilestoneStepSec: 0.25,
+      durationLabel: 'Stun',
+      hasAreaMilestone: true,
+    },
   },
   pukulan_tenaga_dalam: {
     id: 'pukulan_tenaga_dalam',
@@ -287,11 +442,18 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     shortName: 'TENAGA',
     kind: 'active',
     isUltimate: true,
-    unlockLevel: 8,
+    unlockLevel: 1,
     mpCost: 38,
     cooldown: 22.0,
     iconId: 'pukulan_tenaga_dalam',
     description: 'Ultimate golden-cyan inner-energy palm blast firing a piercing line shockwave with heavy damage and knockback.',
+    scaling: {
+      basePowerMult: 4.75,
+      powerPerLevel: 0.14,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      hasAreaMilestone: true,
+    },
   },
   kuda_kuda_kokoh: {
     id: 'kuda_kuda_kokoh',
@@ -332,6 +494,13 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     cooldown: 3.5,
     iconId: 'holy_smite',
     description: 'Calls down a crisp pillar of golden radiance onto the nearest enemy in range for reliable holy damage.',
+    scaling: {
+      basePowerMult: 2.35,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      hasAreaMilestone: true,
+    },
   },
   sacred_heal: {
     id: 'sacred_heal',
@@ -339,11 +508,19 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     name: 'Sacred Heal',
     shortName: 'HEAL',
     kind: 'active',
-    unlockLevel: 3,
+    unlockLevel: 1,
     mpCost: 26,
     cooldown: 10.0,
     iconId: 'sacred_heal',
     description: 'Summons a glowing golden magic circle restoring a large percentage of Max HP to self (and nearby allies).',
+    scaling: {
+      basePowerMult: 0.42,
+      powerPerLevel: 0.12,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Heal',
+      primarySuffix: ' HP',
+      hasAreaMilestone: true,
+    },
   },
   divine_sanctuary: {
     id: 'divine_sanctuary',
@@ -352,11 +529,22 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     shortName: 'SANCTUARY',
     kind: 'active',
     isUltimate: true,
-    unlockLevel: 8,
+    unlockLevel: 1,
     mpCost: 42,
     cooldown: 25.0,
     iconId: 'divine_sanctuary',
     description: 'Ultimate 8s radiant dome granting a damage-absorbing Holy Shield, +20% ATK & DEF, and periodic holy damage to foes inside.',
+    scaling: {
+      basePowerMult: 0.38,
+      powerPerLevel: 0.12,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Shield',
+      primarySuffix: ' HP',
+      baseDurationSec: 8.0,
+      durationMilestoneStepSec: 1.0,
+      durationLabel: 'Dome',
+      hasAreaMilestone: true,
+    },
   },
   blessing_of_light: {
     id: 'blessing_of_light',
@@ -397,6 +585,13 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     cooldown: 5.0,
     iconId: 'shadow_step',
     description: 'Instant smoke-blink behind the nearest enemy in range followed by a guaranteed Critical Strike backstab.',
+    scaling: {
+      basePowerMult: 2.2,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      hasAreaMilestone: true,
+    },
   },
   venom_fan: {
     id: 'venom_fan',
@@ -404,11 +599,20 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     name: 'Venom Fan',
     shortName: 'VENOM',
     kind: 'active',
-    unlockLevel: 3,
+    unlockLevel: 1,
     mpCost: 22,
     cooldown: 9.0,
     iconId: 'venom_fan',
     description: 'Throws a forward fan of poisoned daggers dealing AoE cone damage and applying a 5s Poison/Bleed DoT.',
+    scaling: {
+      basePowerMult: 1.45,
+      powerPerLevel: 0.13,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      baseDurationSec: 5.0,
+      durationMilestoneStepSec: 0.6,
+      durationLabel: 'Poison',
+    },
   },
   phantom_execution: {
     id: 'phantom_execution',
@@ -417,11 +621,18 @@ export const SKILL_CATALOG: Record<string, SkillDefinition> = {
     shortName: 'EXECUTE',
     kind: 'active',
     isUltimate: true,
-    unlockLevel: 8,
+    unlockLevel: 1,
     mpCost: 40,
     cooldown: 24.0,
     iconId: 'phantom_execution',
     description: 'Ultimate shadow flurry vanishing into silhouettes to unleash rapid multi-hit slashes with bonus execute damage below 40% HP.',
+    scaling: {
+      basePowerMult: 4.95,
+      powerPerLevel: 0.14,
+      cdRedPerLevel: 0.025,
+      primaryLabel: 'Damage',
+      hasAreaMilestone: true,
+    },
   },
   lethal_precision: {
     id: 'lethal_precision',
@@ -458,6 +669,89 @@ export function getSkillDef(skillId: string | null | undefined): SkillDefinition
 
 export function getSkillsForClass(role: PlayerClass): SkillDefinition[] {
   return Object.values(SKILL_CATALOG).filter((s) => s.role === role);
+}
+
+export function clampSkillLevel(level: unknown): number {
+  if (typeof level !== 'number' || !Number.isFinite(level)) return 0;
+  return Math.max(0, Math.min(MAX_SKILL_LEVEL, Math.floor(level)));
+}
+
+/**
+ * Computes live scaled combat stats for any active Hero Skill at upgrade level `0..10`.
+ * - Power scales smoothly by `+12%` to `+14%` per level (reaching `+120%` to `+140%` at MAX Lv. 10).
+ * - Cooldown reduces by `-2.5%` per level (up to `-25%` at Lv. 10, clamped to `>= 1.5s`).
+ * - Milestone tiers at `Lv. 5` and `Lv. 10` grant AoE radius (+8% / +16%), status/buff duration, or crit bonuses.
+ */
+export function getScaledSkillStats(skillId: string, rawUpgradeLevel = 0): ScaledSkillStats | null {
+  const sk = getSkillDef(skillId);
+  if (!sk || sk.kind !== 'active') return null;
+
+  const lvl = clampSkillLevel(rawUpgradeLevel);
+  const spec: SkillScalingSpec = sk.scaling ?? {
+    basePowerMult: 2.0,
+    powerPerLevel: 0.13,
+    cdRedPerLevel: 0.025,
+    primaryLabel: 'Damage',
+  };
+
+  const powerMult = 1 + spec.powerPerLevel * lvl;
+  const effectiveMult = spec.basePowerMult * powerMult;
+  const effectivePct = Math.round(effectiveMult * 100);
+
+  const rawCd = sk.cooldown * (1 - spec.cdRedPerLevel * lvl);
+  const clampedCd = Math.max(Math.min(sk.cooldown, MIN_SKILL_COOLDOWN), rawCd);
+  const cooldown = Math.round(clampedCd * 100) / 100;
+
+  const milestoneTier = lvl >= MAX_SKILL_LEVEL ? 2 : lvl >= 5 ? 1 : 0;
+  const areaMult = spec.hasAreaMilestone ? 1 + 0.08 * milestoneTier : 1;
+  const bonusDurationSec =
+    spec.durationMilestoneStepSec && milestoneTier > 0
+      ? Math.round(spec.durationMilestoneStepSec * milestoneTier * 100) / 100
+      : 0;
+  const effectiveDurationSec =
+    spec.baseDurationSec !== undefined
+      ? Math.round((spec.baseDurationSec + bonusDurationSec) * 100) / 100
+      : 0;
+  const bonusCritChance =
+    spec.critMilestoneStep && milestoneTier > 0
+      ? Math.round(spec.critMilestoneStep * milestoneTier * 100) / 100
+      : 0;
+
+  let milestonePerk: string | null = null;
+  if (lvl === 5 || lvl === MAX_SKILL_LEVEL) {
+    const parts: string[] = [];
+    if (spec.hasAreaMilestone) parts.push(`+${milestoneTier * 8}% Area`);
+    if (bonusDurationSec > 0 && spec.durationLabel) {
+      parts.push(`+${bonusDurationSec.toFixed(bonusDurationSec % 1 === 0 ? 0 : 1)}s ${spec.durationLabel}`);
+    }
+    if (bonusCritChance > 0) parts.push(`+${Math.round(bonusCritChance * 100)}% Crit`);
+    if (parts.length > 0) milestonePerk = parts.join(' & ');
+  }
+
+  return {
+    skillId: sk.id,
+    upgradeLevel: lvl,
+    maxLevel: MAX_SKILL_LEVEL,
+    powerMult,
+    effectiveMult,
+    effectivePct,
+    primaryLabel: spec.primaryLabel,
+    primarySuffix: spec.primarySuffix ?? '',
+    cooldown,
+    areaMult,
+    bonusDurationSec,
+    effectiveDurationSec,
+    durationLabel: spec.durationLabel ?? null,
+    bonusCritChance,
+    milestonePerk,
+  };
+}
+
+export function formatSkillLevelTag(upgradeLevel: number): string {
+  const lvl = clampSkillLevel(upgradeLevel);
+  if (lvl >= MAX_SKILL_LEVEL) return `Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL} MAX`;
+  if (lvl <= 0) return `Lv. 0/${MAX_SKILL_LEVEL} (Base)`;
+  return `Lv. ${lvl}/${MAX_SKILL_LEVEL}`;
 }
 
 export function getDefaultActiveLoadout(role: PlayerClass, level: number): [string | null, string | null, string | null] {

@@ -100,6 +100,7 @@ interface ActiveSanctuaryZone {
   remaining: number;
   maxDuration: number;
   tickTimer: number;
+  powerMult: number;
   group: THREE.Group;
   domeMat: THREE.MeshBasicMaterial;
   ringMesh: THREE.Mesh;
@@ -611,6 +612,11 @@ export class CombatSystem {
 
   /** Warrior Active 1: Shield Bash (forward smash, knockback, stun) */
   private executeShieldBash(actor: Player, direction: THREE.Vector3, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('shield_bash');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const stunDuration = 1.8 + (stats?.bonusDurationSec ?? 0);
+
     this.audio.playHit(true);
     this.engine.addScreenShake(0.28, 9.5);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
@@ -620,14 +626,14 @@ export class CombatSystem {
     this.spawnPixelFx('impacts/shield-block', bashPos.clone().setY(0.14), {
       variant: 'warrior-bash',
       palette: CLASS_FX_PALETTES.warriorGold,
-      worldHeight: 3.0,
+      worldHeight: 3.0 * areaMult,
       duration: 0.48,
       direction,
       fps: 16,
       maxFrames: 14,
     });
 
-    const range = 3.2 * actor.attackRangeMult;
+    const range = 3.2 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const toEnemy = _tmpV.subVectors(enemy.position, actor.position).setY(0);
@@ -635,11 +641,11 @@ export class CombatSystem {
       if (dist <= range + enemy.radius) {
         const dot = dist > 0.01 ? toEnemy.normalize().dot(direction) : 1;
         if (dot > -0.15 || dist < 1.5 + enemy.radius) {
-          this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 1.85), 38, direction, {
+          this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 1.85 * powerMult), 38, direction, {
             knockback: 11.5,
             heavy: true,
             isFinish: false,
-            statusEffect: { type: 'stun', chance: 1.0, duration: 1.8 },
+            statusEffect: { type: 'stun', chance: 1.0, duration: stunDuration },
           });
         }
       }
@@ -648,6 +654,10 @@ export class CombatSystem {
 
   /** Warrior Active 2: Whirlwind Slash (360° AoE spinning blade) */
   private executeWhirlwindSlash(actor: Player, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('whirlwind_slash');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     this.audio.playSwing(2);
     this.audio.playMagic();
     this.engine.addScreenShake(0.36, 8.5);
@@ -656,13 +666,13 @@ export class CombatSystem {
     this.spawnPixelFx('melee/spin-slash', actor.position.clone().setY(0.16), {
       variant: 'warrior-whirlwind',
       palette: CLASS_FX_PALETTES.warriorSteel,
-      worldHeight: 4.6,
+      worldHeight: 4.6 * areaMult,
       duration: 0.56,
       fps: 18,
       maxFrames: 14,
     });
 
-    const radius = 4.4 * actor.attackRangeMult;
+    const radius = 4.4 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(actor.position);
@@ -670,7 +680,7 @@ export class CombatSystem {
         const dir = enemy.position.clone().sub(actor.position).setY(0);
         if (dir.lengthSq() > 0.001) dir.normalize();
         else dir.copy(actor.facingDir);
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 2.8), 44, dir, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.8 * powerMult), 44, dir, {
           knockback: 9.2,
           heavy: true,
           isFinish: false,
@@ -681,6 +691,11 @@ export class CombatSystem {
 
   /** Warrior Active 3 / Ultimate: Blade Storm (massive golden energy slam) */
   private executeBladeStorm(actor: Player, direction: THREE.Vector3, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('blade_storm');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const stunDuration = 2.2 + (stats?.bonusDurationSec ?? 0);
+
     this.audio.playFinish();
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.065);
     this.engine.addScreenShake(0.75, 6.5);
@@ -691,7 +706,7 @@ export class CombatSystem {
     this.spawnPixelFx('moves/earth-stomp', actor.position.clone().setY(0.16), {
       variant: 'warrior-earth-stomp',
       palette: CLASS_FX_PALETTES.warriorGold,
-      worldHeight: 4.6,
+      worldHeight: 4.6 * areaMult,
       duration: 0.88,
       direction,
       fps: 16,
@@ -702,13 +717,13 @@ export class CombatSystem {
     this.spawnPixelFx('impacts/ground-slam', impactCenter.clone(), {
       variant: 'warrior-slam',
       palette: CLASS_FX_PALETTES.warriorGold,
-      worldHeight: 5.4,
+      worldHeight: 5.4 * areaMult,
       duration: 0.92,
       fps: 14,
       maxFrames: 18,
     });
 
-    const radius = 5.4 * actor.attackRangeMult;
+    const radius = 5.4 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(impactCenter);
@@ -716,12 +731,12 @@ export class CombatSystem {
         const dir = enemy.position.clone().sub(actor.position).setY(0);
         if (dir.lengthSq() > 0.001) dir.normalize();
         else dir.copy(direction);
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 4.6), 70, dir, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 4.6 * powerMult), 70, dir, {
           knockback: 13.5,
           heavy: true,
           isFinish: false,
           bonusCritChance: 0.25,
-          statusEffect: { type: 'stun', chance: 0.75, duration: 2.2 },
+          statusEffect: { type: 'stun', chance: 0.75, duration: stunDuration },
         });
       }
     }
@@ -729,6 +744,11 @@ export class CombatSystem {
 
   /** Mage Active 1: Fireball (fast blazing fire projectile with explosive fire-ring splash) */
   private executeFireball(actor: Player, _origin: THREE.Vector3, direction: THREE.Vector3): void {
+    const stats = actor.getScaledSkillStats('fireball');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const burnDuration = 4.5 + (stats?.bonusDurationSec ?? 0);
+
     const dir = direction.clone().setY(0).normalize();
     const camYaw = this.engine.cameraController.currentYaw;
     const orbOrigin = actor.getMageStaffOrbWorldPosition(camYaw, { useCastReleaseAnchor: true });
@@ -760,14 +780,19 @@ export class CombatSystem {
       mesh: projFx.mesh,
       velocity,
       life: 1.55 * actor.attackRangeMult,
-      damage: Math.round(actor.atk * 2.25),
+      damage: Math.round(actor.effectiveAtk * 2.25 * powerMult),
       breakDamage: 30,
       radius: 0.56,
       color: 0xff7b26,
       piercing: false,
-      splashRadius: 3.1,
+      splashRadius: 3.1 * areaMult,
       hitEnemyIds: new Set<string>(),
-      statusEffect: { type: 'burn', chance: 0.8, duration: 4.5, tickDamage: Math.max(18, Math.round(actor.effectiveAtk * 0.42)) },
+      statusEffect: {
+        type: 'burn',
+        chance: 0.8,
+        duration: burnDuration,
+        tickDamage: Math.max(18, Math.round(actor.effectiveAtk * 0.42 * powerMult)),
+      },
       fxSheet: projFx.sheet,
       fxTex: projFx.tex,
       fxElapsed: 0,
@@ -782,6 +807,11 @@ export class CombatSystem {
 
   /** Mage Active 2: Frost Nova (radial freeze AoE around caster + staff-orb frost cast flash) */
   private executeFrostNova(actor: Player, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('frost_nova');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const freezeDuration = 4.2 + (stats?.bonusDurationSec ?? 0);
+
     this.audio.playBreak();
     this.engine.addScreenShake(0.24, 9.0);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
@@ -801,13 +831,13 @@ export class CombatSystem {
     this.spawnPixelFx('ice/frost-nova', center.clone().setY(0.16), {
       variant: 'mage-frost-nova',
       palette: CLASS_FX_PALETTES.mageIce,
-      worldHeight: 6.2,
+      worldHeight: 6.2 * areaMult,
       duration: 1.25,
       fps: 14,
       maxFrames: 20,
     });
 
-    const radius = 4.9 * actor.attackRangeMult;
+    const radius = 4.9 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(center);
@@ -815,11 +845,11 @@ export class CombatSystem {
         const dir = enemy.position.clone().sub(center).setY(0);
         if (dir.lengthSq() > 0.001) dir.normalize();
         else dir.copy(actor.facingDir);
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 2.45), 40, dir, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.45 * powerMult), 40, dir, {
           knockback: 7.0,
           heavy: true,
           isFinish: false,
-          statusEffect: { type: 'freeze', chance: 0.92, duration: 4.2 },
+          statusEffect: { type: 'freeze', chance: 0.92, duration: freezeDuration },
         });
       }
     }
@@ -833,8 +863,13 @@ export class CombatSystem {
    * 3. Impact (0.45s): Crisp `explosions/big-explosion` + flat `fire/fire-ring` + punchy micro-shake
    */
   private executeMeteorStrike(actor: Player, targetPos: THREE.Vector3, _enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('meteor_strike');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const stunDuration = 2.2 + (stats?.bonusDurationSec ?? 0);
+
     const impactPos = targetPos.clone();
-    const radius = 5.1 * actor.attackRangeMult;
+    const radius = 5.1 * areaMult * actor.attackRangeMult;
     this.audio.playMagic();
 
     // Staff-orb wind-up charge locked to the Mage's crystal orb throughout the 0.45s meteor summon
@@ -906,12 +941,12 @@ export class CombatSystem {
             const dir = enemy.position.clone().sub(impactPos).setY(0);
             if (dir.lengthSq() > 0.001) dir.normalize();
             else dir.copy(actor.facingDir);
-            this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 4.7), 66, dir, {
+            this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 4.7 * powerMult), 66, dir, {
               knockback: 11.5,
               heavy: true,
               isFinish: false,
               bonusCritChance: 0.2,
-              statusEffect: { type: 'stun', chance: 0.8, duration: 2.2 },
+              statusEffect: { type: 'stun', chance: 0.8, duration: stunDuration },
             });
           }
         }
@@ -921,6 +956,10 @@ export class CombatSystem {
 
   /** Archer Active 1: Piercing Shot (high-velocity multi-enemy energy disc + lightning on hit) */
   private executePiercingShot(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
+    const stats = actor.getScaledSkillStats('piercing_shot');
+    const powerMult = stats?.powerMult ?? 1;
+    const poisonDuration = 5.2 + (stats?.bonusDurationSec ?? 0);
+
     const dir = direction.clone().setY(0).normalize();
     this.audio.playArrow();
     this.audio.playSwing(1);
@@ -939,13 +978,13 @@ export class CombatSystem {
       mesh: projFx.mesh,
       velocity: dir.multiplyScalar(31.0),
       life: 1.5 * actor.attackRangeMult,
-      damage: Math.round(actor.atk * 2.25),
+      damage: Math.round(actor.effectiveAtk * 2.25 * powerMult),
       breakDamage: 32,
       radius: 0.5,
       color: 0x9eff6b,
       piercing: true,
       hitEnemyIds: new Set<string>(),
-      statusEffect: { type: 'poison', chance: 0.65, duration: 5.2 },
+      statusEffect: { type: 'poison', chance: 0.65, duration: poisonDuration },
       fxSheet: projFx.sheet,
       fxTex: projFx.tex,
       fxElapsed: 0,
@@ -960,6 +999,11 @@ export class CombatSystem {
 
   /** Archer Active 2: Cyclone Shot (target-zone swirling wind-vortex + poison) */
   private executeRainOfArrows(actor: Player, targetPos: THREE.Vector3, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('rain_of_arrows');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const poisonDuration = 6.0 + (stats?.bonusDurationSec ?? 0);
+
     this.audio.playArrow();
     this.audio.playSwing(2);
     this.engine.addScreenShake(0.24, 9);
@@ -968,13 +1012,13 @@ export class CombatSystem {
     this.spawnPixelFx('nature/leaf-storm', floor, {
       variant: 'archer-leaf-storm',
       palette: CLASS_FX_PALETTES.archerWind,
-      worldHeight: 6.2,
+      worldHeight: 6.2 * areaMult,
       duration: 1.15,
       fps: 14,
       maxFrames: 18,
     });
 
-    const radius = 4.6 * actor.attackRangeMult;
+    const radius = 4.6 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(targetPos);
@@ -982,18 +1026,22 @@ export class CombatSystem {
         const dir = enemy.position.clone().sub(targetPos).setY(0);
         if (dir.lengthSq() > 0.001) dir.normalize();
         else dir.copy(actor.facingDir);
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.atk * 2.65), 38, dir, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.65 * powerMult), 38, dir, {
           knockback: 6.5,
           heavy: true,
           isFinish: false,
-          statusEffect: { type: 'poison', chance: 0.9, duration: 6.0 },
+          statusEffect: { type: 'poison', chance: 0.9, duration: poisonDuration },
         });
       }
     }
   }
 
-  /** Archer Active 3 / Ultimate: Eagle Eye (high-velocity golden piercing disc with +55% crit) */
+  /** Archer Active 3 / Ultimate: Eagle Eye (high-velocity golden piercing disc with +55%+ crit) */
   private executeEagleEye(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
+    const stats = actor.getScaledSkillStats('eagle_eye');
+    const powerMult = stats?.powerMult ?? 1;
+    const bonusCrit = 0.55 + (stats?.bonusCritChance ?? 0);
+
     const dir = direction.clone().setY(0).normalize();
     this.audio.playFinish();
     this.engine.addScreenShake(0.32, 8.5);
@@ -1012,12 +1060,12 @@ export class CombatSystem {
       mesh: projFx.mesh,
       velocity: dir.multiplyScalar(37.0),
       life: 1.8 * actor.attackRangeMult,
-      damage: Math.round(actor.effectiveAtk * 4.35),
+      damage: Math.round(actor.effectiveAtk * 4.35 * powerMult),
       breakDamage: 60,
       radius: 0.68,
       color: 0xffe86e,
       piercing: true,
-      bonusCritChance: 0.55,
+      bonusCritChance: bonusCrit,
       hitEnemyIds: new Set<string>(),
       fxSheet: projFx.sheet,
       fxTex: projFx.tex,
@@ -1037,6 +1085,10 @@ export class CombatSystem {
 
   /** Silat Active 1: Jurus Harimau (forward lunge + rapid 3-hit escalating claw/palm combo) */
   private executeJurusHarimau(actor: Player, direction: THREE.Vector3, _enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('jurus_harimau');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     const dir = direction.clone().setY(0).normalize();
     const hits = [
       { delay: 0.0, mult: 0.9, breakDmg: 14, lunge: 8.0, size: 3.1, tint: 0xff9b3d, knockback: 4.5, heavy: false },
@@ -1056,7 +1108,7 @@ export class CombatSystem {
           this.spawnPixelFx('melee/claw-swipe', slashOrigin.clone().setY(0.95), {
             variant: h.heavy ? 'silat-harimau-finisher' : `silat-harimau-${idx}`,
             palette: h.heavy ? CLASS_FX_PALETTES.warriorGold : CLASS_FX_PALETTES.silatTiger,
-            worldHeight: h.heavy ? 3.4 : 2.55,
+            worldHeight: (h.heavy ? 3.4 : 2.55) * areaMult,
             duration: h.heavy ? 0.44 : 0.3,
             direction: dir,
             usePivot: false,
@@ -1068,8 +1120,8 @@ export class CombatSystem {
             this.hitStopTimer = Math.max(this.hitStopTimer, 0.036);
           }
 
-          const range = (h.heavy ? 3.5 : 3.0) * actor.attackRangeMult;
-          const dmg = Math.round(actor.effectiveAtk * h.mult);
+          const range = (h.heavy ? 3.5 : 3.0) * areaMult * actor.attackRangeMult;
+          const dmg = Math.round(actor.effectiveAtk * h.mult * powerMult);
           for (const enemy of liveEnemies) {
             if (!enemy.alive) continue;
             const toEnemy = _tmpV.subVectors(enemy.position, actor.position).setY(0);
@@ -1091,8 +1143,13 @@ export class CombatSystem {
     }
   }
 
-  /** Silat Active 2: Tendangan Sapuan (360° low sweeping kick AoE + Stun 1.5s + dust/wind ring) */
+  /** Silat Active 2: Tendangan Sapuan (360° low sweeping kick AoE + Stun + dust/wind ring) */
   private executeTendanganSapuan(actor: Player, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('tendangan_sapuan');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+    const stunDuration = 1.5 + (stats?.bonusDurationSec ?? 0);
+
     this.audio.playSwing(2);
     this.audio.playHit(true);
     this.engine.addScreenShake(0.32, 9.0);
@@ -1102,7 +1159,7 @@ export class CombatSystem {
     this.spawnPixelFx('moves/dash-strike', center.clone().setY(0.16), {
       variant: 'silat-sapuan-dash',
       palette: CLASS_FX_PALETTES.silatWindDust,
-      worldHeight: 3.9,
+      worldHeight: 3.9 * areaMult,
       duration: 0.56,
       direction: actor.facingDir,
       fps: 16,
@@ -1113,13 +1170,13 @@ export class CombatSystem {
     this.spawnPixelFx('impacts/ground-slam', center.clone().setY(0.16), {
       variant: 'silat-sapuan-slam',
       palette: CLASS_FX_PALETTES.silatWindDust,
-      worldHeight: 3.8,
+      worldHeight: 3.8 * areaMult,
       duration: 0.62,
       fps: 14,
       maxFrames: 16,
     });
 
-    const radius = 4.3 * actor.attackRangeMult;
+    const radius = 4.3 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(center);
@@ -1127,11 +1184,11 @@ export class CombatSystem {
         const push = enemy.position.clone().sub(center).setY(0);
         if (push.lengthSq() > 0.001) push.normalize();
         else push.copy(actor.facingDir);
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.55), 42, push, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.55 * powerMult), 42, push, {
           knockback: 7.2,
           heavy: true,
           isFinish: false,
-          statusEffect: { type: 'stun', chance: 1.0, duration: 1.5 },
+          statusEffect: { type: 'stun', chance: 1.0, duration: stunDuration },
         });
       }
     }
@@ -1144,6 +1201,10 @@ export class CombatSystem {
    * along (dirX, dirZ) with axial 360° camera billboarding (zero duplicate or misaligned beam).
    */
   private executePukulanTenagaDalam(actor: Player, direction: THREE.Vector3): void {
+    const stats = actor.getScaledSkillStats('pukulan_tenaga_dalam');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     const dir = direction.clone().setY(0).normalize();
     this.audio.playMagic();
 
@@ -1176,11 +1237,11 @@ export class CombatSystem {
           actor.position.y + 0.95,
           actor.position.z + dir.z * 0.55,
         );
-        const beamLength = 11.5 * actor.attackRangeMult;
-        const beamHalfWidth = 1.65;
+        const beamLength = 11.5 * areaMult * actor.attackRangeMult;
+        const beamHalfWidth = 1.65 * areaMult;
 
         // SINGLE crisp hand-aligned radiant cyan-gold pixel-art beam along `(dir.x, dir.z)`
-        this.spawnHandAlignedPixelBeam(beamOrigin, dir, beamLength, 2.75, 0.58);
+        this.spawnHandAlignedPixelBeam(beamOrigin, dir, beamLength, 2.75 * areaMult, 0.58);
 
         for (const enemy of liveEnemies) {
           if (!enemy.alive) continue;
@@ -1190,7 +1251,7 @@ export class CombatSystem {
           const perpDistSq = rel.lengthSq() - forwardProj * forwardProj;
           const maxW = beamHalfWidth + enemy.radius;
           if (perpDistSq <= maxW * maxW) {
-            this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 4.75), 68, dir, {
+            this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 4.75 * powerMult), 68, dir, {
               knockback: 14.0,
               heavy: true,
               isFinish: false,
@@ -1208,6 +1269,10 @@ export class CombatSystem {
 
   /** Support Active 1: Holy Smite (crisp golden pillar of light onto nearest enemy in range) */
   private executeHolySmite(actor: Player, targetPos: THREE.Vector3, enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('holy_smite');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     // Pick nearest living enemy within range (12.5 units) or fall back to targetPos
     let chosenEnemy: Enemy | null = null;
     let bestDist = 12.5 * actor.attackRangeMult;
@@ -1229,13 +1294,13 @@ export class CombatSystem {
     this.spawnPixelFx('holy/smite', smitePos.clone().setY(0.15), {
       variant: 'support-smite',
       palette: CLASS_FX_PALETTES.supportHoly,
-      worldHeight: 6.0,
+      worldHeight: 6.0 * areaMult,
       duration: 0.92,
       fps: 16,
       maxFrames: 18,
     });
 
-    const splashRadius = 2.0 * actor.attackRangeMult;
+    const splashRadius = 2.0 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       const d = enemy.position.distanceTo(smitePos);
@@ -1247,7 +1312,7 @@ export class CombatSystem {
         this.applyHitToEnemy(
           actor,
           enemy,
-          Math.round(actor.effectiveAtk * (isPrimary ? 2.35 : 1.55)),
+          Math.round(actor.effectiveAtk * (isPrimary ? 2.35 : 1.55) * powerMult),
           isPrimary ? 34 : 20,
           push,
           {
@@ -1262,16 +1327,20 @@ export class CombatSystem {
 
   /** Support Active 2: Sacred Heal (golden magic circle restoring % Max HP to self & future nearby allies) */
   private executeSacredHeal(actor: Player, allies: Player[]): void {
+    const stats = actor.getScaledSkillStats('sacred_heal');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     const center = actor.position.clone();
-    const healRadius = 6.0;
-    const healMult = 0.42 * (1 + actor.healingPowerPct);
+    const healRadius = 6.0 * areaMult;
+    const healMult = 0.42 * powerMult * (1 + actor.healingPowerPct);
 
     this.audio.playPotion(false);
     this.audio.playLevelUp();
     this.spawnPixelFx('holy/heal-aoe', center.clone().setY(0.08), {
       variant: 'support-heal-ring',
       palette: CLASS_FX_PALETTES.supportHeal,
-      worldHeight: 5.4,
+      worldHeight: 5.4 * areaMult,
       duration: 1.25,
       mode: 'ground',
       usePivot: false,
@@ -1303,10 +1372,14 @@ export class CombatSystem {
     }
   }
 
-  /** Support Active 3 / Ultimate: Divine Sanctuary (8s radiant dome: Holy Shield, +20% ATK/DEF, holy DoT ticks) */
+  /** Support Active 3 / Ultimate: Divine Sanctuary (8s+ radiant dome: Holy Shield, +20% ATK/DEF, holy DoT ticks) */
   private executeDivineSanctuary(actor: Player): void {
-    const duration = 8.0;
-    const radius = 5.4;
+    const stats = actor.getScaledSkillStats('divine_sanctuary');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
+    const duration = 8.0 + (stats?.bonusDurationSec ?? 0);
+    const radius = 5.4 * areaMult;
     const center = actor.position.clone();
 
     this.audio.playFinish();
@@ -1314,7 +1387,7 @@ export class CombatSystem {
     this.engine.addScreenShake(0.36, 8.0);
     this.engine.triggerCinematicPulse(0.16);
 
-    const shieldVal = Math.round(actor.maxHp * 0.38 * (1 + actor.healingPowerPct));
+    const shieldVal = Math.round(actor.maxHp * 0.38 * powerMult * (1 + actor.healingPowerPct));
     actor.grantHolyShield(shieldVal, duration);
     actor.sanctuaryBuffTimer = Math.max(actor.sanctuaryBuffTimer, duration);
 
@@ -1324,7 +1397,7 @@ export class CombatSystem {
       style: 'heal-hp',
     });
 
-    // Clean ground boundary ring for the 8s Sanctuary AoE (no oversized sphere dome clutter)
+    // Clean ground boundary ring for the Sanctuary AoE (no oversized sphere dome clutter)
     const group = new THREE.Group();
     group.position.set(center.x, 0.06, center.z);
 
@@ -1396,6 +1469,7 @@ export class CombatSystem {
       remaining: duration,
       maxDuration: duration,
       tickTimer: 0.4,
+      powerMult,
       group,
       domeMat,
       ringMesh,
@@ -1413,6 +1487,10 @@ export class CombatSystem {
     enemies: Enemy[],
     world?: WorldManager,
   ): void {
+    const stats = actor.getScaledSkillStats('shadow_step');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     const startPos = actor.position.clone();
     this.audio.playDash();
     this.spawnPixelFx('arcane/blink-out', startPos.clone().setY(0.14), {
@@ -1479,18 +1557,18 @@ export class CombatSystem {
     this.spawnPixelFx('melee/double-slash', strikeCenter.clone().setY(0.16), {
       variant: 'assassin-backstab',
       palette: CLASS_FX_PALETTES.assassinShadow,
-      worldHeight: 3.4,
+      worldHeight: 3.4 * areaMult,
       duration: 0.4,
       direction: slashDir,
       fps: 18,
       maxFrames: 14,
     });
 
-    const range = 3.0 * actor.attackRangeMult;
+    const range = 3.0 * areaMult * actor.attackRangeMult;
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       if (enemy === target || enemy.position.distanceTo(actor.position) <= range + enemy.radius) {
-        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.2), 34, slashDir, {
+        this.applyHitToEnemy(actor, enemy, Math.round(actor.effectiveAtk * 2.2 * powerMult), 34, slashDir, {
           knockback: 5.5,
           heavy: true,
           isFinish: false,
@@ -1500,8 +1578,12 @@ export class CombatSystem {
     }
   }
 
-  /** Assassin Active 2: Venom Fan (forward fan of 5 poisoned daggers + 5s Poison/Bleed DoT) */
+  /** Assassin Active 2: Venom Fan (forward fan of 5 poisoned daggers + Poison/Bleed DoT) */
   private executeVenomFan(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
+    const stats = actor.getScaledSkillStats('venom_fan');
+    const powerMult = stats?.powerMult ?? 1;
+    const poisonDuration = 5.0 + (stats?.bonusDurationSec ?? 0);
+
     const baseDir = direction.clone().setY(0).normalize();
     this.audio.playArrow();
     this.audio.playSwing(1);
@@ -1525,7 +1607,7 @@ export class CombatSystem {
     });
 
     const angles = [-0.46, -0.23, 0, 0.23, 0.46];
-    const poisonTickDmg = Math.max(22, Math.round(actor.effectiveAtk * 0.52));
+    const poisonTickDmg = Math.max(22, Math.round(actor.effectiveAtk * 0.52 * powerMult));
 
     for (const ang of angles) {
       const dir = baseDir.clone().applyAxisAngle(_upAxis, ang).normalize();
@@ -1542,13 +1624,13 @@ export class CombatSystem {
         mesh: projFx.mesh,
         velocity: dir.multiplyScalar(25.0),
         life: 0.65 * actor.attackRangeMult,
-        damage: Math.round(actor.effectiveAtk * 1.45),
+        damage: Math.round(actor.effectiveAtk * 1.45 * powerMult),
         breakDamage: 14,
         radius: 0.44,
         color: 0x8dff72,
         piercing: true,
         hitEnemyIds: new Set<string>(),
-        statusEffect: { type: 'poison', chance: 1.0, duration: 5.0, tickDamage: poisonTickDmg },
+        statusEffect: { type: 'poison', chance: 1.0, duration: poisonDuration, tickDamage: poisonTickDmg },
         fxSheet: projFx.sheet,
         fxTex: projFx.tex,
         fxElapsed: 0,
@@ -1564,6 +1646,10 @@ export class CombatSystem {
 
   /** Assassin Active 3 / Ultimate: Phantom Execution (vanishes into shadow silhouettes + rapid multi-hit execute) */
   private executePhantomExecution(actor: Player, _enemies: Enemy[]): void {
+    const stats = actor.getScaledSkillStats('phantom_execution');
+    const powerMult = stats?.powerMult ?? 1;
+    const areaMult = stats?.areaMult ?? 1;
+
     actor.invulnTimer = Math.max(actor.invulnTimer, 0.72);
     actor.phantomVanishTimer = 0.65;
     this.audio.playFinish();
@@ -1571,7 +1657,7 @@ export class CombatSystem {
     this.spawnPixelFx('shadow/eclipse', actor.position.clone().setY(0.16), {
       variant: 'assassin-exec-eclipse',
       palette: CLASS_FX_PALETTES.assassinCrimson,
-      worldHeight: 5.6,
+      worldHeight: 5.6 * areaMult,
       duration: 1.15,
       fps: 14,
       maxFrames: 18,
@@ -1586,7 +1672,7 @@ export class CombatSystem {
     });
 
     const slashes = 5;
-    const radius = 6.2 * actor.attackRangeMult;
+    const radius = 6.2 * areaMult * actor.attackRangeMult;
 
     for (let s = 0; s < slashes; s++) {
       const isLast = s === slashes - 1;
@@ -1609,7 +1695,7 @@ export class CombatSystem {
             {
               variant: isLast ? 'assassin-exec-reap' : 'assassin-exec-flurry',
               palette: CLASS_FX_PALETTES.assassinCrimson,
-              worldHeight: isLast ? 5.0 : 3.6,
+              worldHeight: (isLast ? 5.0 : 3.6) * areaMult,
               duration: isLast ? 0.68 : 0.36,
               direction: dashDir,
               fps: 18,
@@ -1620,7 +1706,7 @@ export class CombatSystem {
             this.spawnPixelFx('shadow/dark-explosion', center.clone().setY(0.16), {
               variant: 'assassin-exec-blast',
               palette: CLASS_FX_PALETTES.assassinCrimson,
-              worldHeight: 5.8,
+              worldHeight: 5.8 * areaMult,
               duration: 0.88,
               fps: 14,
               maxFrames: 18,
@@ -1647,7 +1733,7 @@ export class CombatSystem {
               this.applyHitToEnemy(
                 actor,
                 enemy,
-                Math.round(actor.effectiveAtk * (isLast ? 1.55 : 0.85)),
+                Math.round(actor.effectiveAtk * (isLast ? 1.55 : 0.85) * powerMult),
                 isLast ? 26 : 10,
                 hitDir,
                 {
@@ -2296,7 +2382,7 @@ export class CombatSystem {
 
       if (z.tickTimer <= 0 && z.remaining > 0) {
         z.tickTimer = 1.0;
-        const tickDmg = Math.max(12, Math.round(z.caster.effectiveAtk * 0.85));
+        const tickDmg = Math.max(12, Math.round(z.caster.effectiveAtk * 0.85 * z.powerMult));
         for (const enemy of enemies) {
           if (!enemy.alive) continue;
           if (enemy.position.distanceTo(z.center) <= z.radius + enemy.radius) {

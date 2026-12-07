@@ -11076,3 +11076,483 @@ body,
     overflow-y: auto;
   }
 }
+
+
+/* ============================================================================
+ * SKILL UPGRADE & SKILL POINT SYSTEM (SKILLS MODAL + HUD BADGES + HOTBAR LVL)
+ * ==========================================================================*/
+
+@keyframes spBadgePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 6px rgba(255, 208, 64, 0.78), 0 0 0 1.5px #140b07;
+  }
+
+  50% {
+    transform: scale(1.1);
+    box-shadow: 0 0 13px rgba(255, 224, 96, 1), 0 0 0 1.5px #140b07;
+  }
+}
+
+@keyframes skCardGoldenFlash {
+  0% {
+    border-color: #fff3a6;
+    box-shadow: 0 0 0 2px rgba(255, 217, 74, 0.9), 0 0 22px rgba(255, 210, 64, 0.85), inset 0 0 18px rgba(255, 217, 74, 0.42);
+  }
+
+  100% {
+    border-color: var(--gold-bright);
+    box-shadow: none;
+  }
+}
+
+/* Pulsing Golden Skill Points Badge on Top-Right Menu Toggle & Skills Drawer Item */
+.hud-menu-sp-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #ffef99 0%, #f0ad28 60%, #c47612 100%);
+  color: #1c1004;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  pointer-events: none;
+  animation: spBadgePulse 1.55s ease-in-out infinite;
+}
+
+.hud-drawer-skill-badge {
+  min-width: 19px;
+  height: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #ffef99 0%, #ebb028 65%, #c27814 100%);
+  color: #1c1004;
+  border: 1px solid #fff4bd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(255, 208, 64, 0.72);
+  animation: spBadgePulse 1.55s ease-in-out infinite;
+}
+
+.sk-tab-sp-badge {
+  margin-left: 5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #ffef99, #d98e1a);
+  color: #1b1005;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  box-shadow: 0 0 6px rgba(255, 210, 64, 0.75);
+}
+
+/* Subtle Upgrade Level Pill on PC Hotbar Active Skill Slots */
+.slot-skill-lvl {
+  position: absolute;
+  bottom: 15px;
+  right: 3px;
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: rgba(20, 14, 6, 0.9);
+  border: 1px solid rgba(242, 194, 78, 0.72);
+  color: #ffe484;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 900;
+  line-height: 1;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.slot-skill-lvl.is-max {
+  background: linear-gradient(180deg, #ffe784, #c9851a);
+  border-color: #fff6c9;
+  color: #1c1004;
+}
+
+/* Skills Modal Header: Golden Skill Points Pill + Reset Button */
+.sk-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sk-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sk-points-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(58, 42, 18, 0.92), rgba(28, 20, 10, 0.96));
+  border: 1.5px solid rgba(217, 161, 52, 0.65);
+  color: #e7d5a8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.sk-points-pill strong {
+  color: #ffe27a;
+  font-size: 13px;
+}
+
+.sk-points-pill.has-points {
+  border-color: #ffe37a;
+  background: linear-gradient(180deg, rgba(110, 74, 18, 0.96), rgba(56, 36, 10, 0.98));
+  color: #fff6d2;
+  box-shadow: 0 0 14px rgba(255, 208, 64, 0.45), inset 0 0 8px rgba(255, 224, 112, 0.22);
+}
+
+.sk-points-star {
+  color: #ffd94a;
+  font-size: 12px;
+}
+
+.sk-reset-btn {
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: rgba(34, 24, 20, 0.92);
+  border: 1px solid rgba(217, 161, 52, 0.5);
+  color: #dfcaa0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+}
+
+.sk-reset-btn.can-reset:hover {
+  border-color: #ffe278;
+  background: rgba(74, 48, 22, 0.96);
+  color: #fff3c4;
+}
+
+.sk-reset-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.sk-reset-btn.no-gold {
+  border-color: rgba(216, 94, 84, 0.65);
+  color: #f3a69e;
+}
+
+/* Loadout Slot Level Badge */
+.sk-slot-lvl {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  font-weight: 900;
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: rgba(18, 12, 8, 0.92);
+  color: #ffe278;
+  border: 1px solid rgba(236, 184, 68, 0.65);
+}
+
+.sk-slot-lvl.is-max {
+  background: linear-gradient(180deg, #ffe98a, #d48c1e);
+  color: #1c1004;
+  border-color: #fff6cf;
+}
+
+/* Skill Card Upgrade Progress, Stat Preview & Upgrade CTA */
+.sk-card.is-maxed {
+  border-color: #ffd954;
+  box-shadow: inset 0 0 14px rgba(255, 210, 74, 0.14);
+}
+
+.sk-card.sk-card-flash {
+  animation: skCardGoldenFlash 0.58s ease-out;
+}
+
+.sk-upgrade-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0 4px;
+}
+
+.sk-lvl-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(66, 48, 18, 0.9);
+  border: 1px solid rgba(226, 174, 66, 0.72);
+  color: #ffe696;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.sk-lvl-pill.is-base {
+  background: rgba(28, 26, 46, 0.9);
+  border-color: rgba(146, 140, 186, 0.52);
+  color: #ccc4e4;
+}
+
+.sk-lvl-pill.is-max {
+  background: linear-gradient(180deg, #fff09e 0%, #ebb028 65%, #c27814 100%);
+  border-color: #fff8cf;
+  color: #1a1004;
+  box-shadow: 0 0 8px rgba(255, 210, 64, 0.55);
+}
+
+.sk-progress-track {
+  flex: 1;
+  height: 7px;
+  background: rgba(8, 8, 18, 0.92);
+  border: 1px solid rgba(217, 161, 52, 0.42);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.sk-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #c9861e, #ffd85c);
+  border-radius: 999px;
+  transition: width 0.2s ease-out;
+}
+
+.sk-progress-fill.is-max {
+  background: linear-gradient(90deg, #f4b72e, #fff2a6, #f4b72e);
+  box-shadow: 0 0 8px rgba(255, 224, 102, 0.8);
+}
+
+.sk-stat-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  margin-bottom: 7px;
+  border-radius: 3px;
+  background: rgba(10, 9, 22, 0.78);
+  border: 1px solid rgba(217, 161, 52, 0.26);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  color: #dfd4bc;
+  line-height: 1.3;
+}
+
+.sk-stat-pair b {
+  color: #fff7e2;
+}
+
+.sk-arrow {
+  color: #e6b852;
+  margin: 0 1px;
+}
+
+.sk-next-val {
+  color: #7dff9b;
+  font-weight: 900;
+}
+
+.sk-max-val {
+  color: #ffe47a;
+  font-weight: 900;
+}
+
+.sk-stat-sep {
+  color: rgba(217, 161, 52, 0.45);
+}
+
+.sk-milestone-chip {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(112, 74, 18, 0.78);
+  border: 1px solid rgba(255, 214, 84, 0.65);
+  color: #ffe993;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.sk-milestone-chip.is-max {
+  background: rgba(132, 88, 22, 0.88);
+  color: #fff2b2;
+}
+
+.sk-actions-sep {
+  width: 1px;
+  height: 18px;
+  align-self: center;
+  background: rgba(217, 161, 52, 0.28);
+  margin: 0 2px;
+}
+
+.sk-upgrade-btn {
+  padding: 5px 10px;
+  min-height: 28px;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.sk-upgrade-btn.can-upgrade {
+  background: linear-gradient(180deg, #fff0a0 0%, #e8a728 60%, #bf7814 100%);
+  border: 1.5px solid #fff8ce;
+  color: #1c1004;
+  box-shadow: 0 0 12px rgba(255, 208, 64, 0.55);
+}
+
+.sk-upgrade-btn.can-upgrade:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 16px rgba(255, 224, 96, 0.82);
+}
+
+.sk-upgrade-btn.can-upgrade:active {
+  transform: scale(0.96);
+}
+
+.sk-upgrade-btn.no-points,
+.sk-upgrade-btn:disabled {
+  background: rgba(34, 30, 50, 0.82);
+  border: 1px solid rgba(130, 122, 164, 0.42);
+  color: #8f88a8;
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.sk-maxed-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  min-height: 26px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff1a6 0%, #e5a524 68%, #b87010 100%);
+  border: 1.5px solid #fff8d2;
+  color: #1b1004;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 10px rgba(255, 212, 68, 0.5);
+}
+
+/* Mobile Landscape (844×390) Responsive Polish for Skills Upgrade Modal */
+@media (max-width: 920px),
+(max-height: 540px) {
+  .skills-window {
+    width: min(820px, 97dvw);
+    max-height: 95dvh;
+  }
+
+  .sk-header {
+    padding: 7px 12px;
+  }
+
+  .sk-header .inv-title {
+    font-size: 13px;
+  }
+
+  .sk-points-pill {
+    padding: 3px 9px;
+    font-size: 10.5px;
+  }
+
+  .sk-points-pill strong {
+    font-size: 11.5px;
+  }
+
+  .sk-reset-btn {
+    padding: 4px 8px;
+    font-size: 9.5px;
+  }
+
+  .skills-loadout-strip {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .sk-loadout-slot {
+    width: 58px;
+    height: 58px;
+  }
+
+  .sk-slot-icon {
+    width: 28px;
+    height: 28px;
+    margin-top: 4px;
+  }
+
+  .skills-catalog-body {
+    padding: 8px 12px;
+  }
+
+  .skills-catalog-grid {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 7px;
+  }
+
+  .sk-card {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .sk-card-icon-wrap {
+    width: 42px;
+    height: 42px;
+  }
+
+  .sk-card-name {
+    font-size: 12px;
+  }
+
+  .sk-card-desc {
+    font-size: 10px;
+    margin-bottom: 5px;
+  }
+
+  .sk-stat-preview {
+    font-size: 9px;
+    padding: 3px 6px;
+    margin-bottom: 5px;
+  }
+
+  .sk-upgrade-btn {
+    padding: 5px 9px;
+    min-height: 30px;
+    font-size: 10px;
+  }
+
+  .sk-assign-btn {
+    padding: 5px 7px;
+    min-height: 30px;
+    font-size: 9.5px;
+  }
+}

@@ -12,7 +12,7 @@ import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
-import { getSkillDef, getSkillsForClass, type PlayerClass } from '../systems/SkillsSystem';
+import { getSkillDef, getSkillsForClass, MAX_SKILL_LEVEL, type PlayerClass } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 import { Minimap } from './Minimap';
 
@@ -38,6 +38,7 @@ interface SkillSlotUI {
   icon: HTMLElement;
   name: HTMLSpanElement;
   mp: HTMLSpanElement;
+  lvl: HTMLSpanElement;
   cdSweep: HTMLDivElement;
   cdText: HTMLSpanElement;
 }
@@ -139,8 +140,10 @@ export class HUD {
   private readonly menuWrap: HTMLDivElement;
   private readonly menuToggleBtn: HTMLButtonElement;
   private readonly menuDotEl: HTMLSpanElement;
+  private readonly menuSpBadgeEl: HTMLSpanElement;
   private readonly menuDrawerEl: HTMLDivElement;
   private readonly menuGoldValEl: HTMLSpanElement;
+  private readonly menuSkillBadgeEl: HTMLSpanElement;
   private readonly menuQuestBadgeEl: HTMLSpanElement;
   private readonly menuTimeIconEl: HTMLSpanElement;
   private readonly menuTimeValEl: HTMLSpanElement;
@@ -313,6 +316,7 @@ export class HUD {
               >
                 <span class="hud-menu-bars" aria-hidden="true">☰</span>
                 <span class="hud-menu-label">Menu</span>
+                <span class="hud-menu-sp-badge hidden" id="hud-menu-sp-badge" aria-label="Unspent Skill Points">0</span>
                 <span class="hud-menu-dot hidden" id="hud-menu-dot" aria-label="New items or upgrades"></span>
               </button>
 
@@ -336,6 +340,7 @@ export class HUD {
                 <button class="hud-drawer-item" id="hud-menu-skills" type="button" role="menuitem">
                   ${renderIconHtml('arcane_focus', 'hud-drawer-icon')}
                   <span class="hud-drawer-text">Skills &amp; Loadout</span>
+                  <span class="hud-drawer-skill-badge hidden" id="hud-menu-skill-badge" aria-label="Unspent Skill Points">0</span>
                   <kbd class="hud-drawer-kbd kb-only">V</kbd>
                 </button>
 
@@ -436,6 +441,7 @@ export class HUD {
         <button class="hotbar-slot slot-skill" id="slot-skill-0" title="Skill 1 (K / Right Click)">
           <span class="slot-key">K</span>
           <span class="slot-mp-cost" id="slot-skill-0-mp"></span>
+          <span class="slot-skill-lvl hidden" id="slot-skill-0-lvl"></span>
           <span class="pixel-icon slot-pixel-icon" id="slot-skill-0-icon"></span>
           <span class="slot-label" id="slot-skill-0-name">SKILL 1</span>
           <div class="slot-cd-radial hidden" id="slot-skill-0-cd">
@@ -446,6 +452,7 @@ export class HUD {
         <button class="hotbar-slot slot-skill" id="slot-skill-1" title="Skill 2 (L)">
           <span class="slot-key">L</span>
           <span class="slot-mp-cost" id="slot-skill-1-mp"></span>
+          <span class="slot-skill-lvl hidden" id="slot-skill-1-lvl"></span>
           <span class="pixel-icon slot-pixel-icon" id="slot-skill-1-icon"></span>
           <span class="slot-label" id="slot-skill-1-name">SKILL 2</span>
           <div class="slot-cd-radial hidden" id="slot-skill-1-cd">
@@ -456,6 +463,7 @@ export class HUD {
         <button class="hotbar-slot slot-skill slot-ult" id="slot-skill-2" title="Ultimate Skill (U)">
           <span class="slot-key">U</span>
           <span class="slot-mp-cost" id="slot-skill-2-mp"></span>
+          <span class="slot-skill-lvl hidden" id="slot-skill-2-lvl"></span>
           <span class="pixel-icon slot-pixel-icon" id="slot-skill-2-icon"></span>
           <span class="slot-label" id="slot-skill-2-name">ULTIMATE</span>
           <div class="slot-cd-radial hidden" id="slot-skill-2-cd">
@@ -566,8 +574,10 @@ export class HUD {
     this.menuWrap = this.root.querySelector('#hud-menu-wrap')!;
     this.menuToggleBtn = this.root.querySelector('#hud-menu-toggle')!;
     this.menuDotEl = this.root.querySelector('#hud-menu-dot')!;
+    this.menuSpBadgeEl = this.root.querySelector('#hud-menu-sp-badge')!;
     this.menuDrawerEl = this.root.querySelector('#hud-menu-drawer')!;
     this.menuGoldValEl = this.root.querySelector('#hud-menu-gold-val')!;
+    this.menuSkillBadgeEl = this.root.querySelector('#hud-menu-skill-badge')!;
     this.menuQuestBadgeEl = this.root.querySelector('#hud-menu-quest-badge')!;
     this.menuTimeIconEl = this.root.querySelector('#hud-menu-time-icon')!;
     this.menuTimeValEl = this.root.querySelector('#hud-menu-time-val')!;
@@ -585,6 +595,7 @@ export class HUD {
       icon: this.root.querySelector<HTMLElement>(`#slot-skill-${i}-icon`)!,
       name: this.root.querySelector<HTMLSpanElement>(`#slot-skill-${i}-name`)!,
       mp: this.root.querySelector<HTMLSpanElement>(`#slot-skill-${i}-mp`)!,
+      lvl: this.root.querySelector<HTMLSpanElement>(`#slot-skill-${i}-lvl`)!,
       cdSweep: this.root.querySelector<HTMLDivElement>(`#slot-skill-${i}-cd`)!,
       cdText: this.root.querySelector<HTMLSpanElement>(`#slot-skill-${i}-cd-text`)!,
     })) as [SkillSlotUI, SkillSlotUI, SkillSlotUI];
@@ -1022,6 +1033,17 @@ export class HUD {
         this.menuQuestBadgeEl.classList.add('hidden');
       }
       const ch = progression.character;
+      const unspentSkillPoints = ch ? ch.skillPoints : 0;
+      if (unspentSkillPoints > 0) {
+        this.menuSkillBadgeEl.textContent = `${unspentSkillPoints}`;
+        this.menuSkillBadgeEl.classList.remove('hidden');
+        this.menuSpBadgeEl.textContent = `${unspentSkillPoints}`;
+        this.menuSpBadgeEl.classList.remove('hidden');
+      } else {
+        this.menuSkillBadgeEl.classList.add('hidden');
+        this.menuSpBadgeEl.classList.add('hidden');
+      }
+
       let hasUnslottedSkill = false;
       if (ch) {
         const unlocked = getSkillsForClass(ch.role).filter((s) => ch.level >= s.unlockLevel);
@@ -1033,7 +1055,10 @@ export class HUD {
           unlocked.some((s) => s.kind === 'passive' && !ch.passiveSlots.includes(s.id));
         hasUnslottedSkill = hasOpenActive || hasOpenPassive;
       }
-      this.menuDotEl.classList.toggle('hidden', !(hasGearUpgrade || hasUnslottedSkill || readyQuests > 0));
+      this.menuDotEl.classList.toggle(
+        'hidden',
+        unspentSkillPoints > 0 || !(hasGearUpgrade || hasUnslottedSkill || readyQuests > 0),
+      );
 
       // Compact Collapsible HUD Quest Mini-Tracker
       if (quests) {
@@ -1070,6 +1095,7 @@ export class HUD {
           ui.icon.style.backgroundImage = 'none';
           ui.name.textContent = idx === 2 ? 'ULTIMATE' : `SKILL ${idx + 1}`;
           ui.mp.textContent = 'LOCKED';
+          ui.lvl.classList.add('hidden');
           ui.btn.title = slotDefaultTitles[idx];
           ui.cdSweep.classList.add('hidden');
           continue;
@@ -1082,19 +1108,39 @@ export class HUD {
         const cdRemain = player.skillCooldowns[idx];
         const cdMax = Math.max(0.1, player.skillMaxCooldowns[idx]);
         const hasMp = player.mp >= sk.mpCost;
+        const skillLvl = player.getSkillLevel(sk.id);
+        const scaled = player.getScaledSkillStats(sk.id);
+        const scaledCd = scaled?.cooldown ?? sk.cooldown;
 
         if (isFinishReady) {
           ui.btn.classList.add('skill-finish-ready');
           ui.btn.classList.remove('skill-cooling', 'skill-no-mp');
           ui.name.textContent = 'FINISH!';
           ui.mp.textContent = 'FREE';
+          ui.lvl.classList.add('hidden');
           ui.btn.title = `FINISH! (${slotKeyHints[idx]}) — Execute a devastating finisher on a broken enemy!`;
           ui.cdSweep.classList.add('hidden');
         } else {
           ui.btn.classList.remove('skill-finish-ready');
           ui.name.textContent = sk.shortName;
           ui.mp.textContent = `${sk.mpCost} MP`;
-          ui.btn.title = `${sk.name} (${slotKeyHints[idx]}) · ${sk.mpCost} MP · ${sk.cooldown.toFixed(1)}s CD — ${sk.description}`;
+          if (skillLvl > 0) {
+            ui.lvl.textContent = skillLvl >= MAX_SKILL_LEVEL ? 'MAX' : `Lv.${skillLvl}`;
+            ui.lvl.classList.toggle('is-max', skillLvl >= MAX_SKILL_LEVEL);
+            ui.lvl.classList.remove('hidden');
+          } else {
+            ui.lvl.classList.add('hidden');
+          }
+          const lvlTag =
+            skillLvl >= MAX_SKILL_LEVEL
+              ? `Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL} MAX`
+              : skillLvl > 0
+                ? `Lv. ${skillLvl}/${MAX_SKILL_LEVEL}`
+                : `Lv. 0/${MAX_SKILL_LEVEL} Base`;
+          const powerInfo = scaled
+            ? ` · ${scaled.primaryLabel} ${scaled.effectivePct}%${scaled.primarySuffix}`
+            : '';
+          ui.btn.title = `${sk.name} [${lvlTag}] (${slotKeyHints[idx]}) · ${sk.mpCost} MP · ${scaledCd.toFixed(1)}s CD${powerInfo} — ${sk.description}`;
           ui.btn.classList.toggle('skill-no-mp', !hasMp);
           ui.btn.classList.toggle('skill-cooling', cdRemain > 0);
 

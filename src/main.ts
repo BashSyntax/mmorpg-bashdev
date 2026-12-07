@@ -31,7 +31,7 @@ import {
   toggleFullscreenLandscape,
 } from './ui/MobileFullscreenGate';
 import { DayNightCycle, PHASE_DURATION_SECONDS } from './systems/DayNightCycle';
-import { ProgressionSystem } from './systems/ProgressionSystem';
+import { ProgressionSystem, type LevelUpEvent } from './systems/ProgressionSystem';
 import { AutoNavigationSystem } from './systems/AutoNavigationSystem';
 import { AutoCombatSystem } from './systems/AutoCombatSystem';
 import {
@@ -299,6 +299,29 @@ class HD2DActionRPG {
         }
         return res;
       },
+      onUpgradeSkill: (skillId) => {
+        const res = this.progression.upgradeSkill(skillId);
+        if (res.ok) {
+          this.audio.playForgeSuccess();
+          this.syncStatsFromProgression(false);
+          this.hud.showBannerToast(res.message, 'gold', 2.2);
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onResetSkills: () => {
+        const res = this.progression.resetSkills();
+        if (res.ok) {
+          this.audio.playSwitch();
+          this.syncStatsFromProgression(false);
+          this.hud.showBannerToast(res.message, 'gold', 2.6);
+          if (this.inventoryModal.openState) this.inventoryModal.render();
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
       onSwitchTab: (tab) => this.openModalTab(tab),
       onClose: () => this.syncTouchControlsVisibility(),
     });
@@ -394,18 +417,7 @@ class HD2DActionRPG {
           this.audio.playQuestFanfare();
           this.syncStatsFromProgression(Boolean(res.levelUp));
           if (res.levelUp && this.player) {
-            this.audio.playLevelUp();
-            this.combat.spawnLevelUpVFX(this.player.position);
-            this.hud.spawnFloatingNumber({
-              worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),
-              text: 'LEVEL UP!',
-              style: 'level-up',
-            });
-            const unlockedNames = res.levelUp.newlyUnlockedSkills.map((s) => s.name).join(', ');
-            const banner = unlockedNames
-              ? `LEVEL ${res.levelUp.newLevel}! UNLOCKED: ${unlockedNames}`
-              : `LEVEL ${res.levelUp.newLevel} REACHED! HP & MP RESTORED`;
-            this.hud.showBannerToast(banner, 'gold', 3.8);
+            this.handleLevelUp(res.levelUp);
           } else {
             this.hud.showBannerToast(res.message, 'gold', 3.4);
           }
@@ -556,10 +568,21 @@ class HD2DActionRPG {
         shopModal: this.shopModal,
         blacksmithModal: this.blacksmithModal,
         questModal: this.questModal,
+        skillsModal: this.skillsModal,
         worldMapModal: this.worldMapModal,
+        combat: this.combat,
         autoSettingsModal: this.autoSettingsModal,
         quickSlotConfigModal: this.quickSlotConfigModal,
         enterZone: (x: number, y: number) => this.enterZoneImmediate(x, y, undefined, true),
+        levelUp: (levels = 1) => {
+          this.syncVitalsToProgression();
+          const ev = this.progression.levelUp(levels);
+          if (ev) {
+            this.syncStatsFromProgression(true);
+            this.handleLevelUp(ev);
+          }
+          return ev;
+        },
         openNPCModal: (role: 'merchant' | 'blacksmith' | 'quest') => {
           const npc = this.npcs.find((n) => n.role === role);
           if (npc) this.openNPCModal(npc);
@@ -739,6 +762,28 @@ class HD2DActionRPG {
     this.player.applyProgressionState(ch, syncVitals);
   }
 
+  private handleLevelUp(levelUp: LevelUpEvent): void {
+    if (!this.player) return;
+    this.audio.playLevelUp();
+    this.combat.spawnLevelUpVFX(this.player.position);
+    this.hud.spawnFloatingNumber({
+      worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),
+      text: `LEVEL UP! +${levelUp.skillPointsGained} SP`,
+      style: 'level-up',
+    });
+    const spGain = levelUp.skillPointsGained;
+    const spText = `+${spGain} Skill Point${spGain === 1 ? '' : 's'}`;
+    const unlockedNames = levelUp.newlyUnlockedSkills.map((s) => s.name).join(', ');
+    const banner = unlockedNames
+      ? `LEVEL ${levelUp.newLevel}! ${spText} · UNLOCKED: ${unlockedNames}`
+      : `LEVEL ${levelUp.newLevel} REACHED! ${spText} · HP & MP RESTORED`;
+    this.hud.showBannerToast(banner, 'gold', 3.8);
+
+    if (this.skillsModal.openState) this.skillsModal.render();
+    if (this.equipmentModal.openState) this.equipmentModal.render();
+    if (this.inventoryModal.openState) this.inventoryModal.render();
+  }
+
   private handleEnemyKilled(enemy: Enemy): void {
     if (!this.player) {
       this.autoCombat.onEnemyKilled(enemy);
@@ -757,18 +802,7 @@ class HD2DActionRPG {
     this.syncStatsFromProgression(Boolean(levelUp));
 
     if (levelUp) {
-      this.audio.playLevelUp();
-      this.combat.spawnLevelUpVFX(this.player.position);
-      this.hud.spawnFloatingNumber({
-        worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.65, 0)),
-        text: 'LEVEL UP!',
-        style: 'level-up',
-      });
-      const unlockedNames = levelUp.newlyUnlockedSkills.map((s) => s.name).join(', ');
-      const banner = unlockedNames
-        ? `LEVEL ${levelUp.newLevel}! UNLOCKED: ${unlockedNames}`
-        : `LEVEL ${levelUp.newLevel} REACHED! HP & MP RESTORED`;
-      this.hud.showBannerToast(banner, 'gold', 3.8);
+      this.handleLevelUp(levelUp);
 
       const unlockedMain = this.quests.syncAutoUnlockMainQuests(levelUp.newLevel, true);
       if (unlockedMain.length > 0) {
