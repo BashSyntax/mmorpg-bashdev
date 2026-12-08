@@ -12,7 +12,13 @@ import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 import { getItemDef } from '../systems/Items';
 import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
-import { getSkillDef, getSkillsForClass, MAX_SKILL_LEVEL, type PlayerClass } from '../systems/SkillsSystem';
+import {
+  getScaledPassiveEffects,
+  getSkillDef,
+  getSkillsForClass,
+  MAX_SKILL_LEVEL,
+  type PlayerClass,
+} from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 import { Minimap } from './Minimap';
 
@@ -1006,16 +1012,20 @@ export class HUD {
           (player.hp < player.maxHp || player.mp < player.maxMp),
       );
 
-      const passiveSig = player.passiveSlots.join('|');
+      const passiveSig = player.passiveSlots
+        .map((pid) => (pid ? `${pid}:${player.getSkillLevel(pid)}` : ''))
+        .join('|');
       if (passiveSig !== this.lastPassiveSig) {
         this.lastPassiveSig = passiveSig;
         this.passivesRow.innerHTML = '';
         for (const pid of player.passiveSlots) {
           const sk = getSkillDef(pid);
-          if (!sk) continue;
+          if (!sk || !player.isSkillLearned(sk.id)) continue;
+          const pLvl = player.getSkillLevel(sk.id);
+          const pStats = getScaledPassiveEffects(sk.id, pLvl);
           const badge = document.createElement('span');
           badge.className = 'passive-buff-pip';
-          badge.title = `${sk.name}: ${sk.description}`;
+          badge.title = `${sk.name} [Lv. ${pLvl}/${MAX_SKILL_LEVEL}]: ${pStats?.summary ?? sk.description}`;
           badge.innerHTML = renderIconHtml(sk.iconId, 'passive-pip-icon');
           this.passivesRow.appendChild(badge);
         }
@@ -1046,13 +1056,15 @@ export class HUD {
 
       let hasUnslottedSkill = false;
       if (ch) {
-        const unlocked = getSkillsForClass(ch.role).filter((s) => ch.level >= s.unlockLevel);
+        const learned = getSkillsForClass(ch.role).filter(
+          (s) => ch.level >= s.unlockLevel && progression.getSkillLevel(s.id) >= 1,
+        );
         const hasOpenActive =
           ch.activeSlots.includes(null) &&
-          unlocked.some((s) => s.kind === 'active' && !ch.activeSlots.includes(s.id));
+          learned.some((s) => s.kind === 'active' && !ch.activeSlots.includes(s.id));
         const hasOpenPassive =
           ch.passiveSlots.includes(null) &&
-          unlocked.some((s) => s.kind === 'passive' && !ch.passiveSlots.includes(s.id));
+          learned.some((s) => s.kind === 'passive' && !ch.passiveSlots.includes(s.id));
         hasUnslottedSkill = hasOpenActive || hasOpenPassive;
       }
       this.menuDotEl.classList.toggle(
@@ -1091,7 +1103,7 @@ export class HUD {
         const sk = getSkillDef(player.activeSlots[idx]);
         if (!sk) {
           ui.btn.classList.add('slot-locked');
-          ui.btn.classList.remove('skill-finish-ready', 'skill-no-mp', 'skill-cooling');
+          ui.btn.classList.remove('slot-unlearned', 'skill-finish-ready', 'skill-no-mp', 'skill-cooling');
           ui.icon.style.backgroundImage = 'none';
           ui.name.textContent = idx === 2 ? 'ULTIMATE' : `SKILL ${idx + 1}`;
           ui.mp.textContent = 'LOCKED';
@@ -1104,11 +1116,28 @@ export class HUD {
         ui.btn.classList.remove('slot-locked');
         applyIconToElement(ui.icon, sk.iconId);
 
+        const skillLvl = player.getSkillLevel(sk.id);
+        const charLevelMet = player.level >= sk.unlockLevel;
+        const isLearned = charLevelMet && skillLvl >= 1;
+
+        if (!isLearned) {
+          ui.btn.classList.add('slot-unlearned');
+          ui.btn.classList.remove('skill-finish-ready', 'skill-no-mp', 'skill-cooling');
+          ui.name.textContent = sk.shortName;
+          ui.mp.textContent = charLevelMet ? '🔒' : `🔒Lv.${sk.unlockLevel}`;
+          ui.lvl.classList.add('hidden');
+          ui.cdSweep.classList.add('hidden');
+          ui.btn.title = charLevelMet
+            ? `${sk.name} [Lv. 0/${MAX_SKILL_LEVEL} · Unlearned] — Learn in Skills menu [V] first!`
+            : `${sk.name} [Locked · Req. Lv. ${sk.unlockLevel}] — Unlocks at Character Lv. ${sk.unlockLevel}`;
+          continue;
+        }
+
+        ui.btn.classList.remove('slot-unlearned');
         const isFinishReady = idx === 0 && hasBrokenEnemyInRange;
         const cdRemain = player.skillCooldowns[idx];
         const cdMax = Math.max(0.1, player.skillMaxCooldowns[idx]);
         const hasMp = player.mp >= sk.mpCost;
-        const skillLvl = player.getSkillLevel(sk.id);
         const scaled = player.getScaledSkillStats(sk.id);
         const scaledCd = scaled?.cooldown ?? sk.cooldown;
 
@@ -1124,19 +1153,13 @@ export class HUD {
           ui.btn.classList.remove('skill-finish-ready');
           ui.name.textContent = sk.shortName;
           ui.mp.textContent = `${sk.mpCost} MP`;
-          if (skillLvl > 0) {
-            ui.lvl.textContent = skillLvl >= MAX_SKILL_LEVEL ? 'MAX' : `Lv.${skillLvl}`;
-            ui.lvl.classList.toggle('is-max', skillLvl >= MAX_SKILL_LEVEL);
-            ui.lvl.classList.remove('hidden');
-          } else {
-            ui.lvl.classList.add('hidden');
-          }
+          ui.lvl.textContent = skillLvl >= MAX_SKILL_LEVEL ? 'MAX' : `Lv.${skillLvl}`;
+          ui.lvl.classList.toggle('is-max', skillLvl >= MAX_SKILL_LEVEL);
+          ui.lvl.classList.remove('hidden');
           const lvlTag =
             skillLvl >= MAX_SKILL_LEVEL
               ? `Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL} MAX`
-              : skillLvl > 0
-                ? `Lv. ${skillLvl}/${MAX_SKILL_LEVEL}`
-                : `Lv. 0/${MAX_SKILL_LEVEL} Base`;
+              : `Lv. ${skillLvl}/${MAX_SKILL_LEVEL}`;
           const powerInfo = scaled
             ? ` · ${scaled.primaryLabel} ${scaled.effectivePct}%${scaled.primarySuffix}`
             : '';

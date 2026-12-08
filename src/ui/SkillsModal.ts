@@ -5,6 +5,7 @@ import type {
   SkillUpgradeResult,
 } from '../systems/ProgressionSystem';
 import {
+  getScaledPassiveEffects,
   getScaledSkillStats,
   getSkillDef,
   getSkillsForClass,
@@ -27,10 +28,9 @@ const ACTIVE_KEYS: readonly string[] = ['K', 'L', 'U'];
 const ACTIVE_TITLES: readonly string[] = ['SKILL 1', 'SKILL 2', 'ULTIMATE'];
 
 /**
- * Class Skills, Upgrades & Loadout Modal (`V` key).
- * Shows available Skill Points, Reset Skills (200G), 3 Active Skill Slots (K/L/U),
- * 2 Passive Skill Slots, and all class skills with Lv. 0/10 -> 10/10 MAX upgrades
- * and live Current -> Next Level combat stat previews.
+ * Class Skills, Learning, Upgrades & Loadout Modal (`V` key).
+ * Supports upgrading BOTH Active AND Passive skills from Lv. 0/10 (Unlearned)
+ * up to Lv. 10/10 (MAX) with staged Character Level requirements and live stat previews.
  */
 export class SkillsModal {
   private readonly root: HTMLDivElement;
@@ -82,15 +82,15 @@ export class SkillsModal {
             <span class="skills-class-pill" id="sk-class-pill">WARRIOR · LV.1</span>
           </div>
           <div class="sk-header-right">
-            <div class="sk-points-pill" id="sk-points-pill" title="Earn +1 Skill Point every Character Level-Up">
+            <div class="sk-points-pill" id="sk-points-pill" title="1 Skill Point at Lv.1, +1 Skill Point every Character Level-Up">
               <span class="sk-points-star" aria-hidden="true">✦</span>
-              <span class="sk-points-text">Skill Points: <strong id="sk-points-val">0</strong></span>
+              <span class="sk-points-text">Skill Points: <strong id="sk-points-val">1</strong></span>
             </div>
             <button
               class="sk-reset-btn"
               id="sk-reset-btn"
               type="button"
-              title="Reset all skill upgrades and refund spent Skill Points (${SKILL_RESET_GOLD_COST}G)"
+              title="Reset all Active &amp; Passive skills to Lv. 0 and refund all Skill Points (${SKILL_RESET_GOLD_COST}G)"
             >↻ Reset (${SKILL_RESET_GOLD_COST}G)</button>
             <button class="inv-close-btn" id="sk-close-btn" title="Close (V / Esc)">✕</button>
           </div>
@@ -108,12 +108,12 @@ export class SkillsModal {
         </div>
 
         <div class="skills-catalog-body">
-          <div class="inv-section-label">CLASS SKILLBOOK · UPGRADE ACTIVE SKILLS (MAX LV. ${MAX_SKILL_LEVEL})</div>
+          <div class="inv-section-label">CLASS SKILLBOOK · ACTIVE &amp; PASSIVE SKILLS (LV. 0 → LV. ${MAX_SKILL_LEVEL} MAX)</div>
           <div class="skills-catalog-grid" id="sk-catalog-grid"></div>
         </div>
 
         <div class="inv-footer">
-          <div class="inv-feedback" id="sk-feedback">Earn +1 Skill Point per Level-Up. Upgrade active skills up to Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL} MAX.</div>
+          <div class="inv-feedback" id="sk-feedback">Learn skills at Lv. 1+ to activate them. Earn +1 Skill Point every Character Level-Up!</div>
         </div>
       </div>
     `;
@@ -237,30 +237,34 @@ export class SkillsModal {
         ? 'No Skill Points invested yet'
         : this.progression.gold < SKILL_RESET_GOLD_COST
           ? `Need ${SKILL_RESET_GOLD_COST}G to reset skills (Have ${this.progression.gold}G)`
-          : `Refund ${totalSpent} spent Skill Point${totalSpent === 1 ? '' : 's'} for ${SKILL_RESET_GOLD_COST}G`;
+          : `Reset all skills to Lv. 0 and refund ${totalSpent} Skill Point${totalSpent === 1 ? '' : 's'} for ${SKILL_RESET_GOLD_COST}G`;
 
     // 1. Render 3 Active Loadout Slots
     this.activeSlotsEl.innerHTML = '';
     ([0, 1, 2] as const).forEach((idx) => {
       const sk = getSkillDef(ch.activeSlots[idx]);
       const lvl = sk ? this.progression.getSkillLevel(sk.id) : 0;
+      const isLearned = Boolean(sk && ch.level >= sk.unlockLevel && lvl >= 1);
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = `sk-loadout-slot ${sk ? 'filled' : 'empty'}`;
+      el.className = `sk-loadout-slot ${sk ? (isLearned ? 'filled' : 'filled is-unlearned') : 'empty'}`;
       el.title = sk
-        ? `${sk.name} (Lv. ${lvl}/${MAX_SKILL_LEVEL}) — Click to clear slot`
+        ? isLearned
+          ? `${sk.name} (Lv. ${lvl}/${MAX_SKILL_LEVEL}) — Click to clear slot`
+          : `${sk.name} (Unlearned · Lv. 0/${MAX_SKILL_LEVEL})`
         : `Empty ${ACTIVE_TITLES[idx]} slot`;
-      const lvlTag =
-        sk && lvl > 0
+      const lvlTag = sk
+        ? isLearned
           ? `<span class="sk-slot-lvl ${lvl >= MAX_SKILL_LEVEL ? 'is-max' : ''}">${lvl >= MAX_SKILL_LEVEL ? 'MAX' : `Lv.${lvl}`}</span>`
-          : '';
+          : `<span class="sk-slot-lvl is-unlearned">${ch.level < sk.unlockLevel ? `🔒L${sk.unlockLevel}` : '🔒'}</span>`
+        : '';
       el.innerHTML = `
         <span class="sk-slot-key">${ACTIVE_KEYS[idx]}</span>
         ${lvlTag}
         ${sk ? renderIconHtml(sk.iconId, 'sk-slot-icon') : '<span class="sk-slot-empty-dash">—</span>'}
         <span class="sk-slot-name">${sk ? sk.shortName : ACTIVE_TITLES[idx]}</span>
       `;
-      if (sk) {
+      if (sk && isLearned) {
         el.addEventListener('click', () => {
           const res = this.callbacks.onAssignActive(idx, null);
           this.setFeedback(res.message, !res.ok);
@@ -274,16 +278,26 @@ export class SkillsModal {
     this.passiveSlotsEl.innerHTML = '';
     ([0, 1] as const).forEach((idx) => {
       const sk = getSkillDef(ch.passiveSlots[idx]);
+      const lvl = sk ? this.progression.getSkillLevel(sk.id) : 0;
+      const isLearned = Boolean(sk && ch.level >= sk.unlockLevel && lvl >= 1);
       const el = document.createElement('button');
       el.type = 'button';
-      el.className = `sk-loadout-slot is-passive ${sk ? 'filled' : 'empty'}`;
-      el.title = sk ? `${sk.name} — Click to unequip passive` : `Empty Passive Slot ${idx + 1}`;
+      el.className = `sk-loadout-slot is-passive ${sk && isLearned ? 'filled' : 'empty'}`;
+      el.title =
+        sk && isLearned
+          ? `${sk.name} (Lv. ${lvl}/${MAX_SKILL_LEVEL}) — Click to unequip passive`
+          : `Empty Passive Slot ${idx + 1}`;
+      const lvlTag =
+        sk && isLearned
+          ? `<span class="sk-slot-lvl ${lvl >= MAX_SKILL_LEVEL ? 'is-max' : ''}">${lvl >= MAX_SKILL_LEVEL ? 'MAX' : `Lv.${lvl}`}</span>`
+          : '';
       el.innerHTML = `
         <span class="sk-slot-key">P${idx + 1}</span>
-        ${sk ? renderIconHtml(sk.iconId, 'sk-slot-icon') : '<span class="sk-slot-empty-dash">—</span>'}
-        <span class="sk-slot-name">${sk ? sk.shortName : `PASSIVE ${idx + 1}`}</span>
+        ${lvlTag}
+        ${sk && isLearned ? renderIconHtml(sk.iconId, 'sk-slot-icon') : '<span class="sk-slot-empty-dash">—</span>'}
+        <span class="sk-slot-name">${sk && isLearned ? sk.shortName : `PASSIVE ${idx + 1}`}</span>
       `;
-      if (sk) {
+      if (sk && isLearned) {
         el.addEventListener('click', () => {
           const res = this.callbacks.onAssignPassive(idx, null);
           this.setFeedback(res.message, !res.ok);
@@ -293,27 +307,26 @@ export class SkillsModal {
       this.passiveSlotsEl.appendChild(el);
     });
 
-    // 3. Render Class Skillbook
+    // 3. Render Class Skillbook (ALL Active + Passive skills with Lv.0 -> Lv.10 MAX upgrades)
     this.skillListEl.innerHTML = '';
     const skills = getSkillsForClass(ch.role);
 
     for (const sk of skills) {
-      const unlocked = ch.level >= sk.unlockLevel;
+      const charLevelMet = ch.level >= sk.unlockLevel;
+      const isActive = sk.kind === 'active';
+      const upgradeLvl = this.progression.getSkillLevel(sk.id);
+      const isLearned = upgradeLvl >= 1;
+      const isMaxed = upgradeLvl >= MAX_SKILL_LEVEL;
       const activeIdx = ch.activeSlots.indexOf(sk.id);
       const passiveIdx = ch.passiveSlots.indexOf(sk.id);
-      const isEquipped = activeIdx >= 0 || passiveIdx >= 0;
-      const isActive = sk.kind === 'active';
-      const upgradeLvl = isActive ? this.progression.getSkillLevel(sk.id) : 0;
-      const isMaxed = isActive && upgradeLvl >= MAX_SKILL_LEVEL;
-      const curStats = isActive ? getScaledSkillStats(sk.id, upgradeLvl) : null;
-      const nextStats =
-        isActive && !isMaxed ? getScaledSkillStats(sk.id, upgradeLvl + 1) : null;
+      const isEquipped = isLearned && (activeIdx >= 0 || passiveIdx >= 0);
 
       const card = document.createElement('div');
       card.dataset.skillId = sk.id;
       card.className = [
         'sk-card',
-        unlocked ? 'unlocked' : 'locked',
+        charLevelMet ? 'unlocked' : 'locked',
+        isLearned ? 'is-learned' : 'is-unlearned',
         isEquipped ? 'equipped' : '',
         `kind-${sk.kind}`,
         isMaxed ? 'is-maxed' : '',
@@ -322,58 +335,72 @@ export class SkillsModal {
         .filter(Boolean)
         .join(' ');
 
-      const badgeText = !unlocked
-        ? `LOCKED · LV.${sk.unlockLevel}`
+      const badgeText = !charLevelMet
+        ? `🔒 REQ. LV.${sk.unlockLevel}`
         : sk.kind === 'passive'
           ? 'PASSIVE'
           : sk.isUltimate
             ? 'ULTIMATE'
             : 'ACTIVE';
 
-      const liveCd = curStats ? curStats.cooldown.toFixed(1) : sk.cooldown.toFixed(1);
+      const curActiveStats = isActive ? getScaledSkillStats(sk.id, upgradeLvl) : null;
+      const nextActiveStats =
+        isActive && !isMaxed ? getScaledSkillStats(sk.id, upgradeLvl + 1) : null;
+      const curPassiveStats = !isActive ? getScaledPassiveEffects(sk.id, upgradeLvl) : null;
+      const nextPassiveStats =
+        !isActive && !isMaxed ? getScaledPassiveEffects(sk.id, upgradeLvl + 1) : null;
+
+      const liveCd = curActiveStats ? curActiveStats.cooldown.toFixed(1) : sk.cooldown.toFixed(1);
       const metaLine = isActive
-        ? `${sk.mpCost} MP · ${liveCd}s CD${sk.unlockLevel > 1 ? ` · Unlocks Lv.${sk.unlockLevel}` : ' · Usable Lv.1'}`
-        : `Always Active when slotted · Unlocks Lv.${sk.unlockLevel}`;
+        ? `${sk.mpCost} MP · ${liveCd}s CD · Req. Char Lv.${sk.unlockLevel}`
+        : `Passive Aura · Req. Char Lv.${sk.unlockLevel}`;
 
-      // Active Skill Upgrade Progress + Stat Preview HTML
-      let upgradeSectionHtml = '';
-      if (isActive && curStats) {
-        const pctWidth = Math.round((upgradeLvl / MAX_SKILL_LEVEL) * 100);
-        const lvlPillText = isMaxed
-          ? `★ MAX · ${MAX_SKILL_LEVEL} / ${MAX_SKILL_LEVEL}`
-          : upgradeLvl === 0
-            ? `Lv. 0 / ${MAX_SKILL_LEVEL} · Base`
-            : `Lv. ${upgradeLvl} / ${MAX_SKILL_LEVEL}`;
+      // Level pill + 10-step progress bar + Current -> Next stat preview (for BOTH Active & Passive)
+      const pctWidth = Math.round((upgradeLvl / MAX_SKILL_LEVEL) * 100);
+      const lvlPillText = isMaxed
+        ? `★ MAX · ${MAX_SKILL_LEVEL} / ${MAX_SKILL_LEVEL}`
+        : upgradeLvl === 0
+          ? `Lv. 0 / ${MAX_SKILL_LEVEL} · Unlearned`
+          : `Lv. ${upgradeLvl} / ${MAX_SKILL_LEVEL}`;
 
-        let previewHtml = '';
-        if (nextStats) {
-          const milestoneHtml = nextStats.milestonePerk
-            ? `<span class="sk-milestone-chip">★ Lv.${upgradeLvl + 1}: ${nextStats.milestonePerk}</span>`
+      let previewHtml = '';
+      if (isActive && curActiveStats) {
+        if (upgradeLvl === 0 && nextActiveStats) {
+          previewHtml = `
+            <span class="sk-stat-pair">
+              <span class="sk-inactive-val">Inactive</span>
+              <span class="sk-arrow">→</span>
+              <strong class="sk-next-val">Lv. 1: ${nextActiveStats.primaryLabel} ${nextActiveStats.effectivePct}%${nextActiveStats.primarySuffix} · CD ${nextActiveStats.cooldown.toFixed(1)}s</strong>
+            </span>
+          `;
+        } else if (nextActiveStats) {
+          const milestoneHtml = nextActiveStats.milestonePerk
+            ? `<span class="sk-milestone-chip">★ Lv.${upgradeLvl + 1}: ${nextActiveStats.milestonePerk}</span>`
             : '';
           previewHtml = `
             <span class="sk-stat-pair">
-              ${curStats.primaryLabel}: <b>${curStats.effectivePct}%${curStats.primarySuffix}</b>
+              ${curActiveStats.primaryLabel}: <b>${curActiveStats.effectivePct}%${curActiveStats.primarySuffix}</b>
               <span class="sk-arrow">→</span>
-              <strong class="sk-next-val">${nextStats.effectivePct}%${nextStats.primarySuffix}</strong>
+              <strong class="sk-next-val">${nextActiveStats.effectivePct}%${nextActiveStats.primarySuffix}</strong>
             </span>
             <span class="sk-stat-sep">|</span>
             <span class="sk-stat-pair">
-              CD: <b>${curStats.cooldown.toFixed(1)}s</b>
+              CD: <b>${curActiveStats.cooldown.toFixed(1)}s</b>
               <span class="sk-arrow">→</span>
-              <strong class="sk-next-val">${nextStats.cooldown.toFixed(1)}s</strong>
+              <strong class="sk-next-val">${nextActiveStats.cooldown.toFixed(1)}s</strong>
             </span>
             ${milestoneHtml}
           `;
         } else {
           const maxBonusParts: string[] = [];
-          if (curStats.areaMult > 1) {
-            maxBonusParts.push(`+${Math.round((curStats.areaMult - 1) * 100)}% Area`);
+          if (curActiveStats.areaMult > 1) {
+            maxBonusParts.push(`+${Math.round((curActiveStats.areaMult - 1) * 100)}% Area`);
           }
-          if (curStats.bonusDurationSec > 0 && curStats.durationLabel) {
-            maxBonusParts.push(`+${curStats.bonusDurationSec}s ${curStats.durationLabel}`);
+          if (curActiveStats.bonusDurationSec > 0 && curActiveStats.durationLabel) {
+            maxBonusParts.push(`+${curActiveStats.bonusDurationSec}s ${curActiveStats.durationLabel}`);
           }
-          if (curStats.bonusCritChance > 0) {
-            maxBonusParts.push(`+${Math.round(curStats.bonusCritChance * 100)}% Crit`);
+          if (curActiveStats.bonusCritChance > 0) {
+            maxBonusParts.push(`+${Math.round(curActiveStats.bonusCritChance * 100)}% Crit`);
           }
           const maxBonusHtml =
             maxBonusParts.length > 0
@@ -381,33 +408,57 @@ export class SkillsModal {
               : '';
           previewHtml = `
             <span class="sk-stat-pair">
-              ${curStats.primaryLabel}: <strong class="sk-max-val">${curStats.effectivePct}%${curStats.primarySuffix}</strong>
+              ${curActiveStats.primaryLabel}: <strong class="sk-max-val">${curActiveStats.effectivePct}%${curActiveStats.primarySuffix}</strong>
             </span>
             <span class="sk-stat-sep">|</span>
             <span class="sk-stat-pair">
-              CD: <strong class="sk-max-val">${curStats.cooldown.toFixed(1)}s</strong>
+              CD: <strong class="sk-max-val">${curActiveStats.cooldown.toFixed(1)}s</strong>
             </span>
             ${maxBonusHtml}
           `;
         }
-
-        upgradeSectionHtml = `
-          <div class="sk-upgrade-row">
-            <span class="sk-lvl-pill ${isMaxed ? 'is-max' : upgradeLvl === 0 ? 'is-base' : ''}">${lvlPillText}</span>
-            <div class="sk-progress-track" aria-label="Skill upgrade progress ${upgradeLvl} of ${MAX_SKILL_LEVEL}">
-              <div class="sk-progress-fill ${isMaxed ? 'is-max' : ''}" style="width:${pctWidth}%"></div>
-            </div>
-          </div>
-          <div class="sk-stat-preview">${previewHtml}</div>
-        `;
+      } else if (!isActive && curPassiveStats) {
+        if (upgradeLvl === 0 && nextPassiveStats) {
+          previewHtml = `
+            <span class="sk-stat-pair">
+              <span class="sk-inactive-val">Inactive</span>
+              <span class="sk-arrow">→</span>
+              <strong class="sk-next-val">Lv. 1: ${nextPassiveStats.summary}</strong>
+            </span>
+          `;
+        } else if (nextPassiveStats) {
+          previewHtml = `
+            <span class="sk-stat-pair">
+              <b>${curPassiveStats.summary}</b>
+              <span class="sk-arrow">→</span>
+              <strong class="sk-next-val">${nextPassiveStats.summary}</strong>
+            </span>
+          `;
+        } else {
+          previewHtml = `
+            <span class="sk-stat-pair">
+              <strong class="sk-max-val">${curPassiveStats.summary}</strong>
+            </span>
+          `;
+        }
       }
+
+      const upgradeSectionHtml = `
+        <div class="sk-upgrade-row">
+          <span class="sk-lvl-pill ${isMaxed ? 'is-max' : upgradeLvl === 0 ? 'is-base' : ''}">${lvlPillText}</span>
+          <div class="sk-progress-track" aria-label="Skill upgrade progress ${upgradeLvl} of ${MAX_SKILL_LEVEL}">
+            <div class="sk-progress-fill ${isMaxed ? 'is-max' : ''}" style="width:${pctWidth}%"></div>
+          </div>
+        </div>
+        <div class="sk-stat-preview">${previewHtml}</div>
+      `;
 
       card.innerHTML = `
         <div class="sk-card-icon-wrap">${renderIconHtml(sk.iconId, 'sk-card-icon')}</div>
         <div class="sk-card-info">
           <div class="sk-card-top">
             <span class="sk-card-name">${sk.name}</span>
-            <span class="sk-card-badge ${!unlocked ? 'badge-locked' : sk.isUltimate ? 'badge-ult' : sk.kind === 'passive' ? 'badge-passive' : 'badge-active'}">${badgeText}</span>
+            <span class="sk-card-badge ${!charLevelMet ? 'badge-locked' : sk.isUltimate ? 'badge-ult' : sk.kind === 'passive' ? 'badge-passive' : 'badge-active'}">${badgeText}</span>
           </div>
           <div class="sk-card-meta">${metaLine}</div>
           <div class="sk-card-desc">${sk.description}</div>
@@ -417,41 +468,55 @@ export class SkillsModal {
       `;
 
       const actionsWrap = card.querySelector('.sk-card-actions')!;
-      if (unlocked) {
-        if (isActive) {
-          // Ornate + Upgrade (1 Pt) button or golden MAXED pill
-          if (isMaxed) {
-            const maxPill = document.createElement('span');
-            maxPill.className = 'sk-maxed-pill';
-            maxPill.dataset.skillId = sk.id;
-            maxPill.textContent = '★ MAXED';
-            actionsWrap.appendChild(maxPill);
-          } else {
-            const canUpgrade = skillPoints > 0;
-            const upBtn = document.createElement('button');
-            upBtn.type = 'button';
-            upBtn.dataset.upgradeSkill = sk.id;
-            upBtn.className = `sk-upgrade-btn ${canUpgrade ? 'can-upgrade' : 'no-points'}`;
-            upBtn.disabled = !canUpgrade;
-            upBtn.textContent = '+ Upgrade (1 Pt)';
-            upBtn.title = canUpgrade
-              ? `Invest 1 Skill Point to upgrade ${sk.name} to Lv. ${upgradeLvl + 1}/${MAX_SKILL_LEVEL}`
-              : 'Earn Skill Points by leveling up (+1 Skill Point per Level)';
-            upBtn.addEventListener('click', () => {
-              const res = this.callbacks.onUpgradeSkill(sk.id);
-              this.setFeedback(res.message, !res.ok);
-              if (res.ok) {
-                this.triggerUpgradeFlash(sk.id);
-              }
-              this.render();
-            });
-            actionsWrap.appendChild(upBtn);
+
+      // Primary Learn / Upgrade / Locked / Maxed CTA
+      if (!charLevelMet) {
+        const lockedBtn = document.createElement('button');
+        lockedBtn.type = 'button';
+        lockedBtn.disabled = true;
+        lockedBtn.dataset.lockedSkill = sk.id;
+        lockedBtn.className = 'sk-req-locked-btn';
+        lockedBtn.textContent = `🔒 Req. Lv. ${sk.unlockLevel}`;
+        lockedBtn.title = `Reach Character Level ${sk.unlockLevel} to learn ${sk.name}`;
+        actionsWrap.appendChild(lockedBtn);
+      } else if (isMaxed) {
+        const maxPill = document.createElement('span');
+        maxPill.className = 'sk-maxed-pill';
+        maxPill.dataset.skillId = sk.id;
+        maxPill.textContent = '★ MAXED';
+        actionsWrap.appendChild(maxPill);
+      } else {
+        const canSpend = skillPoints > 0;
+        const isLearnStep = upgradeLvl === 0;
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.dataset.upgradeSkill = sk.id;
+        upBtn.className = `sk-upgrade-btn ${isLearnStep ? 'is-learn-btn' : ''} ${canSpend ? 'can-upgrade' : 'no-points'}`;
+        upBtn.disabled = !canSpend;
+        upBtn.textContent = isLearnStep ? 'Learn (1 Pt)' : '+ Upgrade (1 Pt)';
+        upBtn.title = canSpend
+          ? isLearnStep
+            ? `Spend 1 Skill Point to learn ${sk.name} (Lv. 1/${MAX_SKILL_LEVEL})`
+            : `Invest 1 Skill Point to upgrade ${sk.name} to Lv. ${upgradeLvl + 1}/${MAX_SKILL_LEVEL}`
+          : 'Earn Skill Points by leveling up (+1 Skill Point per Level)';
+        upBtn.addEventListener('click', () => {
+          const res = this.callbacks.onUpgradeSkill(sk.id);
+          this.setFeedback(res.message, !res.ok);
+          if (res.ok) {
+            this.triggerUpgradeFlash(sk.id);
           }
+          this.render();
+        });
+        actionsWrap.appendChild(upBtn);
+      }
 
-          const slotDivider = document.createElement('span');
-          slotDivider.className = 'sk-actions-sep';
-          actionsWrap.appendChild(slotDivider);
+      // Slot assignment buttons once learned (Lv. 1+)
+      if (charLevelMet && isLearned) {
+        const slotDivider = document.createElement('span');
+        slotDivider.className = 'sk-actions-sep';
+        actionsWrap.appendChild(slotDivider);
 
+        if (isActive) {
           ([0, 1, 2] as const).forEach((slotIdx) => {
             const btn = document.createElement('button');
             btn.type = 'button';
@@ -488,8 +553,8 @@ export class SkillsModal {
     if (!this.feedbackText) {
       this.feedbackEl.textContent =
         skillPoints > 0
-          ? `You have ${skillPoints} unspent Skill Point${skillPoints === 1 ? '' : 's'}! Click "+ Upgrade (1 Pt)" to empower your skills.`
-          : `Earn +1 Skill Point every Level-Up. Max out any active skill at Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL}.`;
+          ? `You have ${skillPoints} unspent Skill Point${skillPoints === 1 ? '' : 's'}! Learn or upgrade Active & Passive skills above.`
+          : `Earn +1 Skill Point every Character Level-Up. Both Active & Passive skills scale up to Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL} MAX.`;
       this.feedbackEl.classList.remove('is-error', 'is-ok');
     } else {
       this.feedbackEl.textContent = this.feedbackText;

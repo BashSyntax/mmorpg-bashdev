@@ -338,14 +338,14 @@ export class TouchControls {
         // Show dimmed preview of the class's locked/default active skill so all 5 combat buttons stay clear
         const fallbackSk = classActives[idx] ?? null;
         ui.btn.classList.add('is-locked');
-        ui.btn.classList.remove('is-finish-ready', 'is-no-mp', 'is-cooling');
+        ui.btn.classList.remove('is-unlearned', 'is-finish-ready', 'is-no-mp', 'is-cooling');
         if (fallbackSk) {
           if (this.lastSkillIconIds[idx] !== fallbackSk.iconId) {
             this.lastSkillIconIds[idx] = fallbackSk.iconId;
             applyIconToElement(ui.icon, fallbackSk.iconId);
           }
           const heroLvl = progression.character?.level ?? 1;
-          ui.mp.textContent = heroLvl < fallbackSk.unlockLevel ? `LV.${fallbackSk.unlockLevel}` : '—';
+          ui.mp.textContent = heroLvl < fallbackSk.unlockLevel ? `🔒L${fallbackSk.unlockLevel}` : '🔒';
           ui.btn.setAttribute('aria-label', `${fallbackSk.name} (Unlocks Lv.${fallbackSk.unlockLevel})`);
         } else {
           this.lastSkillIconIds[idx] = '';
@@ -356,12 +356,26 @@ export class TouchControls {
         continue;
       }
 
-      ui.btn.classList.remove('is-locked');
       if (this.lastSkillIconIds[idx] !== sk.iconId) {
         this.lastSkillIconIds[idx] = sk.iconId;
         applyIconToElement(ui.icon, sk.iconId);
         ui.btn.setAttribute('aria-label', sk.name);
       }
+
+      const charLevelMet = player.level >= sk.unlockLevel;
+      const skillLvl = player.getSkillLevel(sk.id);
+      const isLearned = charLevelMet && skillLvl >= 1;
+
+      if (!isLearned) {
+        ui.btn.classList.toggle('is-locked', !charLevelMet);
+        ui.btn.classList.toggle('is-unlearned', charLevelMet);
+        ui.btn.classList.remove('is-finish-ready', 'is-no-mp', 'is-cooling');
+        ui.mp.textContent = charLevelMet ? '🔒' : `🔒L${sk.unlockLevel}`;
+        ui.cdSweep.classList.add('hidden');
+        continue;
+      }
+
+      ui.btn.classList.remove('is-locked', 'is-unlearned');
 
       const isFinishReady = idx === 0 && hasBrokenEnemyInRange;
       const cdRemain = player.skillCooldowns[idx];

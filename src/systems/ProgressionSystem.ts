@@ -20,6 +20,7 @@ import {
   clampSkillLevel,
   getDefaultActiveLoadout,
   getDefaultPassiveLoadout,
+  getScaledPassiveEffects,
   getScaledSkillStats,
   getSkillDef,
   getSkillsForClass,
@@ -28,6 +29,7 @@ import {
   SKILL_RESET_GOLD_COST,
   type JobType,
   type PlayerClass,
+  type ScaledPassiveStats,
   type ScaledSkillStats,
   type SkillDefinition,
 } from './SkillsSystem';
@@ -240,6 +242,8 @@ export interface PlayerProgressionState {
   postDashCritDmgBonus: number;
   healingPowerPct: number;
   hasGuardianGrace: boolean;
+  guardianGraceShieldPct: number;
+  guardianGraceCooldown: number;
   equipment: EquippedGear;
   equipmentLocked: EquippedGearLocks;
   equipmentEnhance: EquippedGearEnhance;
@@ -572,12 +576,14 @@ export class ProgressionSystem {
       postDashCritDmgBonus: 0,
       healingPowerPct: 0,
       hasGuardianGrace: false,
+      guardianGraceShieldPct: 0,
+      guardianGraceCooldown: 30,
       equipment: starterEquipment,
       equipmentLocked: createEmptyEquipmentLocks(),
       equipmentEnhance: createEmptyEquipmentEnhance(),
       activeSlots: getDefaultActiveLoadout(role, 1),
-      passiveSlots: getDefaultPassiveLoadout(role, 1),
-      skillPoints: 0,
+      passiveSlots: [null, null],
+      skillPoints: 1,
       skillLevels: {},
       autoSettings: createDefaultAutoSettings(),
       quickSlots: createDefaultQuickSlots(),
@@ -638,6 +644,8 @@ export class ProgressionSystem {
     let postDashCritDmgBonus = 0;
     let healingPowerPct = 0;
     let hasGuardianGrace = false;
+    let guardianGraceShieldPct = 0;
+    let guardianGraceCooldown = 30;
 
     const seenPassives = new Set<string>();
     for (const skillId of ch.passiveSlots) {
@@ -646,9 +654,12 @@ export class ProgressionSystem {
       if (!sk || sk.kind !== 'passive' || sk.role !== ch.role || ch.level < sk.unlockLevel) {
         continue;
       }
+      const pLvl = clampSkillLevel(ch.skillLevels[skillId] ?? 0);
+      if (pLvl < 1) continue;
       seenPassives.add(skillId);
-      const ef = sk.passiveEffects;
-      if (!ef) continue;
+      const scaledPassive = getScaledPassiveEffects(skillId, pLvl);
+      const ef = scaledPassive?.effects;
+      if (!ef || !scaledPassive) continue;
       hpPct += ef.maxHpPct ?? 0;
       mpPct += ef.maxMpPct ?? 0;
       atkPct += ef.atkPct ?? 0;
@@ -666,7 +677,11 @@ export class ProgressionSystem {
       outOfHitHpRegenPct += ef.outOfHitHpRegenPct ?? 0;
       postDashCritDmgBonus += ef.postDashCritDmgBonus ?? 0;
       healingPowerPct += ef.healingPowerPct ?? 0;
-      if (ef.guardianGrace) hasGuardianGrace = true;
+      if (ef.guardianGrace) {
+        hasGuardianGrace = true;
+        guardianGraceShieldPct = Math.max(guardianGraceShieldPct, scaledPassive.guardianGraceShieldPct);
+        guardianGraceCooldown = Math.min(guardianGraceCooldown, scaledPassive.guardianGraceCooldown);
+      }
     }
 
     ch.maxHp = Math.round((base.maxHp + flatHp) * (1 + hpPct));
@@ -693,6 +708,8 @@ export class ProgressionSystem {
     ch.postDashCritDmgBonus = postDashCritDmgBonus;
     ch.healingPowerPct = healingPowerPct;
     ch.hasGuardianGrace = hasGuardianGrace;
+    ch.guardianGraceShieldPct = guardianGraceShieldPct;
+    ch.guardianGraceCooldown = guardianGraceCooldown;
 
     ch.expToNextLevel = computeExpToNextLevel(ch.level);
 
@@ -750,9 +767,6 @@ export class ProgressionSystem {
       if (sk.kind === 'active' && !ch.activeSlots.includes(sk.id)) {
         const emptyIdx = ch.activeSlots.indexOf(null);
         if (emptyIdx >= 0) ch.activeSlots[emptyIdx] = sk.id;
-      } else if (sk.kind === 'passive' && !ch.passiveSlots.includes(sk.id)) {
-        const emptyIdx = ch.passiveSlots.indexOf(null);
-        if (emptyIdx >= 0) ch.passiveSlots[emptyIdx] = sk.id;
       }
     }
 
@@ -805,13 +819,17 @@ export class ProgressionSystem {
     return getScaledSkillStats(skillId, this.getSkillLevel(skillId));
   }
 
+  getScaledPassiveStats(skillId: string): ScaledPassiveStats | null {
+    return getScaledPassiveEffects(skillId, this.getSkillLevel(skillId));
+  }
+
   getTotalSkillPointsSpent(): number {
     const ch = this.character;
     if (!ch) return 0;
     let total = 0;
     for (const [sid, lvl] of Object.entries(ch.skillLevels)) {
       const sk = getSkillDef(sid);
-      if (!sk || sk.kind !== 'active' || sk.role !== ch.role) continue;
+      if (!sk || sk.role !== ch.role) continue;
       total += clampSkillLevel(lvl);
     }
     return total;
@@ -822,11 +840,11 @@ export class ProgressionSystem {
     if (!ch) return { ok: false, message: 'No active character.' };
 
     const sk = getSkillDef(skillId);
-    if (!sk || sk.kind !== 'active' || sk.role !== ch.role) {
-      return { ok: false, message: 'Only active class skills can be upgraded.' };
+    if (!sk || sk.role !== ch.role) {
+      return { ok: false, message: 'Invalid skill for your class.' };
     }
     if (ch.level < sk.unlockLevel) {
-      return { ok: false, message: `Unlocks at Level ${sk.unlockLevel}!` };
+      return { ok: false, message: `Unlocks at Character Lv. ${sk.unlockLevel}!` };
     }
 
     const currentLevel = clampSkillLevel(ch.skillLevels[skillId] ?? 0);
@@ -854,19 +872,40 @@ export class ProgressionSystem {
     const nextLevel = currentLevel + 1;
     ch.skillLevels[skillId] = nextLevel;
     ch.skillPoints -= 1;
+
+    // Auto-slot newly learned skills into the first open slot for instant usability
+    if (currentLevel === 0) {
+      if (sk.kind === 'active' && !ch.activeSlots.includes(sk.id)) {
+        const emptyIdx = ch.activeSlots.indexOf(null);
+        if (emptyIdx >= 0) ch.activeSlots[emptyIdx] = sk.id;
+      } else if (sk.kind === 'passive' && !ch.passiveSlots.includes(sk.id)) {
+        const emptyIdx = ch.passiveSlots.indexOf(null);
+        if (emptyIdx >= 0) ch.passiveSlots[emptyIdx] = sk.id;
+      }
+    }
+
+    if (sk.kind === 'passive') {
+      this.recomputeDerivedStats(false);
+    }
+
     this.save();
     this.emitChange();
 
     const isMaxed = nextLevel >= MAX_SKILL_LEVEL;
+    const msg =
+      currentLevel === 0
+        ? `Learned ${sk.name} (Lv. 1/${MAX_SKILL_LEVEL})!`
+        : isMaxed
+          ? `${sk.name} reached MAX Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL}!`
+          : `${sk.name} upgraded to Lv. ${nextLevel}/${MAX_SKILL_LEVEL}!`;
+
     return {
       ok: true,
       skillId: sk.id,
       skillName: sk.name,
       newLevel: nextLevel,
       isMaxed,
-      message: isMaxed
-        ? `${sk.name} reached MAX Lv. ${MAX_SKILL_LEVEL}/${MAX_SKILL_LEVEL}!`
-        : `${sk.name} upgraded to Lv. ${nextLevel}/${MAX_SKILL_LEVEL}!`,
+      message: msg,
     };
   }
 
@@ -888,7 +927,9 @@ export class ProgressionSystem {
 
     this.gold -= SKILL_RESET_GOLD_COST;
     ch.skillLevels = {};
-    ch.skillPoints += totalSpent;
+    ch.passiveSlots = [null, null];
+    ch.skillPoints = ch.level;
+    this.recomputeDerivedStats(false);
     this.save();
     this.emitChange();
 
@@ -2009,35 +2050,13 @@ export class ProgressionSystem {
       const defaultActives = getDefaultActiveLoadout(sc.role, level);
       const defaultPassives = getDefaultPassiveLoadout(sc.role, level);
 
-      const sanitizeSkill = (id: unknown, kind: 'active' | 'passive'): string | null => {
-        if (typeof id !== 'string') return null;
-        const sk = getSkillDef(id);
-        if (!sk || sk.kind !== kind || sk.role !== sc.role || level < sk.unlockLevel) return null;
-        return sk.id;
-      };
-
-      const activeSlots: [string | null, string | null, string | null] = Array.isArray(sc.activeSlots)
-        ? [
-            sanitizeSkill(sc.activeSlots[0], 'active'),
-            sanitizeSkill(sc.activeSlots[1], 'active'),
-            sanitizeSkill(sc.activeSlots[2], 'active'),
-          ]
-        : defaultActives;
-
-      const passiveSlots: [string | null, string | null] = Array.isArray(sc.passiveSlots)
-        ? [
-            sanitizeSkill(sc.passiveSlots[0], 'passive'),
-            sanitizeSkill(sc.passiveSlots[1], 'passive'),
-          ]
-        : defaultPassives;
-
-      // Sanitize saved Skill Upgrade levels (0..10) for current class active skills
+      // Sanitize saved Skill Upgrade levels (0..10) for BOTH Active & Passive class skills
       const loadedSkillLevels: Record<string, number> = {};
       let totalPointsSpent = 0;
       if (sc.skillLevels && typeof sc.skillLevels === 'object') {
         for (const [sid, rawVal] of Object.entries(sc.skillLevels)) {
           const sk = getSkillDef(sid);
-          if (!sk || sk.kind !== 'active' || sk.role !== sc.role) continue;
+          if (!sk || sk.role !== sc.role) continue;
           const clamped = clampSkillLevel(rawVal);
           if (clamped > 0) {
             loadedSkillLevels[sid] = clamped;
@@ -2046,23 +2065,52 @@ export class ProgressionSystem {
         }
       }
 
-      // Retroactive Save Migration: existing saves above Level 1 automatically receive unspent Skill Points
-      const hasSavedSkillPoints =
-        typeof sc.skillPoints === 'number' && Number.isFinite(sc.skillPoints);
-      const loadedSkillPoints = hasSavedSkillPoints
-        ? Math.max(0, Math.floor(sc.skillPoints!))
-        : Math.max(0, level - 1 - totalPointsSpent);
+      // Backward-Compatible Save Migration: total earned = player.level (1 at Lv.1, +1 per level-up)
+      const loadedSkillPoints = Math.max(0, level - totalPointsSpent);
 
-      // Legacy save migration: auto-slot all 3 Level-1 unlocked active class skills into any empty active slots
-      if (!hasSavedSkillPoints && !sc.skillLevels) {
-        const unlockedActives = getSkillsForClass(sc.role).filter(
-          (s) => s.kind === 'active' && level >= s.unlockLevel,
-        );
-        for (const sk of unlockedActives) {
-          if (!activeSlots.includes(sk.id)) {
-            const emptyIdx = activeSlots.indexOf(null);
-            if (emptyIdx >= 0) activeSlots[emptyIdx] = sk.id;
-          }
+      const sanitizeActiveSlot = (id: unknown): string | null => {
+        if (typeof id !== 'string') return null;
+        const sk = getSkillDef(id);
+        if (!sk || sk.kind !== 'active' || sk.role !== sc.role) return null;
+        return sk.id;
+      };
+
+      const sanitizePassiveSlot = (id: unknown): string | null => {
+        if (typeof id !== 'string') return null;
+        const sk = getSkillDef(id);
+        if (!sk || sk.kind !== 'passive' || sk.role !== sc.role) return null;
+        if (level < sk.unlockLevel || (loadedSkillLevels[sk.id] ?? 0) < 1) return null;
+        return sk.id;
+      };
+
+      const activeSlots: [string | null, string | null, string | null] = Array.isArray(sc.activeSlots)
+        ? [
+            sanitizeActiveSlot(sc.activeSlots[0]),
+            sanitizeActiveSlot(sc.activeSlots[1]),
+            sanitizeActiveSlot(sc.activeSlots[2]),
+          ]
+        : defaultActives;
+
+      // Ensure all 3 class active skills appear in activeSlots (dimmed/locked when Lv. 0)
+      for (const defId of defaultActives) {
+        if (defId && !activeSlots.includes(defId)) {
+          const emptyIdx = activeSlots.indexOf(null);
+          if (emptyIdx >= 0) activeSlots[emptyIdx] = defId;
+        }
+      }
+
+      const passiveSlots: [string | null, string | null] = Array.isArray(sc.passiveSlots)
+        ? [
+            sanitizePassiveSlot(sc.passiveSlots[0]),
+            sanitizePassiveSlot(sc.passiveSlots[1]),
+          ]
+        : [null, null];
+
+      // Auto-slot any learned passive skills that aren't already slotted
+      for (const defId of defaultPassives) {
+        if (defId && (loadedSkillLevels[defId] ?? 0) >= 1 && !passiveSlots.includes(defId)) {
+          const emptyIdx = passiveSlots.indexOf(null);
+          if (emptyIdx >= 0) passiveSlots[emptyIdx] = defId;
         }
       }
 
@@ -2138,6 +2186,8 @@ export class ProgressionSystem {
         postDashCritDmgBonus: 0,
         healingPowerPct: 0,
         hasGuardianGrace: false,
+        guardianGraceShieldPct: 0,
+        guardianGraceCooldown: 30,
         equipment: loadedEquipment,
         equipmentLocked: loadedLocks,
         equipmentEnhance: loadedEnhance,

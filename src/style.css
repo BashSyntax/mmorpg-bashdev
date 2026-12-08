@@ -11556,3 +11556,68 @@ body,
     font-size: 9.5px;
   }
 }
+
+
+/* ============================================================================
+ * UNLEARNED (LV. 0) HOTBAR / MOBILE ARC / SKILL MODAL STATES
+ * ==========================================================================*/
+.hotbar-slot.slot-unlearned {
+  opacity: 0.56;
+  filter: grayscale(0.78);
+  border-color: rgba(145, 138, 178, 0.45);
+}
+
+.hotbar-slot.slot-unlearned .slot-mp-cost {
+  color: #f4d27c;
+  background: rgba(18, 12, 8, 0.92);
+}
+
+.touch-btn-skill.is-unlearned {
+  opacity: 0.58;
+  filter: grayscale(0.75);
+  border-color: rgba(168, 154, 134, 0.55);
+}
+
+.touch-btn-skill.is-unlearned .touch-skill-mp {
+  color: #ffe38e;
+}
+
+.sk-loadout-slot.is-unlearned {
+  opacity: 0.62;
+  filter: grayscale(0.72);
+  border-color: rgba(154, 146, 188, 0.48);
+}
+
+.sk-slot-lvl.is-unlearned {
+  color: #d6cba8;
+  border-color: rgba(164, 152, 136, 0.55);
+}
+
+.sk-card.is-unlearned.unlocked {
+  border-color: rgba(217, 161, 52, 0.42);
+}
+
+.sk-inactive-val {
+  color: #a89fc2;
+  font-style: italic;
+}
+
+.sk-req-locked-btn {
+  padding: 5px 10px;
+  min-height: 28px;
+  border-radius: 3px;
+  background: rgba(26, 23, 40, 0.88);
+  border: 1px solid rgba(130, 122, 164, 0.42);
+  color: #9b93b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: not-allowed;
+  opacity: 0.82;
+}
+
+.sk-upgrade-btn.is-learn-btn.can-upgrade {
+  background: linear-gradient(180deg, #fff5b8 0%, #f2b42e 55%, #c77b10 100%);
+  border-color: #fffbe0;
+  box-shadow: 0 0 14px rgba(255, 214, 72, 0.72);
+}

@@ -305,6 +305,8 @@ class HD2DActionRPG {
           this.audio.playForgeSuccess();
           this.syncStatsFromProgression(false);
           this.hud.showBannerToast(res.message, 'gold', 2.2);
+          if (this.equipmentModal.openState) this.equipmentModal.render();
+          if (this.inventoryModal.openState) this.inventoryModal.render();
         } else {
           this.audio.playDenied();
         }
@@ -316,6 +318,7 @@ class HD2DActionRPG {
           this.audio.playSwitch();
           this.syncStatsFromProgression(false);
           this.hud.showBannerToast(res.message, 'gold', 2.6);
+          if (this.equipmentModal.openState) this.equipmentModal.render();
           if (this.inventoryModal.openState) this.inventoryModal.render();
         } else {
           this.audio.playDenied();
@@ -485,6 +488,13 @@ class HD2DActionRPG {
       onComboUpdate: (count) => this.hud.setCombo(count),
       onEnemyKilled: (enemy) => this.handleEnemyKilled(enemy),
       onPlayerHitEnemy: (enemy) => this.autoCombat.onPlayerHitEnemy(enemy),
+      onSkillLocked: (skillName, reason, requiredLevel) => {
+        const msg =
+          reason === 'char-level'
+            ? `Unlocks at Character Lv. ${requiredLevel}`
+            : `Learn ${skillName} in Skills menu first!`;
+        this.hud.showBannerToast(msg, 'info', 2.2);
+      },
     });
 
     // 2.5D Loot Drop System
@@ -896,13 +906,18 @@ class HD2DActionRPG {
 
     if (entry.type === 'skill') {
       const sk = getSkillDef(entry.id);
-      if (!sk || sk.kind !== 'active' || sk.role !== this.player.role || this.player.level < sk.unlockLevel) {
+      if (!sk || sk.kind !== 'active' || sk.role !== this.player.role) {
         this.audio.playDenied();
-        this.hud.spawnFloatingNumber({
-          worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.25, 0)),
-          text: sk ? `Unlocks Lv.${sk.unlockLevel}` : 'Skill Locked',
-          style: 'status',
-        });
+        return;
+      }
+      if (this.player.level < sk.unlockLevel) {
+        this.audio.playDenied();
+        this.hud.showBannerToast(`Unlocks at Character Lv. ${sk.unlockLevel}`, 'info', 2.2);
+        return;
+      }
+      if (this.player.getSkillLevel(sk.id) < 1) {
+        this.audio.playDenied();
+        this.hud.showBannerToast(`Learn ${sk.name} in Skills menu first!`, 'info', 2.2);
         return;
       }
       this.cancelAutoNavigation(false);

@@ -33,6 +33,14 @@ export type PlayerActionRequest =
       actor: Player;
     }
   | {
+      type: 'skill-locked';
+      actor: Player;
+      skillId: string;
+      skillName: string;
+      reason: 'unlearned' | 'char-level';
+      requiredLevel: number;
+    }
+  | {
       type: 'warrior-melee';
       actor: Player;
       comboStep: number;
@@ -347,6 +355,8 @@ export class Player extends Entity {
   public postDashCritDmgBonus = 0;
   public healingPowerPct = 0;
   public hasGuardianGrace = false;
+  public guardianGraceShieldPct = 0;
+  public guardianGraceMaxCooldown = 30;
 
   // Dynamic Combat Buffs & Passive Timers
   public holyShieldAmount = 0;
@@ -480,6 +490,13 @@ export class Player extends Entity {
     return clampSkillLevel(this.skillLevels[skillId] ?? 0);
   }
 
+  isSkillLearned(skillId: string | null | undefined): boolean {
+    if (!skillId) return false;
+    const sk = getSkillDef(skillId);
+    if (!sk || sk.role !== this.role) return false;
+    return this.level >= sk.unlockLevel && this.getSkillLevel(skillId) >= 1;
+  }
+
   getScaledSkillStats(skillId: string): ScaledSkillStats | null {
     return getScaledSkillStats(skillId, this.getSkillLevel(skillId));
   }
@@ -533,6 +550,8 @@ export class Player extends Entity {
     this.postDashCritDmgBonus = state.postDashCritDmgBonus;
     this.healingPowerPct = state.healingPowerPct;
     this.hasGuardianGrace = state.hasGuardianGrace;
+    this.guardianGraceShieldPct = state.guardianGraceShieldPct;
+    this.guardianGraceMaxCooldown = state.guardianGraceCooldown;
     this.activeSlots = [...state.activeSlots];
     this.passiveSlots = [...state.passiveSlots];
     this.skillPoints = state.skillPoints;
@@ -916,6 +935,38 @@ export class Player extends Entity {
         const sk = getSkillDef(skillId);
         if (!sk) continue;
 
+        // Enforce staged Character Level requirement and minimum Lv. 1 learned requirement
+        if (this.level < sk.unlockLevel) {
+          if (manualPress) {
+            actions.push({
+              type: 'skill-locked',
+              actor: this,
+              skillId: sk.id,
+              skillName: sk.name,
+              reason: 'char-level',
+              requiredLevel: sk.unlockLevel,
+            });
+            castedSkill = true;
+            break;
+          }
+          continue;
+        }
+        if (this.getSkillLevel(sk.id) < 1) {
+          if (manualPress) {
+            actions.push({
+              type: 'skill-locked',
+              actor: this,
+              skillId: sk.id,
+              skillName: sk.name,
+              reason: 'unlearned',
+              requiredLevel: sk.unlockLevel,
+            });
+            castedSkill = true;
+            break;
+          }
+          continue;
+        }
+
         const forcedAutoTarget = !manualPress && autoPress ? ctx.autoTarget ?? null : null;
         const isFinishTrigger =
           slotIdx === 0 && (forcedAutoTarget ? forcedAutoTarget.isBroken : hasBrokenEnemyNearby);
@@ -980,52 +1031,74 @@ export class Player extends Entity {
       // Direct Quick-Slot Bar skill cast for unlocked Active Skills not currently in activeSlots[0..2]
       if (!castedSkill && quickSkillId !== null && !this.activeSlots.includes(quickSkillId)) {
         const sk = getSkillDef(quickSkillId);
-        if (sk && sk.kind === 'active' && sk.role === this.role && this.level >= sk.unlockLevel) {
-          const cdInfo = this.getSkillCooldown(sk.id);
-          if (cdInfo.remain <= 0) {
-            if (this.mp < sk.mpCost) {
-              actions.push({ type: 'no-mp', actor: this });
-              castedSkill = true;
-            } else {
-              const scaledCd = this.getScaledSkillStats(sk.id)?.cooldown ?? sk.cooldown;
-              this.mp = Math.max(0, this.mp - sk.mpCost);
-              this.skillCooldownById.set(sk.id, scaledCd);
-              this.markInCombat();
-              const isLongRangeSkill =
-                !this.isMeleeRole ||
-                sk.id === 'shadow_step' ||
-                sk.id === 'pukulan_tenaga_dalam' ||
-                sk.id === 'venom_fan';
-              const lockDist = (isLongRangeSkill ? 12.2 : 7.8) * this.attackRangeMult;
-              const { worldDir, dir8, target } = this.resolveLockedAttackDirection(
-                moveMag > 0.05 ? moveWorld : _zeroVec,
-                enemies,
-                camera,
-                lockDist,
-                false,
-                null,
-              );
-              this.attackCooldown = 0.3 / this.attackSpeedMult;
-              this.actionAnimTimer = 0.36;
-              this.attackFacingLockTimer = 0.3;
-              this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+        if (sk && sk.kind === 'active' && sk.role === this.role) {
+          if (this.level < sk.unlockLevel) {
+            actions.push({
+              type: 'skill-locked',
+              actor: this,
+              skillId: sk.id,
+              skillName: sk.name,
+              reason: 'char-level',
+              requiredLevel: sk.unlockLevel,
+            });
+            castedSkill = true;
+          } else if (this.getSkillLevel(sk.id) < 1) {
+            actions.push({
+              type: 'skill-locked',
+              actor: this,
+              skillId: sk.id,
+              skillName: sk.name,
+              reason: 'unlearned',
+              requiredLevel: sk.unlockLevel,
+            });
+            castedSkill = true;
+          } else {
+            const cdInfo = this.getSkillCooldown(sk.id);
+            if (cdInfo.remain <= 0) {
+              if (this.mp < sk.mpCost) {
+                actions.push({ type: 'no-mp', actor: this });
+                castedSkill = true;
+              } else {
+                const scaledCd = this.getScaledSkillStats(sk.id)?.cooldown ?? sk.cooldown;
+                this.mp = Math.max(0, this.mp - sk.mpCost);
+                this.skillCooldownById.set(sk.id, scaledCd);
+                this.markInCombat();
+                const isLongRangeSkill =
+                  !this.isMeleeRole ||
+                  sk.id === 'shadow_step' ||
+                  sk.id === 'pukulan_tenaga_dalam' ||
+                  sk.id === 'venom_fan';
+                const lockDist = (isLongRangeSkill ? 12.2 : 7.8) * this.attackRangeMult;
+                const { worldDir, dir8, target } = this.resolveLockedAttackDirection(
+                  moveMag > 0.05 ? moveWorld : _zeroVec,
+                  enemies,
+                  camera,
+                  lockDist,
+                  false,
+                  null,
+                );
+                this.attackCooldown = 0.3 / this.attackSpeedMult;
+                this.actionAnimTimer = 0.36;
+                this.attackFacingLockTimer = 0.3;
+                this.sprite.play('attack', { fps: 14, loop: false, restart: true });
 
-              const targetPos = target
-                ? target.position.clone()
-                : this.position.clone().addScaledVector(worldDir, this.isMeleeRole ? 3.2 : 5.8);
+                const targetPos = target
+                  ? target.position.clone()
+                  : this.position.clone().addScaledVector(worldDir, this.isMeleeRole ? 3.2 : 5.8);
 
-              actions.push({
-                type: 'class-skill',
-                actor: this,
-                slotIndex: 1,
-                skillId: sk.id,
-                origin: this.getProjectileOrigin(worldDir, camera),
-                direction: worldDir,
-                direction8: dir8,
-                targetPos,
-                lockedTarget: null,
-              });
-              castedSkill = true;
+                actions.push({
+                  type: 'class-skill',
+                  actor: this,
+                  slotIndex: 1,
+                  skillId: sk.id,
+                  origin: this.getProjectileOrigin(worldDir, camera),
+                  direction: worldDir,
+                  direction8: dir8,
+                  targetPos,
+                  lockedTarget: null,
+                });
+                castedSkill = true;
+              }
             }
           }
         }

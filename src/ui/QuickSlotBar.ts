@@ -417,18 +417,26 @@ export class QuickSlotBar {
           applyIconToElement(ui.iconEl, iconId);
         }
 
-        const unlocked = Boolean(sk && sk.role === player.role && player.level >= sk.unlockLevel);
+        const charLevelMet = Boolean(sk && sk.role === player.role && player.level >= sk.unlockLevel);
+        const skLvl = sk ? player.getSkillLevel(sk.id) : 0;
+        const learned = charLevelMet && skLvl >= 1;
         ui.bottomLeftEl.classList.add('hidden');
 
-        if (!sk || !unlocked) {
+        if (!sk || !learned) {
           ui.btn.classList.add('is-locked');
           ui.topRightEl.classList.add('hidden');
           ui.bottomRightEl.className = 'qs-badge-br badge-lock';
-          ui.bottomRightEl.textContent = sk ? `LV.${sk.unlockLevel}` : 'LOCK';
+          ui.bottomRightEl.textContent = !sk
+            ? 'LOCK'
+            : !charLevelMet
+              ? `🔒L${sk.unlockLevel}`
+              : '🔒';
           ui.cdSweepEl.classList.add('hidden');
-          ui.btn.title = sk
-            ? `${sk.name} (Locked · Unlocks Lv.${sk.unlockLevel}) — ${sk.description}`
-            : 'Locked Skill';
+          ui.btn.title = !sk
+            ? 'Locked Skill'
+            : !charLevelMet
+              ? `${sk.name} (Locked · Unlocks Character Lv.${sk.unlockLevel})`
+              : `${sk.name} (Lv. 0/${MAX_SKILL_LEVEL} · Unlearned) — Learn in Skills menu first!`;
         } else {
           const isSlot0 = player.activeSlots[0] === sk.id;
           const isFinishReady = isSlot0 && hasBrokenEnemyInRange;

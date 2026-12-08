@@ -43,6 +43,7 @@ export interface CombatCallbacks {
   onComboUpdate: (comboCount: number) => void;
   onEnemyKilled?: (enemy: Enemy) => void;
   onPlayerHitEnemy?: (enemy: Enemy, damage: number) => void;
+  onSkillLocked?: (skillName: string, reason: 'unlearned' | 'char-level', requiredLevel: number) => void;
 }
 
 interface Projectile {
@@ -222,6 +223,12 @@ export class CombatSystem {
         text: 'LOW MP!',
         style: 'status',
       });
+      return;
+    }
+
+    if (action.type === 'skill-locked') {
+      this.audio.playDenied();
+      this.callbacks.onSkillLocked?.(action.skillName, action.reason, action.requiredLevel);
       return;
     }
 
@@ -2091,15 +2098,16 @@ export class CombatSystem {
       }
     }
 
-    // 3. Support Passive 2: Guardian Grace auto-triggers 4s Holy Shield below 30% HP (30s CD)
+    // 3. Support Passive 2: Guardian Grace auto-triggers 4s Holy Shield below 30% HP (scaled by passive rank)
     if (
       player.hp > 0 &&
       player.hasGuardianGrace &&
       player.guardianGraceCooldown <= 0 &&
       player.hp / Math.max(1, player.maxHp) < 0.3
     ) {
-      player.guardianGraceCooldown = 30.0;
-      const graceShield = Math.round(player.maxHp * 0.32 * (1 + player.healingPowerPct));
+      player.guardianGraceCooldown = Math.max(15, player.guardianGraceMaxCooldown || 30.0);
+      const shieldPct = player.guardianGraceShieldPct > 0 ? player.guardianGraceShieldPct : 0.32;
+      const graceShield = Math.round(player.maxHp * shieldPct * (1 + player.healingPowerPct));
       player.grantHolyShield(graceShield, 4.0);
       this.audio.playLevelUp();
       this.spawnPixelFx('holy/divine-shield', player.position.clone().setY(0.16), {

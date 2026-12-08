@@ -1475,8 +1475,8 @@ export class AutoNavigationSystem {
     this.waypoints = [];
     const aimDir = dist > 0.001 ? this.outAim.set(dx / dist, 0, dz / dist) : this.outAim.set(0, 0, 1);
 
-    // 1. Trigger FINISH! on Slot 0 if target is BREAK!
-    if (allowSkills && target.isBroken && player.activeSlots[0]) {
+    // 1. Trigger FINISH! on Slot 0 if target is BREAK! and Skill 1 is learned (Lv. 1+)
+    if (allowSkills && target.isBroken && player.isSkillLearned(player.activeSlots[0])) {
       return { moveDir: null, aimDir, triggerSkillSlot: 0 };
     }
 
@@ -1527,6 +1527,7 @@ export class AutoNavigationSystem {
   private findReadySkillSlotById(player: Player, skillId: string): 0 | 1 | 2 | null {
     for (const idx of [0, 1, 2] as const) {
       if (player.activeSlots[idx] !== skillId) continue;
+      if (!player.isSkillLearned(skillId)) continue;
       const sk = getSkillDef(skillId);
       if (!sk) continue;
       if (player.skillCooldowns[idx] <= 0 && player.mp >= sk.mpCost) {
@@ -1537,10 +1538,11 @@ export class AutoNavigationSystem {
   }
 
   private pickBestOffensiveSkillSlot(player: Player): 0 | 1 | 2 | null {
-    // Prefer Ultimate (slot 2) -> Skill 2 (slot 1) -> Skill 1 (slot 0) when off CD & MP available
+    // Prefer Ultimate (slot 2) -> Skill 2 (slot 1) -> Skill 1 (slot 0) when learned (Lv.1+), off CD & MP available
     for (const idx of [2, 1, 0] as const) {
       const skillId = player.activeSlots[idx];
       if (!skillId || skillId === 'sacred_heal') continue;
+      if (!player.isSkillLearned(skillId)) continue;
       const sk = getSkillDef(skillId);
       if (!sk) continue;
       if (player.skillCooldowns[idx] <= 0 && player.mp >= sk.mpCost) {
