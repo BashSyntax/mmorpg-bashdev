@@ -7397,10 +7397,136 @@ body,
   margin-left: auto;
 }
 
+.shop-bag-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.shop-bag-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.item-dual-filter-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.item-filter-pill.is-active-filter {
+  border-color: rgba(255, 222, 126, 0.72);
+  background: rgba(68, 42, 18, 0.92);
+}
+
+.item-filter-pill.rarity-filter-common {
+  border-color: rgba(185, 195, 208, 0.65);
+}
+
+.item-filter-pill.rarity-filter-uncommon {
+  border-color: rgba(74, 214, 134, 0.72);
+}
+
+.item-filter-pill.rarity-filter-rare {
+  border-color: rgba(78, 168, 255, 0.78);
+}
+
+.item-filter-pill.rarity-filter-epic {
+  border-color: rgba(196, 114, 255, 0.82);
+}
+
+.item-filter-pill.rarity-filter-legend {
+  border-color: rgba(255, 204, 72, 0.9);
+  box-shadow: 0 0 8px rgba(255, 198, 66, 0.28);
+}
+
+.shop-filter-reset-btn {
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(54, 32, 18, 0.88);
+  border: 1px solid rgba(216, 169, 86, 0.48);
+  color: #f4dca6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.shop-filter-reset-btn:hover {
+  border-color: #ffe494;
+  color: #fff6db;
+}
+
+.md-filter-count {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(216, 169, 86, 0.16);
+  border: 1px solid rgba(216, 169, 86, 0.34);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #f3d796;
+  white-space: nowrap;
+}
+
+.md-filter-count.hidden {
+  display: none;
+}
+
+.item-filter-empty-state {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 14px;
+  text-align: center;
+  color: #bfa377;
+}
+
+.item-filter-empty-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e4c89a;
+}
+
+.shop-quick-sel-btn.is-filtered:not(:disabled) {
+  background: linear-gradient(180deg, rgba(132, 86, 26, 0.95), rgba(82, 48, 12, 0.96));
+  border-color: #ffe285;
+  color: #fff8de;
+}
+
+.shop-panel-heading {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffe7a8;
+  letter-spacing: 0.04em;
+}
+
+.shop-panel-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(216, 169, 86, 0.16);
+  border: 1px solid rgba(216, 169, 86, 0.34);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #f3d796;
+}
+
 .shop-sell-hint {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #ccb286;
-  margin-right: auto;
+  margin-left: auto;
 }
 
 .shop-sell-hint b {
@@ -7453,37 +7579,14 @@ body,
 }
 
 .shop-slot.is-protected {
-  opacity: 0.78;
+  opacity: 0.56;
+  cursor: not-allowed;
 }
 
-.shop-slot.is-batch-selected {
-  border-color: #ffd866 !important;
-  box-shadow:
-    0 0 0 1.5px rgba(255, 224, 114, 0.92),
-    0 0 12px rgba(255, 200, 72, 0.52),
-    inset 0 0 10px rgba(255, 210, 90, 0.24) !important;
-  background: linear-gradient(180deg, rgba(112, 74, 24, 0.48), rgba(44, 26, 12, 0.92));
-}
-
-.shop-check-badge {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(180deg, #ffe27a, #d89624);
-  border: 1px solid #fff6c8;
-  color: #241306;
-  font-size: 11px;
-  font-weight: 900;
-  line-height: 1;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
-  pointer-events: none;
-  z-index: 4;
+.shop-slot.is-stageable:hover {
+  border-color: #ffe08a;
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(255, 206, 84, 0.25);
 }
 
 .shop-slot-price {
@@ -7559,34 +7662,248 @@ body,
   gap: 8px;
 }
 
-.shop-batch-bar {
+/* Two-Panel Sell Flow: Panel 2 — NPC Sell Tray */
+.shop-body.is-sell-mode {
+  grid-template-columns: minmax(0, 1.05fr) minmax(290px, 1fr);
+}
+
+.md-inspector-body.is-sell-tray-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+  height: 100%;
+}
+
+.shop-tray-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-left: auto;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: rgba(24, 14, 9, 0.72);
+  border-bottom: 1px solid rgba(216, 169, 86, 0.28);
+  flex-shrink: 0;
   flex-wrap: wrap;
 }
 
-.shop-batch-bar.hidden {
-  display: none;
+.shop-tray-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
-.shop-batch-summary {
+.shop-tray-title {
+  margin: 0;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffe8a8;
+  letter-spacing: 0.04em;
+}
+
+.shop-tray-sub {
+  font-size: 10px;
+  color: #c2a77b;
+}
+
+.shop-tray-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  touch-action: pan-y;
+}
+
+.shop-tray-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px 14px;
+  gap: 6px;
+  color: #bfa377;
+}
+
+.shop-tray-empty-icon {
+  font-size: 26px;
+  opacity: 0.65;
+}
+
+.shop-tray-empty-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #e6cca0;
+}
+
+.shop-tray-empty-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  max-width: 240px;
+}
+
+.shop-tray-empty-hint b {
+  color: #ffe494;
+}
+
+.shop-tray-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: rgba(34, 21, 13, 0.88);
+  border: 1.5px solid rgba(216, 169, 86, 0.34);
+  color: #f7ecd6;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+}
+
+.shop-tray-item:hover {
+  background: rgba(66, 36, 18, 0.92);
+  border-color: #ffca68;
+}
+
+.shop-tray-item:active {
+  transform: scale(0.99);
+}
+
+.shop-tray-item.rarity-uncommon {
+  border-color: rgba(84, 214, 136, 0.55);
+}
+
+.shop-tray-item.rarity-rare {
+  border-color: rgba(86, 174, 255, 0.62);
+}
+
+.shop-tray-item.rarity-epic {
+  border-color: rgba(196, 118, 255, 0.68);
+}
+
+.shop-tray-item.rarity-legendary {
+  border-color: rgba(255, 198, 72, 0.78);
+}
+
+.shop-tray-item-icon {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: rgba(18, 10, 6, 0.85);
+  border: 1px solid rgba(216, 169, 86, 0.4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shop-tray-sprite {
+  width: 26px;
+  height: 26px;
+  image-rendering: pixelated;
+}
+
+.shop-tray-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.shop-tray-item-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shop-tray-item-qty {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: #ffe69c;
+}
+
+.shop-tray-item-meta {
+  font-size: 9.5px;
+  color: #b79c74;
+}
+
+.shop-tray-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.shop-tray-item-price {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #ffe27a;
+}
+
+.shop-tray-item-undo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6cca0;
   font-size: 11px;
   font-weight: 800;
-  color: #f3dba4;
+}
+
+.shop-tray-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(22, 13, 8, 0.9);
+  border-top: 1.5px solid rgba(216, 169, 86, 0.34);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.shop-tray-summary {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #dfc392;
   white-space: nowrap;
 }
 
+.shop-tray-summary b {
+  color: #fff3d1;
+}
+
+.shop-tray-summary .shop-tray-gold {
+  color: #ffe27a;
+}
+
 .shop-sell-selected-btn {
-  padding: 6px 13px;
+  padding: 7px 14px;
   border-radius: 4px;
   background: linear-gradient(180deg, #54371d, #2f1d0e);
   border: 1.5px solid rgba(216, 169, 86, 0.45);
   color: #c8b08a;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.02em;
   cursor: pointer;
@@ -7595,7 +7912,7 @@ body,
 }
 
 .shop-sell-selected-btn.has-selection {
-  background: linear-gradient(180deg, #b87a24, #7a4910);
+  background: linear-gradient(180deg, #c28327, #7e4b10);
   border-color: #ffe58f;
   color: #fff9e2;
   box-shadow: 0 0 12px rgba(255, 206, 84, 0.42);
@@ -7617,25 +7934,192 @@ body,
 }
 
 @media (max-height: 460px), (max-width: 920px) {
+  .shop-body.is-sell-mode {
+    grid-template-columns: minmax(0, 1fr) minmax(245px, 0.96fr);
+  }
+
   .shop-toolbar {
-    padding: 6px 10px;
+    padding: 5px 8px;
+    gap: 4px;
+  }
+
+  .shop-bag-toolbar-row {
     gap: 5px;
   }
 
+  .shop-bag-filter-row,
+  .item-dual-filter-bar {
+    gap: 4px;
+  }
+
+  .shop-filter-reset-btn {
+    padding: 2px 6px;
+    font-size: 9.5px;
+  }
+
+  .shop-bag-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.shop-bag-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.item-dual-filter-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.item-filter-pill.is-active-filter {
+  border-color: rgba(255, 222, 126, 0.72);
+  background: rgba(68, 42, 18, 0.92);
+}
+
+.item-filter-pill.rarity-filter-common {
+  border-color: rgba(185, 195, 208, 0.65);
+}
+
+.item-filter-pill.rarity-filter-uncommon {
+  border-color: rgba(74, 214, 134, 0.72);
+}
+
+.item-filter-pill.rarity-filter-rare {
+  border-color: rgba(78, 168, 255, 0.78);
+}
+
+.item-filter-pill.rarity-filter-epic {
+  border-color: rgba(196, 114, 255, 0.82);
+}
+
+.item-filter-pill.rarity-filter-legend {
+  border-color: rgba(255, 204, 72, 0.9);
+  box-shadow: 0 0 8px rgba(255, 198, 66, 0.28);
+}
+
+.shop-filter-reset-btn {
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: rgba(54, 32, 18, 0.88);
+  border: 1px solid rgba(216, 169, 86, 0.48);
+  color: #f4dca6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.shop-filter-reset-btn:hover {
+  border-color: #ffe494;
+  color: #fff6db;
+}
+
+.md-filter-count {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(216, 169, 86, 0.16);
+  border: 1px solid rgba(216, 169, 86, 0.34);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  color: #f3d796;
+  white-space: nowrap;
+}
+
+.md-filter-count.hidden {
+  display: none;
+}
+
+.item-filter-empty-state {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 14px;
+  text-align: center;
+  color: #bfa377;
+}
+
+.item-filter-empty-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e4c89a;
+}
+
+.shop-quick-sel-btn.is-filtered:not(:disabled) {
+  background: linear-gradient(180deg, rgba(132, 86, 26, 0.95), rgba(82, 48, 12, 0.96));
+  border-color: #ffe285;
+  color: #fff8de;
+}
+
+.shop-panel-heading {
+    font-size: 11px;
+  }
+
   .shop-sell-hint {
-    font-size: 10px;
+    font-size: 9.5px;
   }
 
   .shop-quick-sel-btn {
-    padding: 4px 8px;
-    font-size: 10px;
+    padding: 3px 7px;
+    font-size: 9.5px;
   }
 
-  .shop-batch-bar {
+  .shop-tray-header {
+    padding: 6px 9px;
+    gap: 5px;
+  }
+
+  .shop-tray-title {
+    font-size: 11.5px;
+  }
+
+  .shop-tray-sub {
+    font-size: 9px;
+  }
+
+  .shop-tray-list {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .shop-tray-item {
+    padding: 5px 7px;
+    gap: 7px;
+  }
+
+  .shop-tray-item-icon {
+    width: 28px;
+    height: 28px;
+  }
+
+  .shop-tray-sprite {
+    width: 22px;
+    height: 22px;
+  }
+
+  .shop-tray-item-name {
+    font-size: 10.5px;
+  }
+
+  .shop-tray-footer {
+    padding: 7px 9px;
     gap: 6px;
   }
 
-  .shop-batch-summary {
+  .shop-tray-summary {
     font-size: 10px;
   }
 

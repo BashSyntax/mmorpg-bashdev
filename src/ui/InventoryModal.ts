@@ -26,6 +26,11 @@ import {
 } from '../systems/ProgressionSystem';
 import type { ModalTabId } from './EquipmentModal';
 import { renderIconHtml } from './IconMapper';
+import {
+  ITEM_RARITY_FILTER_OPTIONS,
+  ITEM_TYPE_FILTER_OPTIONS,
+  matchesItemFilter,
+} from './ItemFilterBar';
 
 export type InventoryFilterCategory = 'all' | ItemCategory;
 export type RarityFilter = 'all' | ItemRarity;
@@ -111,11 +116,14 @@ export class InventoryModal {
   private readonly catTitleEl: HTMLElement;
   private readonly capacityEl: HTMLElement;
   private readonly expandBagBtn: HTMLButtonElement;
+  private readonly typeSelect: HTMLSelectElement;
+  private readonly rarityPillEl: HTMLElement;
   private readonly rarityDotEl: HTMLSpanElement;
   private readonly raritySelect: HTMLSelectElement;
   private readonly jobSelect: HTMLSelectElement;
   private readonly myJobBtn: HTMLButtonElement;
   private readonly sortSelect: HTMLSelectElement;
+  private readonly filterCountEl: HTMLElement;
   private readonly gridEl: HTMLElement;
   private readonly goldValEl: HTMLElement;
   private readonly statsStripEl: HTMLElement;
@@ -169,15 +177,16 @@ export class InventoryModal {
 
           <!-- COMPACT FILTER & SORT TOOLBAR -->
           <div class="md-filter-toolbar" aria-label="Filter and Sort">
-            <label class="md-filter-pill" title="Filter by Rarity">
+            <label class="md-filter-pill item-filter-pill" title="Filter by Item Type">
+              <select class="md-select" id="md-type-select" aria-label="Filter by Item Type">
+                ${ITEM_TYPE_FILTER_OPTIONS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}
+              </select>
+            </label>
+
+            <label class="md-filter-pill item-filter-pill rarity-filter-all" id="md-rarity-pill" title="Filter by Rarity">
               <span class="md-rarity-dot dot-all" id="md-rarity-dot"></span>
               <select class="md-select" id="md-rarity-select" aria-label="Filter by Rarity">
-                <option value="all">All Rarities</option>
-                <option value="common">Common</option>
-                <option value="uncommon">Uncommon</option>
-                <option value="rare">Rare</option>
-                <option value="epic">Epic</option>
-                <option value="legend">Legend</option>
+                ${ITEM_RARITY_FILTER_OPTIONS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}
               </select>
             </label>
 
@@ -205,6 +214,8 @@ export class InventoryModal {
                 <option value="newest">Newest / Type</option>
               </select>
             </label>
+
+            <span class="md-filter-count hidden" id="md-filter-count"></span>
           </div>
 
           <div class="md-grid-scroll">
@@ -239,12 +250,21 @@ export class InventoryModal {
     this.catTitleEl = this.root.querySelector('#md-cat-title')!;
     this.capacityEl = this.root.querySelector('#md-capacity-pill')!;
     this.expandBagBtn = this.root.querySelector('#md-expand-bag-btn')!;
+    this.typeSelect = this.root.querySelector('#md-type-select')!;
+    this.rarityPillEl = this.root.querySelector('#md-rarity-pill')!;
     this.rarityDotEl = this.root.querySelector('#md-rarity-dot')!;
     this.raritySelect = this.root.querySelector('#md-rarity-select')!;
     this.jobSelect = this.root.querySelector('#md-job-select')!;
     this.myJobBtn = this.root.querySelector('#md-myjob-btn')!;
     this.sortSelect = this.root.querySelector('#md-sort-select')!;
+    this.filterCountEl = this.root.querySelector('#md-filter-count')!;
     this.gridEl = this.root.querySelector('#md-slot-grid')!;
+
+    this.typeSelect.addEventListener('change', () => {
+      this.activeCategory = this.typeSelect.value as InventoryFilterCategory;
+      this.resetTransientConfirms();
+      this.render();
+    });
     this.goldValEl = this.root.querySelector('#md-gold-val')!;
     this.statsStripEl = this.root.querySelector('#md-footer-stats')!;
     this.clearJunkBtn = this.root.querySelector('#md-clear-junk-btn')!;
@@ -392,10 +412,7 @@ export class InventoryModal {
   }
 
   private matchesFilters(def: ItemDefinition): boolean {
-    if (this.activeCategory !== 'all' && def.category !== this.activeCategory) {
-      return false;
-    }
-    if (this.rarityFilter !== 'all' && def.rarity !== this.rarityFilter) {
+    if (!matchesItemFilter(def, { type: this.activeCategory, rarity: this.rarityFilter })) {
       return false;
     }
     if (this.jobFilter !== 'all') {
@@ -511,8 +528,12 @@ export class InventoryModal {
         : `Requires ${nextExpandCost.toLocaleString()}G (You have ${this.progression.gold.toLocaleString()}G)`;
     }
 
+    this.typeSelect.value = this.activeCategory;
     this.raritySelect.value = this.rarityFilter;
     this.rarityDotEl.className = `md-rarity-dot dot-${this.rarityFilter}`;
+    this.rarityPillEl.className = `md-filter-pill item-filter-pill rarity-filter-${this.rarityFilter} ${
+      this.rarityFilter !== 'all' ? 'is-active-filter' : ''
+    }`;
     this.jobSelect.value = this.jobFilter;
     this.sortSelect.value = this.sortMode;
     this.myJobBtn.classList.toggle('is-active', this.jobFilter === ch.role);
@@ -520,6 +541,18 @@ export class InventoryModal {
 
     // 3. Center 5-Column Icon-Only Bag Grid
     const entries = this.buildDisplayEntries();
+    const isUnfilteredAll =
+      this.activeCategory === 'all' && this.rarityFilter === 'all' && this.jobFilter === 'all';
+    const totalOwnedItems =
+      this.progression.inventory.length +
+      ALL_EQUIP_SLOTS.filter((slot) => Boolean(ch.equipment[slot])).length;
+    if (!isUnfilteredAll) {
+      this.filterCountEl.textContent = `Showing ${entries.length} / ${totalOwnedItems}`;
+      this.filterCountEl.classList.remove('hidden');
+    } else {
+      this.filterCountEl.classList.add('hidden');
+    }
+
     if (this.selectedUid && !entries.some((e) => e.uid === this.selectedUid)) {
       this.selectedUid = null;
       this.dropConfirmArmed = false;
@@ -527,7 +560,23 @@ export class InventoryModal {
 
     this.gridEl.innerHTML = '';
 
-    for (const entry of entries) {
+    if (entries.length === 0 && !isUnfilteredAll) {
+      const emptyState = document.createElement('div');
+      emptyState.className = 'item-filter-empty-state';
+      emptyState.innerHTML = `
+        <span class="item-filter-empty-title">No items match this filter</span>
+        <button class="shop-filter-reset-btn" type="button" id="inv-empty-reset-btn">Show All Items</button>
+      `;
+      emptyState.querySelector('#inv-empty-reset-btn')?.addEventListener('click', () => {
+        this.activeCategory = 'all';
+        this.rarityFilter = 'all';
+        this.jobFilter = 'all';
+        this.resetTransientConfirms();
+        this.render();
+      });
+      this.gridEl.appendChild(emptyState);
+    } else {
+      for (const entry of entries) {
       const slotBtn = document.createElement('button');
       slotBtn.type = 'button';
       slotBtn.className = `md-slot is-filled rarity-${entry.def.rarity} ${
@@ -569,8 +618,6 @@ export class InventoryModal {
       this.gridEl.appendChild(slotBtn);
     }
 
-    const isUnfilteredAll =
-      this.activeCategory === 'all' && this.rarityFilter === 'all' && this.jobFilter === 'all';
     const minActiveSlots = isUnfilteredAll
       ? maxSlots
       : Math.max(15, Math.ceil(entries.length / 5) * 5);
@@ -588,16 +635,17 @@ export class InventoryModal {
       this.gridEl.appendChild(empty);
     }
 
-    if (isUnfilteredAll && nextExpandCost !== null) {
-      const remainingLocked = Math.min(LOCKED_EXPANSION_SLOTS, Math.max(0, this.progression.getMaxSlots() < 80 ? LOCKED_EXPANSION_SLOTS : 0));
-      for (let i = 0; i < remainingLocked; i++) {
-        const exp = document.createElement('button');
-        exp.type = 'button';
-        exp.className = 'md-slot is-expansion';
-        exp.title = `Unlock +${INVENTORY_EXPAND_STEP} Slots for ${nextExpandCost.toLocaleString()}G`;
-        exp.innerHTML = `<span class="md-exp-lock">🔒</span>`;
-        exp.addEventListener('click', () => this.handleExpandBagClick());
-        this.gridEl.appendChild(exp);
+      if (isUnfilteredAll && nextExpandCost !== null) {
+        const remainingLocked = Math.min(LOCKED_EXPANSION_SLOTS, Math.max(0, this.progression.getMaxSlots() < 80 ? LOCKED_EXPANSION_SLOTS : 0));
+        for (let i = 0; i < remainingLocked; i++) {
+          const exp = document.createElement('button');
+          exp.type = 'button';
+          exp.className = 'md-slot is-expansion';
+          exp.title = `Unlock +${INVENTORY_EXPAND_STEP} Slots for ${nextExpandCost.toLocaleString()}G`;
+          exp.innerHTML = `<span class="md-exp-lock">🔒</span>`;
+          exp.addEventListener('click', () => this.handleExpandBagClick());
+          this.gridEl.appendChild(exp);
+        }
       }
     }
 
