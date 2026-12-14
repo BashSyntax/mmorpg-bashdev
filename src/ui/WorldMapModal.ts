@@ -33,6 +33,7 @@ export function resolveWorldMapTravelAction(
   currentKey: string,
   playerLevel: number,
   isPlayerAlive: boolean,
+  playerCp = 0,
 ): WorldMapTravelAction {
   if (!cell.zone) {
     return {
@@ -62,9 +63,11 @@ export function resolveWorldMapTravelAction(
     };
   }
 
+  const underLevel = !z.isSafeZone && playerLevel < z.minLevel;
+  const underCp = !z.isSafeZone && z.recommendedCp > 0 && playerCp > 0 && playerCp < z.recommendedCp * 0.65;
   const dangerWarning =
-    !z.isSafeZone && playerLevel < z.minLevel
-      ? `⚠ Recommended ${z.levelRange} — High Danger!`
+    underLevel || underCp
+      ? `⚠️ DANGER — Recommended Lv. ${z.minLevel} (CP ${z.recommendedCp.toLocaleString()}+)!`
       : null;
 
   return {
@@ -223,12 +226,17 @@ export class WorldMapModal {
           isSelected ? 'is-selected' : ''
         }`;
         tile.style.setProperty('--zone-accent', z.mapAccent);
+        const cpLine =
+          !z.isSafeZone && z.recommendedCp > 0
+            ? `<span class="wmap-tile-cp">Rec. CP ${z.recommendedCp.toLocaleString()}</span>`
+            : '';
         tile.innerHTML = `
           ${youPin}
           ${pinHtml}
           <span class="wmap-tile-icon" aria-hidden="true">${icon}</span>
           <span class="wmap-tile-name">${z.name}</span>
           <span class="wmap-tile-lvl">${z.levelRange}</span>
+          ${cpLine}
         `;
       }
 
@@ -250,8 +258,9 @@ export class WorldMapModal {
     questPins: Map<string, Array<{ questId: string; title: string; type: string; ready: boolean }>>,
   ): void {
     const playerLevel = this.progression.character?.level ?? 1;
+    const playerCp = this.progression.computeCombatPower();
     const isAlive = this.callbacks.isPlayerAlive();
-    const action = resolveWorldMapTravelAction(cell, currentKey, playerLevel, isAlive);
+    const action = resolveWorldMapTravelAction(cell, currentKey, playerLevel, isAlive, playerCp);
 
     const routePreview =
       cell.zone && action.kind === 'travel' && !action.disabled
@@ -317,7 +326,7 @@ export class WorldMapModal {
             <div class="md-item-badges-row">
               <span class="md-rarity-pill ${
                 z.isSafeZone ? 'pill-legend' : z.hasBoss ? 'pill-epic' : 'pill-rare'
-              }">${z.levelRange}</span>
+              }">${z.levelRange}${!z.isSafeZone && z.recommendedCp > 0 ? ` · Rec. CP ${z.recommendedCp.toLocaleString()}` : ''}</span>
               ${z.key === currentKey ? '<span class="md-job-badge is-compatible">Current Location</span>' : ''}
             </div>
           </div>

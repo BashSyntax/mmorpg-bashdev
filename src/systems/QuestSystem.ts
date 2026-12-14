@@ -11,7 +11,14 @@ export type QuestStatus =
   | 'completed'
   | 'completed_today';
 
-export type QuestObjectiveKind = 'talk_npc' | 'kill' | 'collect' | 'enhance' | 'visit_zone';
+export type QuestObjectiveKind =
+  | 'talk_npc'
+  | 'kill'
+  | 'collect'
+  | 'enhance'
+  | 'visit_zone'
+  | 'upgrade_skill'
+  | 'reach_level';
 export type QuestNpcRole = 'quest' | 'merchant' | 'blacksmith';
 
 export interface QuestObjectiveDef {
@@ -44,6 +51,8 @@ export interface QuestDefinition {
   unlockLevel: number;
   /** Optional prerequisite quest ID (used for Lv.1 sequential Main chain) */
   prereqQuestId?: string;
+  /** When true, automatically completes & grants rewards as soon as all objectives finish */
+  autoComplete?: boolean;
   giverRole: QuestNpcRole;
   giverName: string;
   description: string;
@@ -126,6 +135,67 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
   // ============================================================================
   // 1. MAIN QUESTS (ONE-TIME ONLY, LEVEL-GATED AUTO-UNLOCK)
   // ============================================================================
+  {
+    id: 'main_awaken_technique',
+    type: 'main',
+    title: 'Awaken Your Technique',
+    unlockLevel: 1,
+    autoComplete: true,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Every skill has its own Skill Level (Lv. 0/10 – 10/10) and must be upgraded to at least Skill Lv. 1 before it can be used. Stronger Active & Passive skills also have Character Level requirements before you can learn them. Open the Skills menu and spend your Skill Point to learn your first skill!',
+    dialoguePrompt:
+      '"Open your Skills menu [V] and spend your starting Skill Point to raise your first Active Skill from Skill Lv. 0 to Skill Lv. 1!"',
+    objectives: [
+      {
+        id: 'learn_first_skill',
+        label: 'Open Skills [V] & upgrade Skill 1 (Skill Lv. 0 → Lv. 1)',
+        kind: 'upgrade_skill',
+        target: 1,
+        mapZoneKey: '0,0',
+      },
+    ],
+    rewardExp: 50,
+    rewardGold: 150,
+    rewardItems: [{ itemId: 'health_potion', quantity: 3 }],
+  },
+  {
+    id: 'main_path_of_mastery',
+    type: 'main',
+    title: 'Path of Mastery',
+    unlockLevel: 1,
+    prereqQuestId: 'main_awaken_technique',
+    autoComplete: true,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'Every Character Level-Up grants +1 Skill Point, which can either unlock newly available skills once their Character Level requirement is met or raise an existing skill’s Skill Level (up to Lv. 10 MAX) for higher damage/healing and shorter cooldowns.',
+    dialoguePrompt:
+      '"Reach Character Lv. 3 to unlock your 2nd Active Skill’s Req. Char Lv. 3, and invest 3 total Skill Points in the Skills menu!"',
+    objectives: [
+      {
+        id: 'reach_char_lv3',
+        label: 'Reach Character Lv. 3 (unlocks Skill 2 Req. Char Lv. 3)',
+        kind: 'reach_level',
+        target: 3,
+        mapZoneKey: '0,-1',
+      },
+      {
+        id: 'spend_3_sp',
+        label: 'Spend 3 total Skill Points in Skills [V]',
+        kind: 'upgrade_skill',
+        target: 3,
+        mapZoneKey: '0,0',
+      },
+    ],
+    rewardExp: 180,
+    rewardGold: 400,
+    rewardItems: [
+      { itemId: 'iron_ingot', quantity: 2 },
+      { itemId: 'health_potion', quantity: 3 },
+    ],
+  },
   {
     id: 'main_welcome',
     type: 'main',
@@ -641,14 +711,19 @@ export class QuestSystem {
       const progress: Record<string, number> = {};
       for (const obj of def.objectives) progress[obj.id] = 0;
 
-      // Auto-credit visit_zone if already in zone, and anti-softlock auto-credit enhance if player already owns >= +N gear
+      // Auto-credit visit_zone, enhance, upgrade_skill & reach_level so existing saves never get stuck
       const curZoneKey = `${this.progression.currentZone.x},${this.progression.currentZone.y}`;
       const maxOwnedEnhance = this.getMaxOwnedEnhanceLevel();
+      const totalSpentSp = this.progression.getTotalSkillPointsSpent();
       for (const obj of def.objectives) {
         if (obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey) {
           progress[obj.id] = obj.target;
         } else if (obj.kind === 'enhance' && maxOwnedEnhance >= (obj.minEnhanceLevel ?? 1)) {
           progress[obj.id] = obj.target;
+        } else if (obj.kind === 'upgrade_skill') {
+          progress[obj.id] = Math.min(obj.target, totalSpentSp);
+        } else if (obj.kind === 'reach_level') {
+          progress[obj.id] = Math.min(obj.target, heroLevel);
         }
       }
 
@@ -660,9 +735,13 @@ export class QuestSystem {
       unlocked.push(def);
       dirty = true;
 
-      // Prioritize tracking the newest Main Quest if none tracked or tracked isn't a ready quest
+      // Prioritize tracking Skill Tutorial quests & newest Main Quests
       const curTracked = this.getTrackedQuest();
-      if (!curTracked || (curTracked.def.type !== 'main' && curTracked.state.status !== 'ready')) {
+      if (
+        !curTracked ||
+        def.id === 'main_awaken_technique' ||
+        (curTracked.def.type !== 'main' && curTracked.state.status !== 'ready')
+      ) {
         this.trackedQuestId = def.id;
       }
     }
@@ -817,11 +896,17 @@ export class QuestSystem {
     const progress: Record<string, number> = {};
     const curZoneKey = `${this.progression.currentZone.x},${this.progression.currentZone.y}`;
     const maxOwnedEnhance = this.getMaxOwnedEnhanceLevel();
+    const totalSpentSp = this.progression.getTotalSkillPointsSpent();
+    const heroLvl = this.progression.character?.level ?? 1;
     for (const obj of def.objectives) {
       if (obj.kind === 'visit_zone' && obj.targetZoneKey === curZoneKey) {
         progress[obj.id] = obj.target;
       } else if (obj.kind === 'enhance' && maxOwnedEnhance >= (obj.minEnhanceLevel ?? 1)) {
         progress[obj.id] = obj.target;
+      } else if (obj.kind === 'upgrade_skill') {
+        progress[obj.id] = Math.min(obj.target, totalSpentSp);
+      } else if (obj.kind === 'reach_level') {
+        progress[obj.id] = Math.min(obj.target, heroLvl);
       } else {
         progress[obj.id] = 0;
       }
@@ -943,6 +1028,110 @@ export class QuestSystem {
     const def = getItemDef(itemId);
     if (!def || def.category !== 'material') return [];
     return this.advanceMatchingObjectives((obj) => obj.kind === 'collect', Math.max(1, quantity));
+  }
+
+  /** Hook: Skill learned or upgraded in SkillsModal (updates `upgrade_skill` & auto-completes skill tutorial quests) */
+  onSkillUpgraded(): { notices: QuestUpdateNotice[]; autoClaimed: QuestClaimResult[] } {
+    return this.syncSkillAndLevelObjectives(true);
+  }
+
+  /** Hook: Character leveled up (updates `reach_level` objectives and auto-completes eligible skill quests) */
+  onCharacterLevelChanged(): { notices: QuestUpdateNotice[]; autoClaimed: QuestClaimResult[] } {
+    return this.syncSkillAndLevelObjectives(true);
+  }
+
+  /**
+   * Synchronizes all active `upgrade_skill` and `reach_level` objectives against current
+   * character level and total spent Skill Points (also handles retroactive save sync & auto-complete).
+   */
+  syncSkillAndLevelObjectives(persist = true): {
+    notices: QuestUpdateNotice[];
+    autoClaimed: QuestClaimResult[];
+  } {
+    const ch = this.progression.character;
+    if (!ch) return { notices: [], autoClaimed: [] };
+
+    const notices: QuestUpdateNotice[] = [];
+    const autoClaimed: QuestClaimResult[] = [];
+    const readyAutoIds: string[] = [];
+    let dirty = false;
+
+    const totalSpentSp = this.progression.getTotalSkillPointsSpent();
+    const heroLvl = ch.level;
+
+    for (const def of QUEST_CATALOG) {
+      const active = this.activeStates.get(def.id);
+      if (!active) continue;
+
+      if (active.status === 'ready') {
+        if (def.autoComplete) readyAutoIds.push(def.id);
+        continue;
+      }
+
+      let updatedObj: QuestObjectiveDef | null = null;
+      for (const obj of def.objectives) {
+        let nextVal = active.progress[obj.id] ?? 0;
+        if (obj.kind === 'upgrade_skill') {
+          nextVal = Math.max(nextVal, Math.min(obj.target, totalSpentSp));
+        } else if (obj.kind === 'reach_level') {
+          nextVal = Math.max(nextVal, Math.min(obj.target, heroLvl));
+        } else {
+          continue;
+        }
+        if (nextVal > (active.progress[obj.id] ?? 0)) {
+          active.progress[obj.id] = nextVal;
+          updatedObj = obj;
+          dirty = true;
+        }
+      }
+
+      if (updatedObj) {
+        const allDone = def.objectives.every((o) => (active.progress[o.id] ?? 0) >= o.target);
+        if (allDone) {
+          active.status = 'ready';
+          if (def.autoComplete) {
+            readyAutoIds.push(def.id);
+          } else {
+            notices.push({
+              questId: def.id,
+              questTitle: def.title,
+              questType: def.type,
+              becameReady: true,
+              summary: `Quest Ready: ${def.title} — Claim your reward!`,
+            });
+          }
+        } else {
+          notices.push({
+            questId: def.id,
+            questTitle: def.title,
+            questType: def.type,
+            becameReady: false,
+            summary: `${def.title}: ${updatedObj.label} (${active.progress[updatedObj.id]}/${updatedObj.target})`,
+          });
+        }
+      }
+    }
+
+    // Auto-claim completed skill tutorial quests & cascade check (e.g. if existing high-level save satisfies both!)
+    for (const qid of readyAutoIds) {
+      const claimed = this.claimQuest(qid);
+      if (claimed.ok) {
+        autoClaimed.push(claimed);
+        dirty = false; // claimQuest already saved & emitted
+        // If claiming unlocked a follow-up autoComplete quest that is also already satisfied, sync it cleanly
+        if (claimed.newlyUnlockedMain && claimed.newlyUnlockedMain.length > 0) {
+          const cascaded = this.syncSkillAndLevelObjectives(persist);
+          notices.push(...cascaded.notices);
+          autoClaimed.push(...cascaded.autoClaimed);
+        }
+      }
+    }
+
+    if (dirty) {
+      if (persist) this.progression.save();
+      this.emitChange();
+    }
+    return { notices, autoClaimed };
   }
 
   /** Hook: Gear enhanced at Blacksmith Doran (equipped OR bag gear) */

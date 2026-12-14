@@ -104,6 +104,7 @@ export class HUD {
   private lastAvatarRole: PlayerClass | null = null;
   private readonly playerNameEl: HTMLSpanElement;
   private readonly playerClassEl: HTMLSpanElement;
+  private readonly playerCpEl: HTMLSpanElement;
   private readonly playerLvlEl: HTMLSpanElement;
   private readonly playerHpFill: HTMLDivElement;
   private readonly playerHpText: HTMLDivElement;
@@ -186,7 +187,7 @@ export class HUD {
   private readonly floatingItems: FloatingItem[] = [];
   private readonly minionBars = new Map<
     string,
-    { root: HTMLDivElement; hpFill: HTMLDivElement; brkFill: HTMLDivElement }
+    { root: HTMLDivElement; lvlTag: HTMLDivElement; hpFill: HTMLDivElement; brkFill: HTMLDivElement }
   >();
   private readonly npcLabels = new Map<
     string,
@@ -227,6 +228,7 @@ export class HUD {
               <div class="player-id-row">
                 <span class="player-name" id="hud-player-name">Vaelen</span>
                 <span class="player-class-tag" id="hud-player-class">WARRIOR</span>
+                <span class="player-cp-pill" id="hud-player-cp" title="Combat Power (CP)">CP 0</span>
               </div>
               <div class="player-bar-track hp-track">
                 <div class="player-bar-fill player-hp-fill" id="hud-player-hp-fill"></div>
@@ -548,6 +550,7 @@ export class HUD {
     this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
     this.playerNameEl = this.root.querySelector('#hud-player-name')!;
     this.playerClassEl = this.root.querySelector('#hud-player-class')!;
+    this.playerCpEl = this.root.querySelector('#hud-player-cp')!;
     this.playerLvlEl = this.root.querySelector('#hud-player-lvl')!;
     this.playerHpFill = this.root.querySelector('#hud-player-hp-fill')!;
     this.playerHpText = this.root.querySelector('#hud-player-hp-text')!;
@@ -800,7 +803,7 @@ export class HUD {
     this.menuFsValEl.classList.toggle('is-on', isFullscreen);
   }
 
-  showBannerToast(message: string, variant: 'boss' | 'gold' | 'info' = 'info', duration = 3.4): void {
+  showBannerToast(message: string, variant: 'boss' | 'gold' | 'info' | 'danger' = 'info', duration = 3.4): void {
     this.toastEl.textContent = message;
     this.toastEl.className = `hud-toast toast-${variant}`;
     void this.toastEl.offsetWidth;
@@ -994,6 +997,7 @@ export class HUD {
       this.playerClassEl.textContent = player.spec.classLabel.toUpperCase();
       this.playerClassEl.className = `player-class-tag role-${player.role}`;
       this.playerLvlEl.textContent = `LV.${player.level}`;
+      this.playerCpEl.textContent = `CP ${progression.computeCombatPower().toLocaleString()}`;
 
       const hpPct = Math.max(0, Math.min(100, (player.hp / Math.max(1, player.maxHp)) * 100));
       const mpPct = Math.max(0, Math.min(100, (player.mp / Math.max(1, player.maxMp)) * 100));
@@ -1206,7 +1210,13 @@ export class HUD {
       this.bossRespawnChip.classList.add('hidden');
       this.bossNameEl.textContent = boss.name.toUpperCase();
       const lvlPill = this.bossPanel.querySelector('.boss-lvl-pill');
-      if (lvlPill) lvlPill.textContent = `LV.${boss.level}`;
+      if (lvlPill) {
+        const diff = player ? boss.level - player.level : 0;
+        lvlPill.textContent = diff >= 5 ? `💀 LV.${boss.level}` : `LV.${boss.level}`;
+        lvlPill.className = `boss-lvl-pill ${
+          diff >= 5 ? 'lvl-skull' : diff >= 1 ? 'lvl-caution' : 'lvl-safe'
+        }`;
+      }
       this.bossHpFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
       this.bossHpText.textContent = `${Math.ceil(boss.hp)} / ${boss.maxHp}`;
 
@@ -1260,12 +1270,14 @@ export class HUD {
         const root = document.createElement('div');
         root.className = 'minion-bar';
         root.innerHTML = `
+          <div class="minion-lvl-tag"></div>
           <div class="minion-hp-track"><div class="minion-hp-fill"></div></div>
           <div class="minion-brk-track"><div class="minion-brk-fill"></div></div>
         `;
         this.enemyBarsLayer.appendChild(root);
         bar = {
           root,
+          lvlTag: root.querySelector('.minion-lvl-tag')!,
           hpFill: root.querySelector('.minion-hp-fill')!,
           brkFill: root.querySelector('.minion-brk-fill')!,
         };
@@ -1278,6 +1290,10 @@ export class HUD {
       if (proj.visible) {
         bar.root.style.display = 'block';
         bar.root.style.transform = `translate3d(${proj.x}px, ${proj.y}px, 0) translate(-50%, -100%)`;
+        const lvlDiff = player ? enemy.level - player.level : 0;
+        const tierClass = lvlDiff >= 5 ? 'lvl-skull' : lvlDiff >= 1 ? 'lvl-caution' : 'lvl-safe';
+        bar.lvlTag.className = `minion-lvl-tag ${tierClass}`;
+        bar.lvlTag.textContent = lvlDiff >= 5 ? `💀 Lv.${enemy.level}` : `Lv.${enemy.level}`;
         bar.hpFill.style.width = `${Math.max(0, (enemy.hp / enemy.maxHp) * 100)}%`;
         const brkPct = enemy.isBroken
           ? (enemy.breakTimer / enemy.breakDuration) * 100

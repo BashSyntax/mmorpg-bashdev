@@ -12,7 +12,7 @@ import {
 import { CAMERA_FIXED_PITCH } from '../core/CameraController';
 import { Entity } from './Entity';
 import type { Enemy } from './Enemy';
-import type { PlayerProgressionState } from '../systems/ProgressionSystem';
+import { calculateCombatPower, type PlayerProgressionState } from '../systems/ProgressionSystem';
 import {
   clampSkillLevel,
   getScaledSkillStats,
@@ -339,6 +339,7 @@ export class Player extends Entity {
   public mp = 100;
   public atk = 30;
   public def = 15;
+  public combatPower = 0;
 
   // Derived Passive Modifiers
   public moveSpeedMult = 1;
@@ -556,6 +557,24 @@ export class Player extends Entity {
     this.passiveSlots = [...state.passiveSlots];
     this.skillPoints = state.skillPoints;
     this.skillLevels = { ...state.skillLevels };
+    let totalSkillLvls = 0;
+    for (const v of Object.values(state.skillLevels)) {
+      totalSkillLvls += clampSkillLevel(v);
+    }
+    let totalEnhanceLvls = 0;
+    for (const [slot, itemId] of Object.entries(state.equipment)) {
+      if (itemId) {
+        totalEnhanceLvls += state.equipmentEnhance[slot as keyof typeof state.equipmentEnhance] ?? 0;
+      }
+    }
+    this.combatPower = calculateCombatPower({
+      atk: state.atk,
+      def: state.def,
+      maxHp: state.maxHp,
+      critRate: 0.14 + state.critRateBonus,
+      totalSkillLevels: totalSkillLvls,
+      totalEnhanceLevels: totalEnhanceLvls,
+    });
 
     for (let i = 0; i < 3; i++) {
       const sid = this.activeSlots[i];

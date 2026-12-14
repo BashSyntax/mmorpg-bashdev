@@ -18,6 +18,8 @@ export type EnemyAttackType =
   | 'charger-dash'
   | 'tank-slam'
   | 'boss-slam'
+  | 'boss-heavy-slam'
+  | 'boss-heavy-line'
   | 'boss-charge'
   | 'boss-warcry'
   | 'guardian-storm'
@@ -31,12 +33,25 @@ export interface EnemyAttackEvent {
   projectileKind?: EnemyProjectileKind;
   radius: number;
   outerRadius?: number;
+  lineLength?: number;
+  lineWidth?: number;
+  isHeavyBossTelegraph?: boolean;
+  heavyMaxHpPct?: number;
   damage: number;
   knockback: number;
 }
 
 type AIState = 'chase' | 'windup' | 'attack' | 'charge' | 'recover';
-type WindupIntent = 'melee' | 'charge' | 'ranged' | 'tank-slam' | 'boss-slam' | 'boss-warcry' | 'guardian-storm';
+type WindupIntent =
+  | 'melee'
+  | 'charge'
+  | 'ranged'
+  | 'tank-slam'
+  | 'boss-slam'
+  | 'boss-heavy-slam'
+  | 'boss-heavy-line'
+  | 'boss-warcry'
+  | 'guardian-storm';
 
 export class Enemy extends Entity {
   public readonly kind: EnemyKind;
@@ -51,18 +66,27 @@ export class Enemy extends Entity {
   public readonly moveSpeed: number;
   public readonly attackRange: number;
   public warCryBuffTimer = 0;
+  public socialAggroTimer = 0;
+  private readonly surroundAngleOffset: number;
 
   private readonly spawnOrigin = new THREE.Vector3();
   private aiState: AIState = 'chase';
   private windupIntent: WindupIntent = 'melee';
   private stateTimer = 0;
+  private windupDuration = 0.5;
   private attackCooldown = 1.0;
+  private heavySkillCooldown = 5.5;
+  private heavyToggleIndex = 0;
+  private pendingHeavyTelegraphNotice = false;
+  private readonly lockedTelegraphOrigin = new THREE.Vector3();
   private chargeDir = new THREE.Vector3(0, 0, 1);
   private bossPatternIndex = 0;
 
   private telegraphMesh: THREE.Mesh;
+  private telegraphFillMesh: THREE.Mesh;
   private outerTelegraphMesh: THREE.Mesh | null = null;
   private chargeLineMesh: THREE.Mesh;
+  private chargeLineFillMesh: THREE.Mesh;
   private bossAuraMesh: THREE.Mesh | null = null;
 
   private spawnFadeTimer = 0;
@@ -141,32 +165,32 @@ export class Enemy extends Entity {
     this.spawnOrigin.copy(this.position);
     this.facingDir.set(0, 0, 1);
     this.attackCooldown = isBoss ? 1.4 : 0.7 + Math.random() * 0.85;
+    this.surroundAngleOffset = ((id.charCodeAt(id.length - 1) || 0) % 8) * ((Math.PI * 2) / 8);
 
-    // Primary circular AoE telegraph ring
+    // Primary circular AoE telegraph ring (Bosses use bold crimson warning circles)
     const teleRadius =
       spec.behavior === 'boss-guardian'
-        ? 4.4
+        ? 5.6
         : spec.behavior === 'boss-warlord'
-          ? 4.2
+          ? 5.2
           : spec.behavior === 'tank-aoe'
             ? spec.id === 'crystal_golem'
               ? 4.0
               : 3.5
             : 1.65;
-    const teleColor =
-      spec.behavior === 'boss-guardian'
-        ? '#52e6ff'
-        : spec.id === 'moss_treant'
-          ? '#6eff88'
-          : spec.id === 'crystal_golem'
-            ? '#a97aff'
-            : '#ff3b4e';
+    const teleColor = isBoss
+      ? '#ff2a3c'
+      : spec.id === 'moss_treant'
+        ? '#6eff88'
+        : spec.id === 'crystal_golem'
+          ? '#a97aff'
+          : '#ff3b4e';
 
-    const teleGeo = new THREE.RingGeometry(teleRadius * 0.18, teleRadius, 32);
+    const teleGeo = new THREE.RingGeometry(teleRadius * 0.86, teleRadius, 36);
     const teleMat = new THREE.MeshBasicMaterial({
       color: teleColor,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.72,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -177,13 +201,29 @@ export class Enemy extends Entity {
     this.telegraphMesh.visible = false;
     this.group.add(this.telegraphMesh);
 
+    // Expanding inner fill disc showing exact detonation timing (0% -> 100%)
+    const fillGeo = new THREE.CircleGeometry(teleRadius, 36);
+    const fillMat = new THREE.MeshBasicMaterial({
+      color: '#ff1f38',
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.telegraphFillMesh = new THREE.Mesh(fillGeo, fillMat);
+    this.telegraphFillMesh.rotation.x = -Math.PI / 2;
+    this.telegraphFillMesh.position.y = 0.145;
+    this.telegraphFillMesh.visible = false;
+    this.group.add(this.telegraphFillMesh);
+
     // Secondary outer crystal/lightning shockwave ring for Ancient Highland Guardian
     if (spec.behavior === 'boss-guardian') {
-      const outerGeo = new THREE.RingGeometry(5.6, 8.2, 40);
+      const outerGeo = new THREE.RingGeometry(5.8, 8.4, 40);
       const outerMat = new THREE.MeshBasicMaterial({
-        color: '#b47aff',
+        color: '#ff3b5c',
         transparent: true,
-        opacity: 0.44,
+        opacity: 0.48,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
@@ -195,24 +235,40 @@ export class Enemy extends Entity {
       this.group.add(this.outerTelegraphMesh);
     }
 
-    // Directional red-line telegraph for Charger mobs (Wild Boar, Shadow Wolf) & Orc Warlord charges
-    const lineLen = isBoss ? 9.5 : 7.0;
-    const lineWidth = isBoss ? 2.2 : 1.35;
+    // Directional red-line telegraph for Charger mobs & Boss Heavy Line Shockwave / Charge
+    const lineLen = isBoss ? 11.5 : 7.0;
+    const lineWidth = isBoss ? 3.2 : 1.35;
     const lineGeo = new THREE.PlaneGeometry(lineWidth, lineLen);
     lineGeo.rotateX(-Math.PI / 2);
     lineGeo.translate(0, 0, lineLen * 0.5);
     const lineMat = new THREE.MeshBasicMaterial({
-      color: '#ff3648',
+      color: '#ff2438',
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.34,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.chargeLineMesh = new THREE.Mesh(lineGeo, lineMat);
-    this.chargeLineMesh.position.y = 0.16;
+    this.chargeLineMesh.position.y = 0.155;
     this.chargeLineMesh.visible = false;
     this.group.add(this.chargeLineMesh);
+
+    const lineFillGeo = new THREE.PlaneGeometry(lineWidth * 0.92, lineLen);
+    lineFillGeo.rotateX(-Math.PI / 2);
+    lineFillGeo.translate(0, 0, lineLen * 0.5);
+    const lineFillMat = new THREE.MeshBasicMaterial({
+      color: '#ff4252',
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.chargeLineFillMesh = new THREE.Mesh(lineFillGeo, lineFillMat);
+    this.chargeLineFillMesh.position.y = 0.162;
+    this.chargeLineFillMesh.visible = false;
+    this.group.add(this.chargeLineFillMesh);
 
     // Signature pulsing ground boss aura for Zone Bosses & World Bosses
     if (isBoss) {
@@ -288,9 +344,28 @@ export class Enemy extends Entity {
     return this.deathTimer <= 0;
   }
 
+  /** Returns true once when a Zone Boss begins winding up a red telegraphed heavy skill */
+  consumeHeavyTelegraphNotice(): boolean {
+    if (!this.pendingHeavyTelegraphNotice) return false;
+    this.pendingHeavyTelegraphNotice = false;
+    return true;
+  }
+
+  /** Whether this Boss is currently in Enrage (< 50% HP) */
+  get isEnraged(): boolean {
+    return this.isBoss && this.maxHp > 0 && this.hp / this.maxHp < 0.5;
+  }
+
   override dispose(): void {
     super.dispose();
-    const extras = [this.telegraphMesh, this.outerTelegraphMesh, this.chargeLineMesh, this.bossAuraMesh];
+    const extras = [
+      this.telegraphMesh,
+      this.telegraphFillMesh,
+      this.outerTelegraphMesh,
+      this.chargeLineMesh,
+      this.chargeLineFillMesh,
+      this.bossAuraMesh,
+    ];
     for (const m of extras) {
       if (!m) continue;
       m.geometry.dispose();
@@ -324,7 +399,9 @@ export class Enemy extends Entity {
 
   private hideTelegraphs(): void {
     this.telegraphMesh.visible = false;
+    this.telegraphFillMesh.visible = false;
     this.chargeLineMesh.visible = false;
+    this.chargeLineFillMesh.visible = false;
     if (this.outerTelegraphMesh) {
       this.outerTelegraphMesh.visible = false;
     }
@@ -335,6 +412,7 @@ export class Enemy extends Entity {
     party: Entity[],
     camera: THREE.Camera,
     world: WorldManager,
+    allEnemies?: readonly Enemy[],
   ): EnemyAttackEvent | null {
     if (!this.alive) {
       this.hideTelegraphs();
@@ -345,6 +423,9 @@ export class Enemy extends Entity {
 
     if (this.warCryBuffTimer > 0) {
       this.warCryBuffTimer = Math.max(0, this.warCryBuffTimer - dt);
+    }
+    if (this.socialAggroTimer > 0) {
+      this.socialAggroTimer = Math.max(0, this.socialAggroTimer - dt);
     }
     if (this.locomotionHoldTimer > 0) {
       this.locomotionHoldTimer = Math.max(0, this.locomotionHoldTimer - dt);
@@ -384,6 +465,9 @@ export class Enemy extends Entity {
     }
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
+    if (this.isBoss && this.heavySkillCooldown > 0) {
+      this.heavySkillCooldown = Math.max(0, this.heavySkillCooldown - dt);
+    }
 
     // Natural aggro & leash radius for expansive 140x140 hunting maps (keeps portal entrances safe!)
     const aggroRange = this.isBoss ? 17.5 : this.behavior === 'ranged' ? 14.5 : 13.0;
@@ -396,11 +480,24 @@ export class Enemy extends Entity {
       for (const member of party) {
         if (!member.alive) continue;
         const d = this.position.distanceTo(member.position);
-        const engaged = this.hp < this.maxHp && d < leashRange * 0.9;
+        const engaged = (this.hp < this.maxHp || this.socialAggroTimer > 0) && d < leashRange * 0.92;
         if (!engaged && d > aggroRange) continue;
         if (d < bestDist) {
           bestDist = d;
           target = member;
+        }
+      }
+    }
+
+    // Social Aggro: alert nearby packmates within 6.8 world units so packs swarm together!
+    if (target && !this.isBoss && allEnemies && allEnemies.length > 1) {
+      const socialRadiusSq = 6.8 * 6.8;
+      for (const mate of allEnemies) {
+        if (mate === this || !mate.alive || mate.isBoss || mate.socialAggroTimer > 2.5) continue;
+        const dx = mate.position.x - this.position.x;
+        const dz = mate.position.z - this.position.z;
+        if (dx * dx + dz * dz <= socialRadiusSq) {
+          mate.socialAggroTimer = 5.5;
         }
       }
     }
@@ -490,34 +587,62 @@ export class Enemy extends Entity {
           this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
         }
       } else if (this.behavior === 'boss-warlord') {
-        const pattern = this.bossPatternIndex % 3;
-        if (pattern === 2 && dist <= 9.5 && this.attackCooldown <= 0) {
-          this.beginWindup('boss-warcry', 0.72, toTarget, dist, camera, 2.2);
-        } else if (pattern === 1 && dist > 4.2 && dist < 12.0 && this.attackCooldown <= 0) {
-          this.beginWindup('charge', 0.68, toTarget, dist, camera, 2.2);
-        } else if (dist <= this.attackRange && this.attackCooldown <= 0) {
-          this.beginWindup('boss-slam', 0.84, toTarget, dist, camera, 1.9);
-        } else if (dist > Math.max(2.3, this.radius + target.radius + 0.35)) {
-          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.5);
+        const enraged = this.isEnraged;
+        if (this.heavySkillCooldown <= 0 && this.attackCooldown <= 0 && dist <= 11.2) {
+          const useLine = this.heavyToggleIndex % 2 === 1 && dist > 3.2;
+          this.heavyToggleIndex++;
+          this.heavySkillCooldown = enraged ? 4.4 : 6.2;
+          this.pendingHeavyTelegraphNotice = true;
+          this.lockedTelegraphOrigin.copy(this.position);
+          if (useLine) {
+            this.beginWindup('boss-heavy-line', enraged ? 1.3 : 1.48, toTarget, dist, camera, 1.8);
+          } else {
+            this.beginWindup('boss-heavy-slam', enraged ? 1.32 : 1.52, toTarget, dist, camera, 1.8);
+          }
         } else {
-          this.velocity.set(0, 0, 0);
-          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
+          const pattern = this.bossPatternIndex % 3;
+          if (pattern === 2 && dist <= 9.5 && this.attackCooldown <= 0) {
+            this.beginWindup('boss-warcry', 0.72, toTarget, dist, camera, 2.2);
+          } else if (pattern === 1 && dist > 4.2 && dist < 12.0 && this.attackCooldown <= 0) {
+            this.beginWindup('charge', 0.68, toTarget, dist, camera, 2.2);
+          } else if (dist <= this.attackRange && this.attackCooldown <= 0) {
+            this.beginWindup('boss-slam', 0.84, toTarget, dist, camera, 1.9);
+          } else if (dist > Math.max(2.3, this.radius + target.radius + 0.35)) {
+            this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+            this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.5);
+          } else {
+            this.velocity.set(0, 0, 0);
+            this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
+          }
         }
       } else if (this.behavior === 'boss-guardian') {
-        const pattern = this.bossPatternIndex % 3;
-        if (pattern === 0 && dist <= 9.5 && this.attackCooldown <= 0) {
-          this.beginWindup('guardian-storm', 1.05, toTarget, dist, camera, 1.8);
-        } else if (pattern === 1 && dist <= 13.5 && this.attackCooldown <= 0) {
-          this.beginWindup('ranged', 0.66, toTarget, dist, camera, 2.4);
-        } else if (dist <= this.attackRange + 0.5 && this.attackCooldown <= 0) {
-          this.beginWindup('boss-slam', 0.88, toTarget, dist, camera, 1.9);
-        } else if (dist > Math.max(2.5, this.radius + target.radius + 0.35)) {
-          this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
-          this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.0);
+        const enraged = this.isEnraged;
+        if (this.heavySkillCooldown <= 0 && this.attackCooldown <= 0 && dist <= 12.0) {
+          const useLine = this.heavyToggleIndex % 2 === 1 && dist > 3.5;
+          this.heavyToggleIndex++;
+          this.heavySkillCooldown = enraged ? 4.2 : 5.8;
+          this.pendingHeavyTelegraphNotice = true;
+          this.lockedTelegraphOrigin.copy(this.position);
+          if (useLine) {
+            this.beginWindup('boss-heavy-line', enraged ? 1.28 : 1.45, toTarget, dist, camera, 1.8);
+          } else {
+            this.beginWindup('boss-heavy-slam', enraged ? 1.32 : 1.5, toTarget, dist, camera, 1.8);
+          }
         } else {
-          this.velocity.set(0, 0, 0);
-          this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
+          const pattern = this.bossPatternIndex % 3;
+          if (pattern === 0 && dist <= 9.5 && this.attackCooldown <= 0) {
+            this.beginWindup('guardian-storm', 1.05, toTarget, dist, camera, 1.8);
+          } else if (pattern === 1 && dist <= 13.5 && this.attackCooldown <= 0) {
+            this.beginWindup('ranged', 0.66, toTarget, dist, camera, 2.4);
+          } else if (dist <= this.attackRange + 0.5 && this.attackCooldown <= 0) {
+            this.beginWindup('boss-slam', 0.88, toTarget, dist, camera, 1.9);
+          } else if (dist > Math.max(2.5, this.radius + target.radius + 0.35)) {
+            this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+            this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.0);
+          } else {
+            this.velocity.set(0, 0, 0);
+            this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
+          }
         }
       } else {
         // Standard melee (e.g. Hobgoblin Marauder): clean stand-off prevents collider jitter while on cooldown
@@ -534,15 +659,34 @@ export class Enemy extends Entity {
       }
     } else if (this.aiState === 'windup') {
       this.velocity.set(0, 0, 0);
-      const pulse = 0.52 + Math.sin(this.animTime * 22) * 0.26;
+      const pulse = 0.56 + Math.sin(this.animTime * 24) * 0.28;
+      const progress = Math.max(0.05, Math.min(1, 1 - this.stateTimer / Math.max(0.05, this.windupDuration)));
 
-      if (this.windupIntent === 'charge') {
+      if (this.windupIntent === 'charge' || this.windupIntent === 'boss-heavy-line') {
+        const yaw = Math.atan2(this.chargeDir.x, this.chargeDir.z);
         this.chargeLineMesh.visible = true;
-        this.chargeLineMesh.rotation.y = Math.atan2(this.chargeDir.x, this.chargeDir.z);
-        (this.chargeLineMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+        this.chargeLineMesh.rotation.y = yaw;
+        (this.chargeLineMesh.material as THREE.MeshBasicMaterial).opacity =
+          this.windupIntent === 'boss-heavy-line' ? Math.min(0.88, pulse * 1.15) : pulse;
+
+        if (this.windupIntent === 'boss-heavy-line') {
+          this.chargeLineFillMesh.visible = true;
+          this.chargeLineFillMesh.rotation.y = yaw;
+          this.chargeLineFillMesh.scale.set(1, 1, progress);
+          (this.chargeLineFillMesh.material as THREE.MeshBasicMaterial).opacity = 0.32 + progress * 0.46;
+        }
+      } else if (this.windupIntent === 'boss-heavy-slam') {
+        this.telegraphMesh.visible = true;
+        (this.telegraphMesh.material as THREE.MeshBasicMaterial).opacity = Math.min(0.95, pulse * 1.25);
+        this.telegraphFillMesh.visible = true;
+        this.telegraphFillMesh.scale.setScalar(progress);
+        (this.telegraphFillMesh.material as THREE.MeshBasicMaterial).opacity = 0.28 + progress * 0.48;
       } else if (this.windupIntent === 'guardian-storm') {
         this.telegraphMesh.visible = true;
         (this.telegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse;
+        this.telegraphFillMesh.visible = true;
+        this.telegraphFillMesh.scale.setScalar(progress);
+        (this.telegraphFillMesh.material as THREE.MeshBasicMaterial).opacity = 0.2 + progress * 0.38;
         if (this.outerTelegraphMesh) {
           this.outerTelegraphMesh.visible = true;
           (this.outerTelegraphMesh.material as THREE.MeshBasicMaterial).opacity = pulse * 0.92;
@@ -596,15 +740,25 @@ export class Enemy extends Entity {
       this.velocity.set(0, 0, 0);
       this.stateTimer -= dt;
       if (this.stateTimer <= 0) {
+        const wasHeavyBoss =
+          this.windupIntent === 'boss-heavy-slam' || this.windupIntent === 'boss-heavy-line';
         this.aiState = 'recover';
-        this.stateTimer = this.isBoss ? 0.65 : this.behavior === 'ranged' ? 0.48 : 0.4;
-        this.attackCooldown = this.isBoss
-          ? 1.7
-          : this.behavior === 'tank-aoe'
-            ? 2.1
+        this.stateTimer = wasHeavyBoss
+          ? 1.25
+          : this.isBoss
+            ? 0.72
             : this.behavior === 'ranged'
-              ? 1.65
-              : 1.15;
+              ? 0.48
+              : 0.4;
+        this.attackCooldown = wasHeavyBoss
+          ? 1.5
+          : this.isBoss
+            ? 1.7
+            : this.behavior === 'tank-aoe'
+              ? 2.1
+              : this.behavior === 'ranged'
+                ? 1.65
+                : 1.15;
       }
     } else if (this.aiState === 'recover') {
       this.velocity.set(0, 0, 0);
@@ -613,6 +767,34 @@ export class Enemy extends Entity {
       if (this.stateTimer <= 0) {
         this.aiState = 'chase';
       }
+    }
+
+    // Clean boids separation + angular surround steering so packs encircle the player instead of stacking
+    if (this.aiState === 'chase' && allEnemies && allEnemies.length > 1) {
+      let sepX = 0;
+      let sepZ = 0;
+      for (const other of allEnemies) {
+        if (other === this || !other.alive) continue;
+        const dx = this.position.x - other.position.x;
+        const dz = this.position.z - other.position.z;
+        const minSep = this.radius + other.radius + 0.45;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.0001 && dSq < minSep * minSep) {
+          const d = Math.sqrt(dSq);
+          const push = ((minSep - d) / minSep) * 3.2;
+          sepX += (dx / d) * push;
+          sepZ += (dz / d) * push;
+        }
+      }
+      if (!this.isBoss && this.behavior !== 'ranged' && dist > 1.2 && dist < 5.5) {
+        const perpX = -toTarget.z / Math.max(0.1, dist);
+        const perpZ = toTarget.x / Math.max(0.1, dist);
+        const sideBias = Math.sin(this.surroundAngleOffset) * 0.85;
+        sepX += perpX * sideBias;
+        sepZ += perpZ * sideBias;
+      }
+      this.velocity.x += sepX;
+      this.velocity.z += sepZ;
     }
 
     this.updateBase(dt, camera, world);
@@ -629,6 +811,7 @@ export class Enemy extends Entity {
   ): void {
     this.aiState = 'windup';
     this.windupIntent = intent;
+    this.windupDuration = Math.max(0.1, duration);
     this.stateTimer = duration;
     this.velocity.set(0, 0, 0);
     if (dist > 0.01) {
@@ -707,6 +890,36 @@ export class Enemy extends Entity {
         outerRadius: 8.3,
         damage: Math.round(dmg * 1.18),
         knockback: 13.5,
+      };
+    }
+
+    if (this.windupIntent === 'boss-heavy-slam') {
+      const heavyRadius = this.behavior === 'boss-guardian' ? 5.6 : 5.2;
+      return {
+        attacker: this,
+        type: 'boss-heavy-slam',
+        origin: this.lockedTelegraphOrigin.clone(),
+        radius: heavyRadius,
+        isHeavyBossTelegraph: true,
+        heavyMaxHpPct: this.behavior === 'boss-guardian' ? 0.72 : 0.68,
+        damage: Math.round(dmg * 2.2),
+        knockback: 16.5,
+      };
+    }
+
+    if (this.windupIntent === 'boss-heavy-line') {
+      return {
+        attacker: this,
+        type: 'boss-heavy-line',
+        origin: this.lockedTelegraphOrigin.clone(),
+        direction: this.chargeDir.clone(),
+        radius: 1.6,
+        lineLength: 11.5,
+        lineWidth: 3.2,
+        isHeavyBossTelegraph: true,
+        heavyMaxHpPct: this.behavior === 'boss-guardian' ? 0.75 : 0.72,
+        damage: Math.round(dmg * 2.35),
+        knockback: 17.0,
       };
     }
 

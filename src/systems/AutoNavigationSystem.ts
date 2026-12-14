@@ -14,6 +14,7 @@ import {
   QUEST_CATALOG,
   type QuestDefinition,
   type QuestNpcRole,
+  type QuestObjectiveKind,
   type QuestRuntimeState,
   type QuestSystem,
 } from './QuestSystem';
@@ -56,6 +57,7 @@ export interface AutoNavStepResult {
   triggerBasicAttack?: boolean;
   triggerSkillSlot?: 0 | 1 | 2 | null;
   arrivedNpcRole?: QuestNpcRole;
+  arrivedQuestId?: string | null;
   toastMessage?: string;
   objectiveCompleted?: {
     questId: string;
@@ -72,7 +74,7 @@ export interface ResolvedQuestGoal {
   npcRole?: QuestNpcRole;
   npcName?: string;
   objectiveId?: string;
-  objectiveKind?: 'kill' | 'collect' | 'visit_zone' | 'talk_npc' | 'enhance';
+  objectiveKind?: QuestObjectiveKind;
   objectiveLabel?: string;
   targetCount?: number;
   requireBoss?: boolean;
@@ -874,7 +876,7 @@ export class AutoNavigationSystem {
   private activeQuestId: string | null = null;
   private activeQuestTitle = '';
   private activeObjectiveId: string | null = null;
-  private activeObjectiveKind: 'kill' | 'collect' | 'visit_zone' | 'talk_npc' | 'enhance' | null = null;
+  private activeObjectiveKind: QuestObjectiveKind | null = null;
   private activeObjectiveLabel = '';
   private activeObjectiveTarget = 1;
   private activeObjectiveProgress = 0;
@@ -1264,8 +1266,9 @@ export class AutoNavigationSystem {
       const distToNpc = Math.hypot(player.position.x - npcPos.x, player.position.z - npcPos.z);
       if (distToNpc <= 2.95) {
         const arrivedRole = this.targetNpcRole;
+        const arrivedQuestId = this.activeQuestId;
         this.cancel();
-        return { moveDir: null, arrivedNpcRole: arrivedRole };
+        return { moveDir: null, arrivedNpcRole: arrivedRole, arrivedQuestId };
       }
       const dir = this.followWaypoints(dt, player.position, world, () =>
         this.planNpcApproach(this.targetNpcRole!, world, player.position),

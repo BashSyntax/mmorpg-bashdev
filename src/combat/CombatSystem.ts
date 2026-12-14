@@ -34,7 +34,65 @@ export interface FloatingNumberEvent {
     | 'loot-rare'
     | 'heal-hp'
     | 'heal-mp'
-    | 'exp';
+    | 'exp'
+    | 'miss'
+    | 'resist';
+}
+
+export interface LevelGapOffensePenalty {
+  levelGap: number;
+  damageMult: number;
+  missChance: number;
+  isGlancing: boolean;
+  isExtremeGap: boolean;
+}
+
+export interface LevelGapIncomingScale {
+  levelGap: number;
+  damageMult: number;
+  defIgnorePct: number;
+}
+
+/**
+ * Classic MMORPG level-gap offense penalty when attacking an enemy 4+ levels higher:
+ * - Reduces outgoing damage by 10% per level gap (up to 90% reduction at gap >= 12).
+ * - Adds +7% MISS chance per level above +3 (capped at 85% miss when 15+ levels under).
+ */
+export function computeLevelGapOffensePenalty(
+  playerLevel: number,
+  enemyLevel: number,
+): LevelGapOffensePenalty {
+  const levelGap = Math.max(0, Math.floor(enemyLevel) - Math.floor(playerLevel));
+  if (levelGap < 4) {
+    return { levelGap, damageMult: 1, missChance: 0, isGlancing: false, isExtremeGap: false };
+  }
+  const damageMult = Math.max(0.1, 1 - 0.1 * levelGap);
+  const missChance = Math.min(0.85, 0.07 * (levelGap - 3));
+  return {
+    levelGap,
+    damageMult,
+    missChance,
+    isGlancing: true,
+    isExtremeGap: levelGap >= 12,
+  };
+}
+
+/**
+ * Classic MMORPG crushing incoming damage when struck by an enemy 4+ levels higher:
+ * - +18% bonus crushing damage per level gap.
+ * - Ignores 5% of low-level DEF per level above +3 (up to 75% DEF ignore).
+ */
+export function computeLevelGapIncomingScale(
+  playerLevel: number,
+  enemyLevel: number,
+): LevelGapIncomingScale {
+  const levelGap = Math.max(0, Math.floor(enemyLevel) - Math.floor(playerLevel));
+  if (levelGap < 4) {
+    return { levelGap, damageMult: 1, defIgnorePct: 0 };
+  }
+  const damageMult = 1 + 0.18 * levelGap;
+  const defIgnorePct = Math.min(0.75, 0.05 * (levelGap - 3));
+  return { levelGap, damageMult, defIgnorePct };
 }
 
 export interface CombatCallbacks {
@@ -1907,7 +1965,46 @@ export class CombatSystem {
     }
 
     // 2. Specialized melee / AoE VFX per archetype
-    if (evt.type === 'boss-slam') {
+    if (evt.type === 'boss-heavy-slam') {
+      this.audio.playFinish();
+      this.engine.addScreenShake(0.68, 6.5);
+      this.spawnPixelFx('explosions/big-explosion', evt.origin.clone().setY(0.16), {
+        variant: 'boss-heavy-slam-blast',
+        palette: CLASS_FX_PALETTES.crimsonFire,
+        worldHeight: evt.radius * 1.45,
+        duration: 1.1,
+        fps: 15,
+        maxFrames: 18,
+      });
+      this.spawnPixelFx('fire/fire-ring', evt.origin.clone().setY(0.14), {
+        variant: 'boss-heavy-slam-ring',
+        palette: CLASS_FX_PALETTES.crimsonFire,
+        worldHeight: evt.radius * 1.95,
+        duration: 0.95,
+        mode: 'ground',
+        usePivot: false,
+        fps: 15,
+        maxFrames: 16,
+      });
+      this.spawnRotatingMagicCircle(evt.origin.clone().setY(0.17), evt.radius * 2.0, this.vfx.breakSeal, 0xff283c, 0.6);
+    } else if (evt.type === 'boss-heavy-line') {
+      const dir = (evt.direction ?? evt.attacker.facingDir).clone().setY(0).normalize();
+      const lineLen = evt.lineLength ?? 11.5;
+      this.audio.playFinish();
+      this.engine.addScreenShake(0.62, 7.0);
+      for (const frac of [0.22, 0.52, 0.82]) {
+        const burstPos = evt.origin.clone().addScaledVector(dir, lineLen * frac).setY(0.16);
+        this.spawnPixelFx('impacts/ground-slam', burstPos, {
+          variant: 'boss-heavy-line-slam',
+          palette: CLASS_FX_PALETTES.crimsonFire,
+          worldHeight: 4.4,
+          duration: 0.85,
+          fps: 16,
+          maxFrames: 16,
+        });
+      }
+      this.spawnPixelSparks(evt.origin.clone().addScaledVector(dir, lineLen * 0.5).setY(1.0), 0xff3b4e, 18, 9.5);
+    } else if (evt.type === 'boss-slam') {
       this.audio.playHit(true);
       this.engine.addScreenShake(0.48, 7.5);
       this.spawnPixelFx('impacts/ground-slam', evt.origin.clone().setY(0.16), {
@@ -1991,15 +2088,41 @@ export class CombatSystem {
     if (!player.alive || player.invulnTimer > 0) return;
     const dist = player.position.distanceTo(evt.origin);
 
-    // Ancient Highland Guardian hits inside inner ring OR outer crystal shockwave band!
-    const inHitZone =
-      evt.type === 'guardian-storm' && evt.outerRadius
-        ? dist <= evt.radius + player.radius ||
-          (dist >= 5.2 - player.radius && dist <= evt.outerRadius + player.radius)
-        : dist <= evt.radius + player.radius;
+    // Hit-zone check: directional corridor for `boss-heavy-line`, dual ring for `guardian-storm`, or circle AoE
+    let inHitZone = false;
+    if (evt.type === 'boss-heavy-line') {
+      const dir = (evt.direction ?? evt.attacker.facingDir).clone().setY(0).normalize();
+      const lineLen = evt.lineLength ?? 11.5;
+      const halfWidth = (evt.lineWidth ?? 3.2) * 0.5;
+      const rel = _tmpV.subVectors(player.position, evt.origin).setY(0);
+      const forwardProj = rel.dot(dir);
+      if (forwardProj >= -player.radius && forwardProj <= lineLen + player.radius) {
+        const perpSq = Math.max(0, rel.lengthSq() - forwardProj * forwardProj);
+        const maxPerp = halfWidth + player.radius * 0.65;
+        inHitZone = perpSq <= maxPerp * maxPerp;
+      }
+    } else if (evt.type === 'guardian-storm' && evt.outerRadius) {
+      inHitZone =
+        dist <= evt.radius + player.radius ||
+        (dist >= 5.2 - player.radius && dist <= evt.outerRadius + player.radius);
+    } else {
+      inHitZone = dist <= evt.radius + player.radius;
+    }
 
     if (inHitZone) {
-      this.applyDamageToPlayer(player, evt.origin, evt.damage, evt.knockback, isBoss, undefined, evt.attacker);
+      const heavyStatus = evt.isHeavyBossTelegraph
+        ? { type: 'stun' as StatusType, duration: 1.0 }
+        : undefined;
+      this.applyDamageToPlayer(
+        player,
+        evt.origin,
+        evt.damage,
+        evt.knockback,
+        isBoss,
+        heavyStatus,
+        evt.attacker,
+        evt.isHeavyBossTelegraph ? evt.heavyMaxHpPct ?? 0.62 : undefined,
+      );
     }
   }
 
@@ -2011,11 +2134,12 @@ export class CombatSystem {
     isBoss: boolean,
     statusEffect?: { type: StatusType; duration: number; tickDamage?: number },
     attacker?: Enemy,
+    heavyBossMaxHpPct?: number,
   ): void {
     if (!player.alive || player.invulnTimer > 0) return;
 
-    // 1. Evasion / Dodge check (Silat innate + Langkah Kilat passive)
-    if (player.dodgeChance > 0 && Math.random() < player.dodgeChance) {
+    // 1. Evasion / Dodge check (disabled for un-dodged red Boss heavy telegraphs — must physically step out!)
+    if (!heavyBossMaxHpPct && player.dodgeChance > 0 && Math.random() < player.dodgeChance) {
       player.invulnTimer = 0.3;
       this.audio.playDash();
       this.spawnPixelFx('impacts/parry', player.position.clone().setY(1.05), {
@@ -2035,7 +2159,21 @@ export class CombatSystem {
       return;
     }
 
-    const mitigatedDamage = applyDefenseMitigation(rawDamage, player.effectiveDef);
+    // 1b. Classic MMORPG overleveled monster crushing damage (+18%/gap + partial DEF ignore)
+    const gapScale = attacker
+      ? computeLevelGapIncomingScale(player.level, attacker.level)
+      : { levelGap: 0, damageMult: 1, defIgnorePct: 0 };
+    const effectiveDef = player.effectiveDef * (1 - gapScale.defIgnorePct);
+    let mitigatedDamage = applyDefenseMitigation(rawDamage * gapScale.damageMult, effectiveDef);
+
+    // 1c. Telegraphed Heavy Boss Skill: guaranteed high-stakes 55%-75% Max HP burst if not dodged
+    if (heavyBossMaxHpPct && heavyBossMaxHpPct > 0) {
+      const telegraphFloor = Math.round(
+        player.maxHp * heavyBossMaxHpPct * (gapScale.levelGap >= 4 ? Math.min(2.0, gapScale.damageMult) : 1),
+      );
+      mitigatedDamage = Math.max(mitigatedDamage, telegraphFloor);
+    }
+
     player.markInCombat();
     player.invulnTimer = 0.55;
 
@@ -2149,6 +2287,18 @@ export class CombatSystem {
       statusEffect?: { type: StatusType; chance: number; duration: number; tickDamage?: number };
     },
   ): void {
+    // 0. Classic MMORPG Level-Difference Offense Penalty (when enemy is 4+ levels higher)
+    const gapPenalty = computeLevelGapOffensePenalty(actor.level, enemy.level);
+    if (gapPenalty.missChance > 0 && Math.random() < gapPenalty.missChance) {
+      this.audio.playSwing(0);
+      this.callbacks.onFloatingText({
+        worldPos: enemy.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, enemy.height + 0.2, 0)),
+        text: opts.heavy || opts.statusEffect ? 'RESIST' : 'MISS',
+        style: opts.heavy || opts.statusEffect ? 'resist' : 'miss',
+      });
+      return;
+    }
+
     const wasBroken = enemy.isBroken;
     const wasAsleep = enemy.status.has('sleep');
     const postDashBonus = actor.postDashEmpowered ? actor.postDashCritDmgBonus : 0;
@@ -2157,8 +2307,12 @@ export class CombatSystem {
       actor.postDashEmpowerTimer = 0;
     }
 
-    const critChance = 0.14 + actor.critRateBonus + (opts.bonusCritChance ?? 0) + (postDashBonus > 0 ? 0.2 : 0);
-    const isCrit = Boolean(opts.guaranteedCrit) || Math.random() < critChance || opts.isFinish || wasAsleep;
+    const critChance = gapPenalty.isExtremeGap
+      ? 0
+      : 0.14 + actor.critRateBonus + (opts.bonusCritChance ?? 0) + (postDashBonus > 0 ? 0.2 : 0);
+    const isCrit =
+      !gapPenalty.isExtremeGap &&
+      (Boolean(opts.guaranteedCrit) || Math.random() < critChance || opts.isFinish || wasAsleep);
     const critMult = 1.4 + actor.critDamageBonus + postDashBonus + (opts.bonusCritDamage ?? 0);
     let finalDamage = baseDamage * (isCrit && !opts.isFinish ? critMult : 1.0);
     if (wasBroken) finalDamage *= 1.5;
@@ -2170,9 +2324,16 @@ export class CombatSystem {
     if (isExecute) {
       finalDamage *= opts.executeBonusMult ?? 1.5;
     }
-    // Gentle monster DEF mitigation (high-DEF Skeleton Knights, Moss Treants & Crystal Golems feel armored)
-    const defMult = opts.isFinish || wasBroken ? 1.0 : 100 / (100 + Math.max(0, enemy.def) * 0.75);
-    finalDamage = Math.max(1, Math.round(finalDamage * defMult * (0.94 + Math.random() * 0.12)));
+    // Monster DEF mitigation + level-gap glancing reduction
+    const defMult = opts.isFinish || wasBroken ? 1.0 : 100 / (100 + Math.max(0, enemy.def) * 0.85);
+    finalDamage = Math.max(
+      1,
+      Math.round(finalDamage * defMult * gapPenalty.damageMult * (0.94 + Math.random() * 0.12)),
+    );
+    if (gapPenalty.isExtremeGap) {
+      // Extreme level gap (12+ levels under): tiny 1-3 chip damage max
+      finalDamage = Math.min(3, Math.max(1, Math.round(finalDamage * 0.25)));
+    }
 
     if (wasAsleep && opts.heavy) {
       enemy.status.remove('sleep');
@@ -2229,11 +2390,25 @@ export class CombatSystem {
 
     this.callbacks.onFloatingText({
       worldPos: enemy.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, enemy.height * 0.92, 0)),
-      text: opts.isFinish || isExecute ? `${finalDamage}!` : isCrit ? `${finalDamage}!` : `${finalDamage}`,
-      style: opts.isFinish || isExecute ? 'finish' : wasBroken ? 'break-bonus' : isCrit ? 'crit' : 'normal',
+      text: gapPenalty.isExtremeGap
+        ? `${finalDamage} RESIST`
+        : opts.isFinish || isExecute
+          ? `${finalDamage}!`
+          : isCrit
+            ? `${finalDamage}!`
+            : `${finalDamage}`,
+      style: gapPenalty.isExtremeGap
+        ? 'resist'
+        : opts.isFinish || isExecute
+          ? 'finish'
+          : wasBroken
+            ? 'break-bonus'
+            : isCrit
+              ? 'crit'
+              : 'normal',
     });
 
-    if (opts.statusEffect && enemy.alive && Math.random() < opts.statusEffect.chance) {
+    if (opts.statusEffect && !gapPenalty.isExtremeGap && enemy.alive && Math.random() < opts.statusEffect.chance) {
       const freshlyApplied = enemy.status.apply(
         opts.statusEffect.type,
         opts.statusEffect.duration,
@@ -2258,8 +2433,9 @@ export class CombatSystem {
       }
     }
 
-    if (!enemy.isBroken && enemy.maxBreak > 0 && breakDamage > 0 && enemy.hp > 0) {
-      enemy.breakGauge = Math.max(0, enemy.breakGauge - breakDamage);
+    const effectiveBreakDmg = gapPenalty.isExtremeGap ? 0 : Math.round(breakDamage * gapPenalty.damageMult);
+    if (!enemy.isBroken && enemy.maxBreak > 0 && effectiveBreakDmg > 0 && enemy.hp > 0) {
+      enemy.breakGauge = Math.max(0, enemy.breakGauge - effectiveBreakDmg);
       if (enemy.breakGauge <= 0) {
         enemy.enterBreak();
         this.audio.playBreak();

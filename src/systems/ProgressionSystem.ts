@@ -64,6 +64,36 @@ export const DEF_MITIGATION_K = 50;
 export const BAG_CAPACITY = BASE_INVENTORY_SLOTS;
 export const LOCKED_EXPANSION_SLOTS = INVENTORY_EXPAND_STEP;
 
+export interface CombatPowerStats {
+  atk: number;
+  def: number;
+  maxHp: number;
+  critRate?: number;
+  totalSkillLevels?: number;
+  totalEnhanceLevels?: number;
+}
+
+/**
+ * Unified Combat Power (CP) formula shared across Player, Monsters, and Zone recommendations.
+ * Factors ATK, DEF, MaxHP, CritRate, Skill Upgrade Levels, and Gear Enhancement levels.
+ */
+export function calculateCombatPower(stats: CombatPowerStats): number {
+  const atk = Math.max(0, stats.atk);
+  const def = Math.max(0, stats.def);
+  const maxHp = Math.max(0, stats.maxHp);
+  const critRate = Math.max(0, stats.critRate ?? 0);
+  const totalSkillLevels = Math.max(0, stats.totalSkillLevels ?? 0);
+  const totalEnhanceLevels = Math.max(0, stats.totalEnhanceLevels ?? 0);
+  return Math.round(
+    atk * 12 +
+      def * 10 +
+      maxHp * 0.6 +
+      critRate * 800 +
+      totalSkillLevels * 25 +
+      totalEnhanceLevels * 18,
+  );
+}
+
 export type InventorySortMode = 'rarity-desc' | 'rarity-asc' | 'job' | 'newest';
 
 export interface JobGrowthCurve {
@@ -1107,28 +1137,28 @@ export class ProgressionSystem {
     this.emitChange();
   }
 
-  /** Composite MMORPG Gear Score / Combat Power for the active character */
-  computeGearScore(): number {
+  /** Unified MMORPG Combat Power (CP) for the active character */
+  computeCombatPower(): number {
     const ch = this.character;
     if (!ch) return 0;
-    let rarityPower = 0;
-    let enhancePower = 0;
+    let totalEnhanceLevels = 0;
     for (const slot of ALL_EQUIP_SLOTS) {
-      const id = ch.equipment[slot];
-      if (!id) continue;
-      const def = getItemDef(id);
-      if (!def) continue;
-      rarityPower += RARITY_RANK[def.rarity] * 18;
-      enhancePower += clampEnhanceLevel(ch.equipmentEnhance[slot]) * 22;
+      if (!ch.equipment[slot]) continue;
+      totalEnhanceLevels += clampEnhanceLevel(ch.equipmentEnhance[slot]);
     }
-    const statPower =
-      ch.atk * 5 +
-      ch.def * 4 +
-      ch.maxHp * 0.35 +
-      ch.maxMp * 0.55 +
-      ch.critRateBonus * 250 +
-      (ch.moveSpeedMult - 1) * 120;
-    return Math.round(statPower + rarityPower + enhancePower);
+    return calculateCombatPower({
+      atk: ch.atk,
+      def: ch.def,
+      maxHp: ch.maxHp,
+      critRate: 0.14 + ch.critRateBonus,
+      totalSkillLevels: this.getTotalSkillPointsSpent(),
+      totalEnhanceLevels,
+    });
+  }
+
+  /** Alias preserved for EquipmentModal Gear Score / CP display */
+  computeGearScore(): number {
+    return this.computeCombatPower();
   }
 
   /** Item power heuristic used for Quick-Swap sorting and Auto-Equip Best */
@@ -1771,6 +1801,10 @@ export class ProgressionSystem {
     const def = getItemDef(slot.itemId);
     if (!def) return { ok: false, message: 'Unknown item.' };
 
+    if (def.category === 'key') {
+      return { ok: false, message: 'Quest/Key items cannot be sold.' };
+    }
+
     if (!this.canSellItem({ locked: slot.locked, isEquipped: false })) {
       return { ok: false, message: 'Locked — protected from selling' };
     }
@@ -1798,6 +1832,45 @@ export class ProgressionSystem {
         sellQty > 1
           ? `Sold ${sellQty}× ${label} for +${goldEarned} G`
           : `Sold ${label} for +${goldEarned} G`,
+    };
+  }
+
+  /** Atomically sell multiple selected bag slots in one batch transaction (strictly protects locked/equipped/key items) */
+  sellInventorySlots(uids: readonly string[]): SellActionResult {
+    const uidSet = new Set(uids);
+    if (uidSet.size === 0) {
+      return { ok: false, message: 'No items selected.' };
+    }
+
+    let soldCount = 0;
+    let soldSlots = 0;
+    let goldEarned = 0;
+
+    this.inventory = this.inventory.filter((slot) => {
+      if (!uidSet.has(slot.uid)) return true;
+      const def = getItemDef(slot.itemId);
+      if (!def || def.category === 'key') return true;
+      if (!this.canSellItem({ locked: slot.locked, isEquipped: false })) return true;
+
+      const unitPrice = getItemSellPrice(def, slot.enhanceLevel ?? 0);
+      goldEarned += unitPrice * slot.quantity;
+      soldCount += slot.quantity;
+      soldSlots++;
+      return false;
+    });
+
+    if (soldSlots <= 0) {
+      return { ok: false, message: 'No sellable items selected.' };
+    }
+
+    this.gold += goldEarned;
+    this.save();
+    this.emitChange();
+    return {
+      ok: true,
+      goldEarned,
+      soldCount,
+      message: `Sold ${soldCount} item${soldCount === 1 ? '' : 's'} for +${goldEarned}G!`,
     };
   }
 

@@ -44,7 +44,7 @@ export const AUTO_THRESHOLD_MAX = 90;
 export const AUTO_THRESHOLD_STEP = 5;
 
 /** Shared cooldown (seconds) per potion category (HP / MP) for manual & auto drinking */
-export const POTION_COOLDOWN_SECONDS = 1.5;
+export const POTION_COOLDOWN_SECONDS = 4.5;
 
 export const HP_POTION_OPTIONS: ReadonlyArray<{ value: HpPotionPreference; label: string; itemId?: string }> = [
   { value: 'auto_lowest', label: 'Auto (Lowest Tier First)' },

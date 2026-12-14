@@ -31,6 +31,7 @@ type BuyCategoryFilter = 'all' | 'consumable' | 'equipment' | 'material';
 export interface ShopModalCallbacks {
   onBuy: (itemId: string, quantity: number) => ActionResult;
   onSellSlot: (uid: string, amount: 'one' | 'all') => SellActionResult;
+  onSellBatch: (uids: string[]) => SellActionResult;
   onSellAllJunk: () => SellActionResult;
   onClose: () => void;
 }
@@ -76,7 +77,7 @@ export class ShopModal {
   private myJobOnly = false;
   private selectedBuyId: string | null = 'health_potion';
   private selectedSellUid: string | null = null;
-  private sellJunkArmed = false;
+  private readonly selectedSellUids = new Set<string>();
   private toastText = '';
   private toastIsError = false;
 
@@ -86,7 +87,9 @@ export class ShopModal {
   private readonly sellTabBtn: HTMLButtonElement;
   private readonly filterBarEl: HTMLElement;
   private readonly gridEl: HTMLElement;
-  private readonly sellJunkBtn: HTMLButtonElement;
+  private readonly batchBarEl: HTMLElement;
+  private readonly batchSummaryEl: HTMLElement;
+  private readonly sellSelectedBtn: HTMLButtonElement;
   private readonly inspectorEl: HTMLElement;
   private readonly toastEl: HTMLElement;
 
@@ -135,8 +138,9 @@ export class ShopModal {
 
             <footer class="md-grid-footer shop-footer">
               <span class="md-capacity-pill" id="shop-capacity-pill">Bag 0/40</span>
-              <div class="md-footer-btns">
-                <button class="md-clear-junk-btn shop-sell-junk-btn hidden" id="shop-sell-junk-btn" type="button" title="Sell all unlocked, unequipped Common equipment for Gold">Sell All Junk</button>
+              <div class="shop-batch-bar hidden" id="shop-batch-bar">
+                <span class="shop-batch-summary" id="shop-batch-summary">Selected: 0 items · Total: +0G</span>
+                <button class="shop-sell-selected-btn" id="shop-sell-selected-btn" type="button" disabled>Sell Selected (+0G)</button>
               </div>
             </footer>
           </section>
@@ -157,7 +161,9 @@ export class ShopModal {
     this.sellTabBtn = this.root.querySelector('#shop-tab-sell')!;
     this.filterBarEl = this.root.querySelector('#shop-filter-bar')!;
     this.gridEl = this.root.querySelector('#shop-slot-grid')!;
-    this.sellJunkBtn = this.root.querySelector('#shop-sell-junk-btn')!;
+    this.batchBarEl = this.root.querySelector('#shop-batch-bar')!;
+    this.batchSummaryEl = this.root.querySelector('#shop-batch-summary')!;
+    this.sellSelectedBtn = this.root.querySelector('#shop-sell-selected-btn')!;
     this.inspectorEl = this.root.querySelector('#shop-inspector-body')!;
     this.toastEl = this.root.querySelector('#shop-toast')!;
 
@@ -176,7 +182,7 @@ export class ShopModal {
     this.buyTabBtn.addEventListener('click', () => {
       if (this.mode !== 'buy') {
         this.mode = 'buy';
-        this.sellJunkArmed = false;
+        this.selectedSellUids.clear();
         this.setToast('', false);
         this.render();
       }
@@ -185,25 +191,19 @@ export class ShopModal {
     this.sellTabBtn.addEventListener('click', () => {
       if (this.mode !== 'sell') {
         this.mode = 'sell';
-        this.sellJunkArmed = false;
+        this.selectedSellUids.clear();
         this.setToast('', false);
         this.render();
       }
     });
 
-    this.sellJunkBtn.addEventListener('click', () => {
-      const summary = this.progression.getJunkSellSummary();
-      if (summary.count === 0) {
-        this.setToast('No unlocked Common gear to sell.', true);
-        return;
+    this.sellSelectedBtn.addEventListener('click', () => {
+      if (this.selectedSellUids.size === 0) return;
+      const uids = [...this.selectedSellUids];
+      const res = this.callbacks.onSellBatch(uids);
+      if (res.ok) {
+        this.selectedSellUids.clear();
       }
-      if (!this.sellJunkArmed) {
-        this.sellJunkArmed = true;
-        this.render();
-        return;
-      }
-      this.sellJunkArmed = false;
-      const res = this.callbacks.onSellAllJunk();
       this.setToast(res.message, !res.ok);
       this.render();
     });
@@ -216,7 +216,7 @@ export class ShopModal {
   open(initialTab: ShopModeTab = 'buy'): void {
     this.isOpen = true;
     this.mode = initialTab;
-    this.sellJunkArmed = false;
+    this.selectedSellUids.clear();
     this.toastText = '';
     this.root.classList.remove('hidden');
     this.render();
@@ -224,7 +224,7 @@ export class ShopModal {
 
   close(): void {
     this.isOpen = false;
-    this.sellJunkArmed = false;
+    this.selectedSellUids.clear();
     this.root.classList.add('hidden');
   }
 
@@ -307,21 +307,16 @@ export class ShopModal {
     this.sellTabBtn.setAttribute('aria-selected', this.mode === 'sell' ? 'true' : 'false');
 
     if (this.mode === 'buy') {
-      this.sellJunkBtn.classList.add('hidden');
+      this.batchBarEl.classList.add('hidden');
       this.renderBuyToolbar(ch.role);
       this.renderBuyGrid();
     } else {
-      this.sellJunkBtn.classList.remove('hidden');
-      const junk = this.progression.getJunkSellSummary();
-      this.sellJunkBtn.disabled = junk.count === 0;
-      this.sellJunkBtn.classList.toggle('is-armed', this.sellJunkArmed);
-      this.sellJunkBtn.textContent = this.sellJunkArmed
-        ? `Confirm Sell (${junk.count} · +${junk.totalGold}G)?`
-        : junk.count > 0
-          ? `Sell All Junk (${junk.count} · +${junk.totalGold}G)`
-          : 'Sell All Junk';
-      this.renderSellToolbar();
-      this.renderSellGrid();
+      this.batchBarEl.classList.remove('hidden');
+      const entries = this.getSellEntries();
+      this.pruneSelectedSellUids(entries);
+      this.renderSellToolbar(entries);
+      this.renderSellGrid(entries);
+      this.renderBatchFooter(entries);
     }
 
     if (this.toastText) {
@@ -366,10 +361,80 @@ export class ShopModal {
     this.filterBarEl.appendChild(myJobBtn);
   }
 
-  private renderSellToolbar(): void {
+  private isEntrySellable(entry: SellEntry): boolean {
+    return (
+      entry.def.category !== 'key' &&
+      canSellItem({ locked: entry.locked, isEquipped: entry.isEquipped })
+    );
+  }
+
+  private pruneSelectedSellUids(entries: SellEntry[]): void {
+    const valid = new Set<string>();
+    for (const entry of entries) {
+      if (this.isEntrySellable(entry)) valid.add(entry.uid);
+    }
+    for (const uid of this.selectedSellUids) {
+      if (!valid.has(uid)) this.selectedSellUids.delete(uid);
+    }
+  }
+
+  private renderSellToolbar(entries: SellEntry[]): void {
+    const commonSellable = entries.filter(
+      (e) => this.isEntrySellable(e) && e.def.rarity === 'common',
+    );
+    const hasSelection = this.selectedSellUids.size > 0;
+
     this.filterBarEl.innerHTML = `
-      <span class="shop-sell-hint">Select an item to sell · <b>🔒 Locked</b> &amp; <b>E Equipped</b> gear are protected.</span>
+      <span class="shop-sell-hint">Tap items to select · <b>🔒</b> &amp; <b>E</b> protected</span>
+      <div class="shop-sell-toolbar-actions">
+        <button class="shop-quick-sel-btn" id="shop-select-common-btn" type="button" ${
+          commonSellable.length === 0 ? 'disabled' : ''
+        } title="Select all unequipped, unlocked Common items">Select Common${
+          commonSellable.length > 0 ? ` (${commonSellable.length})` : ''
+        }</button>
+        <button class="shop-quick-sel-btn is-clear" id="shop-clear-sel-btn" type="button" ${
+          !hasSelection ? 'disabled' : ''
+        } title="Clear all selected items">Clear</button>
+      </div>
     `;
+
+    this.filterBarEl.querySelector('#shop-select-common-btn')?.addEventListener('click', () => {
+      for (const entry of commonSellable) {
+        this.selectedSellUids.add(entry.uid);
+      }
+      if (commonSellable.length > 0 && !this.selectedSellUid) {
+        this.selectedSellUid = commonSellable[0].uid;
+      }
+      this.setToast('', false);
+      this.render();
+    });
+
+    this.filterBarEl.querySelector('#shop-clear-sel-btn')?.addEventListener('click', () => {
+      this.selectedSellUids.clear();
+      this.setToast('', false);
+      this.render();
+    });
+  }
+
+  private renderBatchFooter(entries: SellEntry[]): void {
+    let selectedItems = 0;
+    let totalGold = 0;
+    for (const entry of entries) {
+      if (!this.selectedSellUids.has(entry.uid)) continue;
+      if (!this.isEntrySellable(entry)) continue;
+      selectedItems += entry.quantity;
+      totalGold += getItemSellPrice(entry.def, entry.enhanceLevel) * entry.quantity;
+    }
+
+    const hasSel = this.selectedSellUids.size > 0 && selectedItems > 0;
+    this.batchSummaryEl.textContent = `Selected: ${selectedItems} item${
+      selectedItems === 1 ? '' : 's'
+    } · Total: +${totalGold}G`;
+    this.sellSelectedBtn.disabled = !hasSel;
+    this.sellSelectedBtn.classList.toggle('has-selection', hasSel);
+    this.sellSelectedBtn.textContent = hasSel
+      ? `Sell Selected (+${totalGold}G)`
+      : 'Sell Selected (+0G)';
   }
 
   private renderBuyGrid(): void {
@@ -502,8 +567,7 @@ export class ShopModal {
     });
   }
 
-  private renderSellGrid(): void {
-    const entries = this.getSellEntries();
+  private renderSellGrid(entries: SellEntry[]): void {
     if (this.selectedSellUid && !entries.some((e) => e.uid === this.selectedSellUid)) {
       this.selectedSellUid = entries[0]?.uid ?? null;
     } else if (!this.selectedSellUid && entries.length > 0) {
@@ -514,12 +578,15 @@ export class ShopModal {
 
     for (const entry of entries) {
       const sellVal = getItemSellPrice(entry.def, entry.enhanceLevel);
-      const sellable = canSellItem({ locked: entry.locked, isEquipped: entry.isEquipped });
+      const sellable = this.isEntrySellable(entry);
+      const isBatchSelected = sellable && this.selectedSellUids.has(entry.uid);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `md-slot is-filled shop-slot rarity-${entry.def.rarity} ${
         entry.uid === this.selectedSellUid ? 'is-selected' : ''
-      } ${entry.isEquipped ? 'is-equipped' : ''} ${entry.enhanceLevel >= 7 ? 'is-high-enhance' : ''} ${
+      } ${isBatchSelected ? 'is-batch-selected' : ''} ${
+        entry.isEquipped ? 'is-equipped' : ''
+      } ${entry.enhanceLevel >= 7 ? 'is-high-enhance' : ''} ${
         !sellable ? 'is-protected' : ''
       }`;
       btn.dataset.uid = entry.uid;
@@ -528,6 +595,9 @@ export class ShopModal {
 
       const lockBadge = entry.locked ? `<span class="md-badge-lock" aria-label="Locked">🔒</span>` : '';
       const equipBadge = entry.isEquipped ? `<span class="md-badge-eq" aria-label="Equipped">E</span>` : '';
+      const checkBadge = isBatchSelected
+        ? `<span class="shop-check-badge" aria-label="Selected for batch sell">✓</span>`
+        : '';
       const enhBadge =
         entry.enhanceLevel > 0 ? `<span class="md-badge-enhance">+${entry.enhanceLevel}</span>` : '';
       const qtyBadge =
@@ -539,13 +609,20 @@ export class ShopModal {
         ${renderIconHtml(entry.def.iconId, 'md-slot-sprite')}
         ${lockBadge}
         ${equipBadge}
+        ${checkBadge}
         ${enhBadge}
         ${qtyBadge}
         <span class="shop-slot-price">${sellVal}G</span>
       `;
       btn.addEventListener('click', () => {
         this.selectedSellUid = entry.uid;
-        this.sellJunkArmed = false;
+        if (sellable) {
+          if (this.selectedSellUids.has(entry.uid)) {
+            this.selectedSellUids.delete(entry.uid);
+          } else {
+            this.selectedSellUids.add(entry.uid);
+          }
+        }
         this.setToast('', false);
         this.render();
       });
@@ -579,13 +656,15 @@ export class ShopModal {
     const { def, enhanceLevel } = entry;
     const unitSell = getItemSellPrice(def, enhanceLevel);
     const totalSell = unitSell * entry.quantity;
-    const sellable = canSellItem({ locked: entry.locked, isEquipped: entry.isEquipped });
+    const sellable = this.isEntrySellable(entry);
 
     const protectedMsg = entry.locked
       ? 'Locked — protected from selling'
       : entry.isEquipped
         ? 'Equipped — unequip first before selling'
-        : '';
+        : def.category === 'key'
+          ? 'Quest/Key item — cannot be sold'
+          : '';
 
     const displayName = formatEnhancedName(def.name, enhanceLevel);
     const typeLabel =
@@ -648,6 +727,7 @@ export class ShopModal {
 
     this.inspectorEl.querySelector('#shop-btn-sell-one')?.addEventListener('click', () => {
       const res = this.callbacks.onSellSlot(entry.uid, 'one');
+      if (res.nextSelectUid === null) this.selectedSellUids.delete(entry.uid);
       if (res.nextSelectUid !== undefined) this.selectedSellUid = res.nextSelectUid;
       this.setToast(res.message, !res.ok);
       this.render();
@@ -655,6 +735,7 @@ export class ShopModal {
 
     this.inspectorEl.querySelector('#shop-btn-sell-all')?.addEventListener('click', () => {
       const res = this.callbacks.onSellSlot(entry.uid, 'all');
+      if (res.ok) this.selectedSellUids.delete(entry.uid);
       if (res.nextSelectUid !== undefined) this.selectedSellUid = res.nextSelectUid;
       this.setToast(res.message, !res.ok);
       this.render();

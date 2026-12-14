@@ -96,6 +96,17 @@ export class SkillsModal {
           </div>
         </div>
 
+        <div class="sk-guide-banner" id="sk-guide-banner" role="note" aria-label="Skill Level and Character Level Guide">
+          <div class="sk-guide-row">
+            <span class="sk-guide-key">• Skill Level (0–10):</span>
+            <span class="sk-guide-text">Skills start at <b>Lv. 0 (Inactive)</b>. Upgrade to <b>Skill Lv. 1</b> to activate/use, up to <b>Lv. 10 (MAX)</b> to boost power &amp; reduce cooldown.</span>
+          </div>
+          <div class="sk-guide-row">
+            <span class="sk-guide-key">• Char Level Req:</span>
+            <span class="sk-guide-text">Each skill requires a minimum <b>Character Level</b> (<b>Req. Char Lv.</b>) to learn. Gain <b>+1 Skill Point</b> every Character Level.</span>
+          </div>
+        </div>
+
         <div class="skills-loadout-strip">
           <div class="skills-slot-group">
             <div class="inv-section-label">ACTIVE SLOTS (3)</div>
@@ -335,13 +346,12 @@ export class SkillsModal {
         .filter(Boolean)
         .join(' ');
 
-      const badgeText = !charLevelMet
-        ? `🔒 REQ. LV.${sk.unlockLevel}`
-        : sk.kind === 'passive'
-          ? 'PASSIVE'
-          : sk.isUltimate
-            ? 'ULTIMATE'
-            : 'ACTIVE';
+      const badgeText =
+        sk.kind === 'passive' ? 'PASSIVE' : sk.isUltimate ? 'ULTIMATE' : 'ACTIVE';
+
+      const reqPillHtml = charLevelMet
+        ? `<span class="sk-req-pill is-met" title="Character Level requirement met">✓ Req. Char Lv. ${sk.unlockLevel}</span>`
+        : `<span class="sk-req-pill is-locked" title="Reach Character Lv. ${sk.unlockLevel} to unlock">🔒 Req. Char Lv. ${sk.unlockLevel}</span>`;
 
       const curActiveStats = isActive ? getScaledSkillStats(sk.id, upgradeLvl) : null;
       const nextActiveStats =
@@ -352,16 +362,16 @@ export class SkillsModal {
 
       const liveCd = curActiveStats ? curActiveStats.cooldown.toFixed(1) : sk.cooldown.toFixed(1);
       const metaLine = isActive
-        ? `${sk.mpCost} MP · ${liveCd}s CD · Req. Char Lv.${sk.unlockLevel}`
-        : `Passive Aura · Req. Char Lv.${sk.unlockLevel}`;
+        ? `${sk.mpCost} MP · ${liveCd}s CD`
+        : `Passive Aura · Always active when learned & slotted`;
 
-      // Level pill + 10-step progress bar + Current -> Next stat preview (for BOTH Active & Passive)
+      // Explicit Skill Level pill + 10-step progress bar + Current -> Next stat preview
       const pctWidth = Math.round((upgradeLvl / MAX_SKILL_LEVEL) * 100);
       const lvlPillText = isMaxed
-        ? `★ MAX · ${MAX_SKILL_LEVEL} / ${MAX_SKILL_LEVEL}`
+        ? `★ Skill Lv. ${MAX_SKILL_LEVEL} / ${MAX_SKILL_LEVEL} · MAX`
         : upgradeLvl === 0
-          ? `Lv. 0 / ${MAX_SKILL_LEVEL} · Unlearned`
-          : `Lv. ${upgradeLvl} / ${MAX_SKILL_LEVEL}`;
+          ? `Skill Lv. 0 / ${MAX_SKILL_LEVEL} · Inactive`
+          : `Skill Lv. ${upgradeLvl} / ${MAX_SKILL_LEVEL} · Active`;
 
       let previewHtml = '';
       if (isActive && curActiveStats) {
@@ -458,7 +468,10 @@ export class SkillsModal {
         <div class="sk-card-info">
           <div class="sk-card-top">
             <span class="sk-card-name">${sk.name}</span>
-            <span class="sk-card-badge ${!charLevelMet ? 'badge-locked' : sk.isUltimate ? 'badge-ult' : sk.kind === 'passive' ? 'badge-passive' : 'badge-active'}">${badgeText}</span>
+            <div class="sk-card-badges">
+              ${reqPillHtml}
+              <span class="sk-card-badge ${sk.isUltimate ? 'badge-ult' : sk.kind === 'passive' ? 'badge-passive' : 'badge-active'}">${badgeText}</span>
+            </div>
           </div>
           <div class="sk-card-meta">${metaLine}</div>
           <div class="sk-card-desc">${sk.description}</div>
@@ -476,7 +489,7 @@ export class SkillsModal {
         lockedBtn.disabled = true;
         lockedBtn.dataset.lockedSkill = sk.id;
         lockedBtn.className = 'sk-req-locked-btn';
-        lockedBtn.textContent = `🔒 Req. Lv. ${sk.unlockLevel}`;
+        lockedBtn.textContent = `🔒 Req. Char Lv. ${sk.unlockLevel}`;
         lockedBtn.title = `Reach Character Level ${sk.unlockLevel} to learn ${sk.name}`;
         actionsWrap.appendChild(lockedBtn);
       } else if (isMaxed) {

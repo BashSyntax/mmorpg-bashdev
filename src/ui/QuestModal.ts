@@ -16,6 +16,60 @@ import { renderIconHtml } from './IconMapper';
 export type QuestModalOpenMode = 'npc' | 'log';
 type QuestCategoryFilter = 'all' | QuestType;
 
+export const QUEST_STATUS_PRIORITY: Record<QuestRuntimeState['status'], number> = {
+  ready: 0,
+  active: 1,
+  available: 2,
+  locked: 3,
+  completed_today: 4,
+  completed: 5,
+};
+
+function isFinishedQuestStatus(status: QuestRuntimeState['status']): boolean {
+  return status === 'completed' || status === 'completed_today';
+}
+
+/**
+ * Resolves which quest should be focused in QuestModal:
+ * 1. Explicit `focusedQuestId` (e.g., clicked from HUD Quest Tracker) if present & unfinished.
+ * 2. User-clicked `selectedQuestId` if still present (never auto-retains a finished quest when an unfinished one exists).
+ * 3. Top entry in strict priority order: Ready to Turn In -> In Progress -> Available -> Finished.
+ */
+export function resolveFocusedQuestId(
+  sorted: ReadonlyArray<{ def: QuestDefinition; state: QuestRuntimeState }>,
+  focusedQuestId: string | null,
+  selectedQuestId: string | null,
+  userManuallySelected: boolean,
+): string | null {
+  if (sorted.length === 0) return null;
+  const hasUnfinished = sorted.some((q) => !isFinishedQuestStatus(q.state.status));
+
+  if (focusedQuestId) {
+    const match = sorted.find((q) => q.def.id === focusedQuestId);
+    if (match && (!hasUnfinished || !isFinishedQuestStatus(match.state.status))) {
+      return match.def.id;
+    }
+  }
+
+  if (selectedQuestId) {
+    const match = sorted.find((q) => q.def.id === selectedQuestId);
+    if (match && (userManuallySelected || !hasUnfinished || !isFinishedQuestStatus(match.state.status))) {
+      return match.def.id;
+    }
+  }
+
+  let best = sorted[0];
+  let bestPrio = QUEST_STATUS_PRIORITY[best.state.status];
+  for (let i = 1; i < sorted.length; i++) {
+    const prio = QUEST_STATUS_PRIORITY[sorted[i].state.status];
+    if (prio < bestPrio) {
+      best = sorted[i];
+      bestPrio = prio;
+    }
+  }
+  return best.def.id;
+}
+
 export interface QuestModalCallbacks {
   onAcceptQuest: (questId: string) => { ok: boolean; message: string };
   onClaimQuest: (questId: string) => QuestClaimResult;
@@ -52,7 +106,10 @@ export class QuestModal {
   private openMode: QuestModalOpenMode = 'npc';
   private npcRole: QuestNpcRole = 'quest';
   private categoryFilter: QuestCategoryFilter = 'all';
+  private focusedQuestId: string | null = null;
   private selectedQuestId: string | null = null;
+  private userManuallySelected = false;
+  private needsScrollToSelected = false;
   private toastText = '';
   private toastIsError = false;
 
@@ -138,12 +195,15 @@ export class QuestModal {
     return this.isOpen;
   }
 
-  open(mode: QuestModalOpenMode = 'npc', npcRole: QuestNpcRole = 'quest', focusQuestId?: string): void {
+  open(mode: QuestModalOpenMode = 'npc', npcRole: QuestNpcRole = 'quest', focusQuestId?: string | null): void {
     this.isOpen = true;
     this.openMode = mode;
     this.npcRole = npcRole;
     this.categoryFilter = 'all';
-    if (focusQuestId) this.selectedQuestId = focusQuestId;
+    this.focusedQuestId = focusQuestId ?? null;
+    this.selectedQuestId = null;
+    this.userManuallySelected = false;
+    this.needsScrollToSelected = true;
     this.toastText = '';
     this.root.classList.remove('hidden');
     this.render();
@@ -151,6 +211,10 @@ export class QuestModal {
 
   close(): void {
     this.isOpen = false;
+    this.focusedQuestId = null;
+    this.selectedQuestId = null;
+    this.userManuallySelected = false;
+    this.needsScrollToSelected = false;
     this.root.classList.add('hidden');
   }
 
@@ -226,27 +290,22 @@ export class QuestModal {
       return true;
     });
 
-    const statusOrder: Record<QuestRuntimeState['status'], number> = {
-      ready: 0,
-      active: 1,
-      available: 2,
-      locked: 3,
-      completed_today: 4,
-      completed: 5,
-    };
     const typeOrder: Record<QuestType, number> = { main: 0, side: 1, daily: 2 };
 
     const sorted = [...filtered].sort((a, b) => {
-      const sDiff = statusOrder[a.state.status] - statusOrder[b.state.status];
+      const sDiff = QUEST_STATUS_PRIORITY[a.state.status] - QUEST_STATUS_PRIORITY[b.state.status];
       if (sDiff !== 0) return sDiff;
       const tDiff = typeOrder[a.def.type] - typeOrder[b.def.type];
       if (tDiff !== 0) return tDiff;
       return a.def.unlockLevel - b.def.unlockLevel;
     });
 
-    if (!this.selectedQuestId || !sorted.some((q) => q.def.id === this.selectedQuestId)) {
-      this.selectedQuestId = sorted[0]?.def.id ?? null;
-    }
+    this.selectedQuestId = resolveFocusedQuestId(
+      sorted,
+      this.focusedQuestId,
+      this.selectedQuestId,
+      this.userManuallySelected,
+    );
 
     const trackedId = this.quests.getTrackedQuest()?.def.id ?? null;
     this.listEl.innerHTML = '';
@@ -304,11 +363,21 @@ export class QuestModal {
         </span>
       `;
       card.addEventListener('click', () => {
+        this.focusedQuestId = null;
         this.selectedQuestId = def.id;
+        this.userManuallySelected = true;
         this.setToast('', false);
         this.render();
       });
       this.listEl.appendChild(card);
+    }
+
+    if (this.needsScrollToSelected && this.selectedQuestId) {
+      this.needsScrollToSelected = false;
+      const activeCard = this.listEl.querySelector<HTMLElement>(
+        `.quest-list-card[data-quest-id="${this.selectedQuestId}"]`,
+      );
+      activeCard?.scrollIntoView({ block: 'nearest' });
     }
 
     const selectedEntry = sorted.find((q) => q.def.id === this.selectedQuestId) ?? null;
@@ -494,6 +563,12 @@ export class QuestModal {
 
     this.detailEl.querySelector('#q-btn-claim')?.addEventListener('click', () => {
       const res = this.callbacks.onClaimQuest(def.id);
+      if (res.ok) {
+        this.focusedQuestId = null;
+        this.selectedQuestId = null;
+        this.userManuallySelected = false;
+        this.needsScrollToSelected = true;
+      }
       this.setToast(res.message, !res.ok);
       this.render();
     });

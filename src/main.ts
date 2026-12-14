@@ -36,6 +36,7 @@ import { AutoNavigationSystem } from './systems/AutoNavigationSystem';
 import { AutoCombatSystem } from './systems/AutoCombatSystem';
 import {
   QuestSystem,
+  type QuestClaimResult,
   type QuestDefinition,
   type QuestUpdateNotice,
 } from './systems/QuestSystem';
@@ -305,8 +306,11 @@ class HD2DActionRPG {
           this.audio.playForgeSuccess();
           this.syncStatsFromProgression(false);
           this.hud.showBannerToast(res.message, 'gold', 2.2);
+          const syncRes = this.quests.onSkillUpgraded();
+          this.handleSkillQuestSync(syncRes);
           if (this.equipmentModal.openState) this.equipmentModal.render();
           if (this.inventoryModal.openState) this.inventoryModal.render();
+          if (this.questModal.openState) this.questModal.render();
         } else {
           this.audio.playDenied();
         }
@@ -347,6 +351,27 @@ class HD2DActionRPG {
               style: 'loot-gold',
             });
           }
+        } else {
+          this.audio.playDenied();
+        }
+        return res;
+      },
+      onSellBatch: (uids) => {
+        const res = this.progression.sellInventorySlots(uids);
+        if (res.ok) {
+          this.audio.playCoins();
+          if (res.goldEarned) {
+            this.hud.showBannerToast(res.message, 'gold', 2.5);
+            if (this.player) {
+              this.hud.spawnFloatingNumber({
+                worldPos: this.player.position.clone().add(new THREE.Vector3(0, this.player.height + 0.4, 0)),
+                text: `+${res.goldEarned} Gold`,
+                style: 'loot-gold',
+              });
+            }
+          }
+          if (this.inventoryModal.openState) this.inventoryModal.render();
+          if (this.equipmentModal.openState) this.equipmentModal.render();
         } else {
           this.audio.playDenied();
         }
@@ -547,6 +572,7 @@ class HD2DActionRPG {
       this.spawnPlayerFromProgression();
       this.enterZoneImmediate(savedZone.x, savedZone.y, undefined, false);
       this.quests.syncAutoUnlockMainQuests(this.progression.character.level, true);
+      this.quests.syncSkillAndLevelObjectives(true);
       this.hud.setGameplayVisible(true);
     } else {
       this.inCharacterSelect = true;
@@ -789,9 +815,38 @@ class HD2DActionRPG {
       : `LEVEL ${levelUp.newLevel} REACHED! ${spText} · HP & MP RESTORED`;
     this.hud.showBannerToast(banner, 'gold', 3.8);
 
+    this.quests.syncAutoUnlockMainQuests(levelUp.newLevel, true);
+    const skillQuestSync = this.quests.onCharacterLevelChanged();
+    this.handleSkillQuestSync(skillQuestSync);
+
     if (this.skillsModal.openState) this.skillsModal.render();
     if (this.equipmentModal.openState) this.equipmentModal.render();
     if (this.inventoryModal.openState) this.inventoryModal.render();
+    if (this.questModal.openState) this.questModal.render();
+  }
+
+  private handleSkillQuestSync(sync: {
+    notices: QuestUpdateNotice[];
+    autoClaimed: QuestClaimResult[];
+  }): void {
+    if (sync.notices.length > 0) {
+      this.notifyQuestUpdates(sync.notices);
+    }
+    for (const claimed of sync.autoClaimed) {
+      if (!claimed.ok) continue;
+      this.audio.playQuestFanfare();
+      this.syncStatsFromProgression(Boolean(claimed.levelUp));
+      this.hud.showBannerToast(claimed.message, 'gold', 3.6);
+      if (claimed.levelUp) {
+        this.handleLevelUp(claimed.levelUp);
+      }
+      if (claimed.newlyUnlockedMain && claimed.newlyUnlockedMain.length > 0) {
+        window.setTimeout(() => this.announceUnlockedMainQuests(claimed.newlyUnlockedMain!), 1200);
+      }
+      if (this.skillsModal.openState) this.skillsModal.render();
+      if (this.inventoryModal.openState) this.inventoryModal.render();
+      if (this.questModal.openState) this.questModal.render();
+    }
   }
 
   private handleEnemyKilled(enemy: Enemy): void {
@@ -1176,7 +1231,7 @@ class HD2DActionRPG {
     return closest;
   }
 
-  private openNPCModal(npc: WorldNPC): void {
+  private openNPCModal(npc: WorldNPC, focusedQuestId?: string | null): void {
     if (this.inCharacterSelect || this.playerDefeated) return;
     if (this.player) {
       npc.faceToward(this.player.position);
@@ -1188,15 +1243,19 @@ class HD2DActionRPG {
     // Advance any active `talk_npc` objective immediately when speaking to this NPC
     const talkNotices = this.quests.onTalkToNpc(npc.role);
     this.notifyQuestUpdates(talkNotices);
+    const focusId = focusedQuestId ?? talkNotices[0]?.questId ?? null;
 
     if (npc.role === 'quest') {
-      this.questModal.open('npc', 'quest', talkNotices[0]?.questId);
+      this.questModal.open('npc', 'quest', focusId);
     } else {
       const markerAfterTalk = this.quests.getNpcMarkerState(npc.role);
       const shouldShowDialogue =
-        talkNotices.length > 0 || markerAfterTalk === 'claim' || markerAfterTalk === 'available';
+        Boolean(focusedQuestId) ||
+        talkNotices.length > 0 ||
+        markerAfterTalk === 'claim' ||
+        markerAfterTalk === 'available';
       if (shouldShowDialogue) {
-        this.questModal.open('npc', npc.role, talkNotices[0]?.questId);
+        this.questModal.open('npc', npc.role, focusId);
       } else if (npc.role === 'merchant') {
         this.shopModal.open('buy');
       } else {
@@ -1242,7 +1301,26 @@ class HD2DActionRPG {
     }
 
     if (showBanner) {
-      this.hud.showZoneEntryBanner(zone.name, zone.levelRange, zone.subtitle);
+      const rangeWithCp =
+        !zone.isSafeZone && zone.recommendedCp > 0
+          ? `${zone.levelRange} · Rec. CP ${zone.recommendedCp.toLocaleString()}`
+          : zone.levelRange;
+      this.hud.showZoneEntryBanner(zone.name, rangeWithCp, zone.subtitle);
+    }
+
+    // High-Danger Zone Warning when player is >= 5 levels below zone minLevel or < 65% Recommended CP
+    if (!zone.isSafeZone && this.player) {
+      const playerCp = this.progression.computeCombatPower();
+      const severeUnderLevel = this.player.level <= zone.minLevel - 5;
+      const severeUnderCp = zone.recommendedCp > 0 && playerCp < zone.recommendedCp * 0.65;
+      if (severeUnderLevel || severeUnderCp) {
+        this.audio.playDenied();
+        this.hud.showBannerToast(
+          `⚠️ DANGER ZONE — Recommended Lv. ${zone.minLevel} (CP ${zone.recommendedCp.toLocaleString()}+)`,
+          'danger',
+          4.6,
+        );
+      }
     }
 
     // Seamless Multi-Zone Auto-Walk Handoff or Arrival
@@ -1363,14 +1441,24 @@ class HD2DActionRPG {
 
     // Track this quest on the HUD Mini-Tracker as well if active/ready
     const qState = this.quests.getQuestState(questId);
+    const qDef = this.quests.getQuestDef(questId);
     if (qState.status === 'active' || qState.status === 'ready') {
       this.quests.setTrackedQuest(questId);
+    }
+
+    // If the tracked quest's next incomplete objective is spending Skill Points, open Skills Modal directly!
+    if (qDef && qState.status === 'active') {
+      const nextObj = qDef.objectives.find((o) => (qState.progress[o.id] ?? 0) < o.target);
+      if (nextObj?.kind === 'upgrade_skill') {
+        this.openModalTab('skills');
+        return;
+      }
     }
 
     const res = this.autoNav.startQuestAutoNav(questId, this.quests, this.world, this.player.position);
     if (res.immediateInteractRole) {
       const npc = this.npcs.find((n) => n.role === res.immediateInteractRole);
-      if (npc) this.openNPCModal(npc);
+      if (npc) this.openNPCModal(npc, questId);
       return;
     }
     if (res.ok) {
@@ -1550,19 +1638,24 @@ class HD2DActionRPG {
           this.combat.handlePlayerAction(act, this.enemies, this.world);
         }
 
-        // Auto-Interact immediately when Auto-Walk reaches target NPC
+        // Auto-Interact immediately when Auto-Walk reaches target NPC (focusing the clicked quest!)
         if (navStep.arrivedNpcRole && !uiOpen) {
           const targetNpc = this.npcs.find((n) => n.role === navStep.arrivedNpcRole);
           if (targetNpc) {
-            this.openNPCModal(targetNpc);
+            this.openNPCModal(targetNpc, navStep.arrivedQuestId);
           }
         }
 
-        // 2. Update Enemies & Status Ticks (targeting only the single player!)
+        // 2. Update Enemies & Status Ticks (targeting only the single player + social aggro & boids surround!)
         const playerArr = [this.player];
         for (const enemy of [...this.enemies]) {
           if (!enemy.alive) continue;
-          const enemyAtk = enemy.updateEnemy(simDt, playerArr, this.engine.camera, this.world);
+          const enemyAtk = enemy.updateEnemy(simDt, playerArr, this.engine.camera, this.world, this.enemies);
+          if (enemy.isBoss && enemy.consumeHeavyTelegraphNotice()) {
+            if (this.autoCombat.isEnabled || this.autoNav.isAutoHunting) {
+              this.hud.showBannerToast('⚠️ Boss Heavy Attack! Dodge manually!', 'danger', 2.4);
+            }
+          }
           if (enemyAtk) {
             this.combat.handleEnemyAttack(enemyAtk, this.player);
           }

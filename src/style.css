@@ -7400,10 +7400,48 @@ body,
 .shop-sell-hint {
   font-size: 11px;
   color: #ccb286;
+  margin-right: auto;
 }
 
 .shop-sell-hint b {
   color: #ffe494;
+}
+
+.shop-sell-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.shop-quick-sel-btn {
+  padding: 4px 9px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(96, 62, 26, 0.92), rgba(56, 34, 14, 0.95));
+  border: 1px solid rgba(235, 188, 92, 0.65);
+  color: #fff2cb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.shop-quick-sel-btn:hover:not(:disabled) {
+  border-color: #ffe89e;
+  filter: brightness(1.14);
+}
+
+.shop-quick-sel-btn.is-clear {
+  background: rgba(48, 28, 18, 0.88);
+  border-color: rgba(216, 169, 86, 0.36);
+  color: #d8be92;
+}
+
+.shop-quick-sel-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .shop-slot {
@@ -7416,6 +7454,36 @@ body,
 
 .shop-slot.is-protected {
   opacity: 0.78;
+}
+
+.shop-slot.is-batch-selected {
+  border-color: #ffd866 !important;
+  box-shadow:
+    0 0 0 1.5px rgba(255, 224, 114, 0.92),
+    0 0 12px rgba(255, 200, 72, 0.52),
+    inset 0 0 10px rgba(255, 210, 90, 0.24) !important;
+  background: linear-gradient(180deg, rgba(112, 74, 24, 0.48), rgba(44, 26, 12, 0.92));
+}
+
+.shop-check-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #ffe27a, #d89624);
+  border: 1px solid #fff6c8;
+  color: #241306;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  z-index: 4;
 }
 
 .shop-slot-price {
@@ -7487,6 +7555,94 @@ body,
 
 .shop-footer {
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shop-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.shop-batch-bar.hidden {
+  display: none;
+}
+
+.shop-batch-summary {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #f3dba4;
+  white-space: nowrap;
+}
+
+.shop-sell-selected-btn {
+  padding: 6px 13px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #54371d, #2f1d0e);
+  border: 1.5px solid rgba(216, 169, 86, 0.45);
+  color: #c8b08a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.shop-sell-selected-btn.has-selection {
+  background: linear-gradient(180deg, #b87a24, #7a4910);
+  border-color: #ffe58f;
+  color: #fff9e2;
+  box-shadow: 0 0 12px rgba(255, 206, 84, 0.42);
+}
+
+.shop-sell-selected-btn.has-selection:hover:not(:disabled) {
+  filter: brightness(1.12);
+  box-shadow: 0 0 16px rgba(255, 218, 104, 0.62);
+}
+
+.shop-sell-selected-btn.has-selection:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.shop-sell-selected-btn:disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@media (max-height: 460px), (max-width: 920px) {
+  .shop-toolbar {
+    padding: 6px 10px;
+    gap: 5px;
+  }
+
+  .shop-sell-hint {
+    font-size: 10px;
+  }
+
+  .shop-quick-sel-btn {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+
+  .shop-batch-bar {
+    gap: 6px;
+  }
+
+  .shop-batch-summary {
+    font-size: 10px;
+  }
+
+  .shop-sell-selected-btn {
+    padding: 5px 10px;
+    font-size: 10.5px;
+  }
 }
 
 /* 8. Blacksmith Forge Modal Specifics */
@@ -11620,4 +11776,161 @@ body,
   background: linear-gradient(180deg, #fff5b8 0%, #f2b42e 55%, #c77b10 100%);
   border-color: #fffbe0;
   box-shadow: 0 0 14px rgba(255, 214, 72, 0.72);
+}
+
+
+/* ============================================================================
+ * COMBAT POWER (CP), DANGER BANNERS, MISS/RESIST FLOATS & ENEMY LEVEL TAGS
+ * ==========================================================================*/
+.player-cp-pill {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(78, 52, 16, 0.92), rgba(36, 22, 8, 0.96));
+  border: 1px solid rgba(242, 194, 78, 0.72);
+  color: #ffe484;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hud-toast.toast-danger {
+  background: linear-gradient(180deg, rgba(126, 20, 26, 0.96), rgba(66, 10, 14, 0.98));
+  border-color: #ff5964;
+  color: #fff0f0;
+  box-shadow:
+    0 0 0 2px #1a0608,
+    0 0 24px rgba(255, 58, 72, 0.72),
+    inset 0 0 12px rgba(255, 92, 104, 0.28);
+}
+
+.float-miss,
+.float-resist {
+  color: #b8b2c4;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-shadow: 1px 1px 0 #120e18, -1px -1px 0 #120e18;
+  opacity: 0.9;
+}
+
+.minion-lvl-tag {
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.1;
+  margin-bottom: 2px;
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 0 0 4px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+
+.minion-lvl-tag.lvl-safe,
+.boss-lvl-pill.lvl-safe {
+  color: #8bf2a6;
+}
+
+.minion-lvl-tag.lvl-caution,
+.boss-lvl-pill.lvl-caution {
+  color: #ffcf5c;
+}
+
+.minion-lvl-tag.lvl-skull,
+.boss-lvl-pill.lvl-skull {
+  color: #ff4c5b;
+  text-shadow: 0 0 8px rgba(255, 52, 72, 0.85), 1px 1px 0 #000;
+}
+
+.wmap-tile-cp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  color: #f4d68c;
+  opacity: 0.92;
+}
+
+
+/* ============================================================================
+ * SKILL LEVEL VS CHARACTER LEVEL GUIDE BANNER & REQ PILLS (SKILLS MODAL)
+ * ==========================================================================*/
+.sk-guide-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 16px;
+  background: linear-gradient(90deg, rgba(64, 42, 16, 0.72), rgba(26, 20, 40, 0.84));
+  border-bottom: 1px solid rgba(217, 161, 52, 0.34);
+  font-size: 11px;
+  line-height: 1.32;
+  color: #dfd3b6;
+}
+
+.sk-guide-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: baseline;
+}
+
+.sk-guide-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffe278;
+  white-space: nowrap;
+}
+
+.sk-guide-text b {
+  color: #fff5d6;
+}
+
+.sk-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.sk-req-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.sk-req-pill.is-met {
+  background: rgba(24, 72, 44, 0.78);
+  border: 1px solid rgba(112, 224, 148, 0.55);
+  color: #9ff5b6;
+}
+
+.sk-req-pill.is-locked {
+  background: rgba(118, 28, 32, 0.82);
+  border: 1px solid rgba(255, 114, 118, 0.65);
+  color: #ffb8b8;
+}
+
+@media (max-width: 920px),
+(max-height: 540px) {
+  .sk-guide-banner {
+    padding: 5px 11px;
+    gap: 2px;
+    font-size: 9.5px;
+    line-height: 1.25;
+  }
+
+  .sk-guide-key {
+    font-size: 9px;
+  }
+
+  .sk-req-pill {
+    font-size: 8.5px;
+    padding: 1px 5px;
+  }
 }

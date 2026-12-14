@@ -79,6 +79,8 @@ export interface ZoneDefinition {
   levelRange: string;
   minLevel: number;
   maxLevel: number;
+  /** Recommended Combat Power (CP) for comfortable on-level farming */
+  recommendedCp: number;
   /** Half-extent of the square map (65 => 130x130 Town, 70 => 140x140 Hunting Zone) */
   halfSize: number;
   isSafeZone: boolean;
@@ -113,6 +115,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
     levelRange: 'Safe Zone',
     minLevel: 0,
     maxLevel: 0,
+    recommendedCp: 0,
     halfSize: 65,
     isSafeZone: true,
     hasBoss: false,
@@ -132,7 +135,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
         targetX: 0,
         targetY: -1,
         label: '↑ Emerald Meadow',
-        subLabel: 'Lv. 1–10',
+        subLabel: 'Lv. 1–10 · Rec. CP 450',
         color: 0x56f098,
       },
       {
@@ -140,7 +143,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
         targetX: 1,
         targetY: 0,
         label: '→ Whispering Woods',
-        subLabel: 'Lv. 11–20',
+        subLabel: 'Lv. 11–20 · Rec. CP 1,650',
         color: 0x62d9ff,
       },
       {
@@ -148,7 +151,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
         targetX: 0,
         targetY: 1,
         label: '↓ Crimson Ruins',
-        subLabel: 'Lv. 21–30 · Boss',
+        subLabel: 'Lv. 21–30 · Rec. CP 3,400 · Boss',
         color: 0xff6259,
       },
       {
@@ -156,7 +159,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
         targetX: -1,
         targetY: 0,
         label: '← Misty Highlands',
-        subLabel: 'Lv. 31–40 · Boss',
+        subLabel: 'Lv. 31–40 · Rec. CP 5,800 · Boss',
         color: 0xc27bff,
       },
     ],
@@ -170,6 +173,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
     levelRange: 'Lv. 1–10',
     minLevel: 1,
     maxLevel: 10,
+    recommendedCp: 450,
     halfSize: 70,
     isSafeZone: false,
     hasBoss: false,
@@ -203,6 +207,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
     levelRange: 'Lv. 11–20',
     minLevel: 11,
     maxLevel: 20,
+    recommendedCp: 1650,
     halfSize: 70,
     isSafeZone: false,
     hasBoss: false,
@@ -236,6 +241,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
     levelRange: 'Lv. 21–30',
     minLevel: 21,
     maxLevel: 30,
+    recommendedCp: 3400,
     halfSize: 70,
     isSafeZone: false,
     hasBoss: true,
@@ -269,6 +275,7 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
     levelRange: 'Lv. 31–40',
     minLevel: 31,
     maxLevel: 40,
+    recommendedCp: 5800,
     halfSize: 70,
     isSafeZone: false,
     hasBoss: true,
