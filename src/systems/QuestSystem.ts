@@ -478,6 +478,72 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
     rewardGold: 1000,
     rewardItems: [{ classGearTier: 'epic', quantity: 1 }],
   },
+  {
+    id: 'side_caldera_expedition',
+    type: 'side',
+    title: 'Into the Obsidian Caldera',
+    unlockLevel: 35,
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'A volcanic rift has opened south of Misty Highlands. Venture into Obsidian Caldera (Lv. 41–50) and defeat 6 volcanic monsters (Ash Stalkers, Magma Golems, or Cinder Wraiths).',
+    dialoguePrompt:
+      '"Beyond the southern edge of Misty Highlands lies the Obsidian Caldera. Only our strongest heroes dare face the volcanic fiends within."',
+    objectives: [
+      {
+        id: 'enter_caldera',
+        label: 'Enter Obsidian Caldera (Lv. 41–50)',
+        kind: 'visit_zone',
+        targetZoneKey: '-1,1',
+        target: 1,
+        mapZoneKey: '-1,1',
+      },
+      {
+        id: 'kill_caldera_mobs',
+        label: 'Defeat Obsidian Caldera Monsters',
+        kind: 'kill',
+        targetZoneKey: '-1,1',
+        target: 6,
+        mapZoneKey: '-1,1',
+      },
+    ],
+    rewardExp: 2400,
+    rewardGold: 1600,
+    rewardItems: [
+      { itemId: 'iron_ingot', quantity: 5 },
+      { itemId: 'greater_health_potion', quantity: 4 },
+    ],
+  },
+  {
+    id: 'side_ignis_overlord',
+    type: 'side',
+    title: 'Slayer of the Ignis Overlord',
+    unlockLevel: 41,
+    prereqQuestId: 'side_caldera_expedition',
+    giverRole: 'quest',
+    giverName: 'Elder Kael',
+    description:
+      'The Ignis Overlord (Lv. 50) rules the northern volcanic crater of Obsidian Caldera. Dodge its Magma Eruption and Inferno Cleave telegraphs manually and vanquish the demon knight!',
+    dialoguePrompt:
+      '"The Ignis Overlord commands the heart of the caldera. Auto-Battle will not save you from its molten wrath—read its red warning zones and strike true!"',
+    objectives: [
+      {
+        id: 'defeat_ignis_overlord',
+        label: 'Defeat Ignis Overlord (Lv. 50 Boss)',
+        kind: 'kill',
+        requireBoss: true,
+        targetZoneKey: '-1,1',
+        target: 1,
+        mapZoneKey: '-1,1',
+      },
+    ],
+    rewardExp: 5500,
+    rewardGold: 3500,
+    rewardItems: [
+      { itemId: 'ignis_overlord_crown', quantity: 1 },
+      { itemId: 'mana_herb', quantity: 5 },
+    ],
+  },
 
   // ============================================================================
   // 3. DAILY QUESTS (ONLY REPEATABLE CATEGORY — RESETS ONCE PER LOCAL DAY)

@@ -24,7 +24,7 @@ import type { TownFountain } from './TownFountain';
 import { pixelTextureFactory } from './PixelTextureFactory';
 
 export type PortalDirection = 'north' | 'east' | 'south' | 'west';
-export type ZoneTheme = 'town' | 'meadow' | 'woods' | 'crimson' | 'highlands';
+export type ZoneTheme = 'town' | 'meadow' | 'woods' | 'crimson' | 'highlands' | 'caldera';
 
 export interface CircleObstacle {
   x: number;
@@ -86,7 +86,7 @@ export interface ZoneDefinition {
   halfSize: number;
   isSafeZone: boolean;
   hasBoss: boolean;
-  zoneTier: 0 | 1 | 2 | 3 | 4;
+  zoneTier: 0 | 1 | 2 | 3 | 4 | 5;
   theme: ZoneTheme;
   mapAccent: string;
   monsterPreview: string[];
@@ -298,6 +298,48 @@ export const ZONE_CATALOG: Record<string, ZoneDefinition> = {
         subLabel: 'Safe Zone',
         color: 0xffe06b,
       },
+      {
+        direction: 'south',
+        targetX: -1,
+        targetY: 1,
+        label: '↓ Obsidian Caldera',
+        subLabel: 'Lv. 41–50 · Rec. CP 8,600 · Boss',
+        color: 0xff5a2a,
+      },
+    ],
+  },
+  '-1,1': {
+    gridX: -1,
+    gridY: 1,
+    key: '-1,1',
+    name: 'Obsidian Caldera',
+    subtitle: 'Volcanic Abyss & Magma Crater (140×140)',
+    levelRange: 'Lv. 41–50',
+    minLevel: 41,
+    maxLevel: 50,
+    recommendedCp: 8600,
+    halfSize: 70,
+    isSafeZone: false,
+    hasBoss: true,
+    zoneTier: 5,
+    theme: 'caldera',
+    mapAccent: '#ff5a2a',
+    monsterPreview: [
+      'Ash Stalker (Lv. 42 · Volcanic Hound)',
+      'Magma Golem (Lv. 45 · Molten Slam)',
+      'Cinder Wraith (Lv. 48 · Flame Censer)',
+      'Ignis Overlord (Lv. 50 · Zone Boss)',
+    ],
+    dropPreview: ['Endgame Gold · Obsidian & Ignis Epic/Legend Gear · Enhancement Stones'],
+    portals: [
+      {
+        direction: 'north',
+        targetX: -1,
+        targetY: 0,
+        label: '↑ Misty Highlands',
+        subLabel: 'Lv. 31–40 · Crystal Peaks',
+        color: 0xb478ff,
+      },
     ],
   },
 };
@@ -309,7 +351,7 @@ export const WORLD_GRID_CELLS: readonly WorldGridCell[] = [
   { gridX: -1, gridY: 0, key: '-1,0', zone: ZONE_CATALOG['-1,0'] },
   { gridX: 0, gridY: 0, key: '0,0', zone: ZONE_CATALOG['0,0'] },
   { gridX: 1, gridY: 0, key: '1,0', zone: ZONE_CATALOG['1,0'] },
-  { gridX: -1, gridY: 1, key: '-1,1', zone: null, lockedTitle: 'Ashen Canyon' },
+  { gridX: -1, gridY: 1, key: '-1,1', zone: ZONE_CATALOG['-1,1'] },
   { gridX: 0, gridY: 1, key: '0,1', zone: ZONE_CATALOG['0,1'] },
   { gridX: 1, gridY: 1, key: '1,1', zone: null, lockedTitle: 'Sunken Citadel' },
 ];
@@ -536,6 +578,8 @@ export class WorldManager {
       this.buildWhisperingWoods(zg);
     } else if (zone.theme === 'crimson') {
       this.buildCrimsonRuins(zg);
+    } else if (zone.theme === 'caldera') {
+      this.buildObsidianCaldera(zg);
     } else {
       this.buildMistyHighlands(zg);
     }
@@ -1297,7 +1341,8 @@ export class WorldManager {
     this.addCliffBlocks(zg, [
       [-73.5, 4.2, 0, 7, 8.4, 150],
       [0, 3.8, -73.5, 152, 7.6, 7],
-      [0, 3.6, 73.5, 152, 7.2, 7],
+      [-41, 3.6, 73.5, 68, 7.2, 7],
+      [41, 3.6, 73.5, 68, 7.2, 7],
     ]);
 
     this.addInstancedTrees(
@@ -1316,6 +1361,276 @@ export class WorldManager {
       24,
       62,
       (x, z) => Math.hypot(x + 18, z) < 23,
+      'highland-crag',
+    );
+  }
+
+  // ============================================================================
+  // (-1, 1) OBSIDIAN CALDERA — 140×140 LV. 41-50 VOLCANIC ENDGAME BOSS ZONE
+  // ============================================================================
+  private createVolcanicBasaltTexture(): THREE.CanvasTexture {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d')!;
+
+    // Muted dark charcoal-slate volcanic basalt base (keeps bright combat VFX & sprites super readable)
+    ctx.fillStyle = '#1b181f';
+    ctx.fillRect(0, 0, size, size);
+
+    const rand = makeSeededRand(4150);
+    // Subtle basalt slab variation
+    for (let i = 0; i < 420; i++) {
+      const x = Math.floor(rand() * size);
+      const y = Math.floor(rand() * size);
+      const w = 4 + Math.floor(rand() * 14);
+      const h = 4 + Math.floor(rand() * 14);
+      const shade = 24 + Math.floor(rand() * 16);
+      ctx.fillStyle = `rgb(${shade + 2}, ${shade}, ${shade + 5})`;
+      ctx.fillRect(x, y, w, h);
+    }
+
+    // Subtle dark cracks + faint muted magma veins (never blinding neon)
+    ctx.lineWidth = 2;
+    for (let c = 0; c < 14; c++) {
+      let cx = rand() * size;
+      let cy = rand() * size;
+      ctx.strokeStyle = c < 5 ? 'rgba(176, 62, 22, 0.42)' : 'rgba(10, 8, 12, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      for (let s = 0; s < 5; s++) {
+        cx += (rand() - 0.5) * 38;
+        cy += (rand() - 0.5) * 38;
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(36, 36);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    return tex;
+  }
+
+  private buildObsidianCaldera(zg: THREE.Group): void {
+    const basaltTex = this.createVolcanicBasaltTexture();
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: basaltTex,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    zg.add(ground);
+
+    // Volcanic ash trail from North Portal (0, -62) curving south & west into the Northern Caldera Boss Arena (-22, -18)
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [0, -62],
+        [4, -40],
+        [-2, -20],
+        [-22, -18],
+      ],
+      6.6,
+      'dirt-path',
+      { tintHex: '#4f4348', tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
+    );
+    this.addWindingRoadRibbon(
+      zg,
+      [
+        [4, -40],
+        [14, -8],
+        [8, 22],
+        [-14, 38],
+      ],
+      6.0,
+      'dirt-path',
+      { tintHex: '#463b40', tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
+    );
+
+    // Dedicated Northern Caldera Boss Arena at (-22, -18) for Ignis Overlord (Lv. 50)
+    const arenaMat = new THREE.MeshStandardMaterial({
+      color: '#2c2228',
+      roughness: 0.9,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const bossCrater = new THREE.Mesh(new THREE.CircleGeometry(18.5, 32), arenaMat);
+    bossCrater.rotation.x = -Math.PI / 2;
+    bossCrater.position.set(-22, 0.015, -18);
+    bossCrater.receiveShadow = true;
+    bossCrater.renderOrder = 3;
+    zg.add(bossCrater);
+
+    this.arcaneRingMat = new THREE.MeshBasicMaterial({
+      map: this.assets.vfx.arcaneCircle,
+      color: '#ff5222',
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    const bossRing = new THREE.Mesh(new THREE.PlaneGeometry(23, 23), this.arcaneRingMat);
+    bossRing.rotation.x = -Math.PI / 2;
+    bossRing.position.set(-22, 0.03, -18);
+    bossRing.renderOrder = 4;
+    zg.add(bossRing);
+
+    // 1. Caldera Archways (Blender GLB) — Zone Entry & Boss Arena Gateway (walkable 4.8m center span)
+    const arches: Array<{ x: number; z: number; rotY: number; label: string }> = [
+      { x: 0, z: -48, rotY: 0, label: 'Caldera Gate' },
+      { x: -4, z: -18, rotY: Math.PI / 2, label: 'Ignis Arena Gate' },
+    ];
+    for (const a of arches) {
+      zg.add(
+        modelLoader.spawn(GAME_MODEL_PATHS.calderaArch, {
+          x: a.x,
+          y: 0,
+          z: a.z,
+          rotY: a.rotY,
+        }),
+      );
+      const isRotatedZ = Math.abs(Math.sin(a.rotY)) > 0.7;
+      if (isRotatedZ) {
+        this.boxObstacles.push(
+          { minX: a.x - 1.15, maxX: a.x + 1.15, minZ: a.z - 3.95, maxZ: a.z - 2.15 },
+          { minX: a.x - 1.15, maxX: a.x + 1.15, minZ: a.z + 2.15, maxZ: a.z + 3.95 },
+        );
+      } else {
+        this.boxObstacles.push(
+          { minX: a.x - 3.95, maxX: a.x - 2.15, minZ: a.z - 1.15, maxZ: a.z + 1.15 },
+          { minX: a.x + 2.15, maxX: a.x + 3.95, minZ: a.z - 1.15, maxZ: a.z + 1.15 },
+        );
+      }
+      this.minimapBuildings.push({
+        x: a.x,
+        z: a.z,
+        w: isRotatedZ ? 2.3 : 7.8,
+        d: isRotatedZ ? 7.8 : 2.3,
+        color: '#a3442a',
+        label: a.label,
+      });
+    }
+
+    // 2. Obsidian Obelisks (Blender GLB) ringing the Ignis Boss Caldera & volcanic ridges
+    const obelisks: Array<{ x: number; z: number; scale: number }> = [
+      { x: -37, z: -31, scale: 1.08 },
+      { x: -37, z: -5, scale: 1.08 },
+      { x: -8, z: -32, scale: 1.0 },
+      { x: -8, z: -4, scale: 1.0 },
+      { x: 26, z: -26, scale: 1.05 },
+      { x: 28, z: 24, scale: 1.05 },
+    ];
+    for (const ob of obelisks) {
+      const rotY = Math.atan2(-22 - ob.x, -18 - ob.z);
+      zg.add(
+        modelLoader.spawn(GAME_MODEL_PATHS.obsidianObelisk, {
+          x: ob.x,
+          y: 0,
+          z: ob.z,
+          rotY,
+          scale: ob.scale,
+        }),
+      );
+      this.obstacles.push({ x: ob.x, z: ob.z, radius: 1.38 * ob.scale });
+    }
+
+    // 3. Magma Crystal Spires (Blender GLB) + warm lava-fissure point lights
+    const crystalSpots: Array<[number, number, number]> = [
+      [-46, 18, 1.15],
+      [-34, 34, 1.05],
+      [-14, 24, 0.95],
+      [6, 12, 1.0],
+      [22, -4, 1.1],
+      [38, -14, 1.2],
+      [42, 14, 1.1],
+      [18, 40, 1.05],
+      [-2, 46, 1.15],
+      [-44, -42, 1.2],
+    ];
+    crystalSpots.forEach(([cx, cz, sc], idx) => {
+      zg.add(
+        modelLoader.spawn(GAME_MODEL_PATHS.magmaCrystal, {
+          x: cx,
+          y: 0,
+          z: cz,
+          rotY: idx * 1.15,
+          scale: sc,
+        }),
+      );
+      this.obstacles.push({ x: cx, z: cz, radius: 1.25 * sc });
+
+      // Subtle warm crimson-orange point light on key fissures (capped for mobile FPS)
+      if (idx < 4) {
+        const light = new THREE.PointLight('#ff5a22', 2.4, 16, 1.6);
+        light.position.set(cx, 1.8, cz);
+        zg.add(light);
+      }
+    });
+
+    // Warm crimson point light illuminating Ignis Overlord's Northern Caldera Crater
+    const bossGlow = new THREE.PointLight('#ff461a', 3.2, 26, 1.4);
+    bossGlow.position.set(-22, 3.2, -18);
+    zg.add(bossGlow);
+
+    // Rising glowing ember particles across the Obsidian Caldera
+    const emberCount = 110;
+    const emberPos = new Float32Array(emberCount * 3);
+    const emberBase = new Float32Array(emberCount * 3);
+    const eRand = makeSeededRand(9415);
+    for (let i = 0; i < emberCount; i++) {
+      const ex = (eRand() - 0.5) * 124;
+      const ey = 0.25 + eRand() * 6.5;
+      const ez = (eRand() - 0.5) * 124;
+      emberPos[i * 3] = ex;
+      emberPos[i * 3 + 1] = ey;
+      emberPos[i * 3 + 2] = ez;
+      emberBase[i * 3] = ex;
+      emberBase[i * 3 + 1] = ey;
+      emberBase[i * 3 + 2] = ez;
+    }
+    const emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+    const emberMat = new THREE.PointsMaterial({
+      color: '#ff7a33',
+      size: 0.28,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const emberPts = new THREE.Points(emberGeo, emberMat);
+    zg.add(emberPts);
+    this.animParticles.push({ pts: emberPts, basePositions: emberBase, kind: 'ember' });
+
+    // Perimeter volcanic obsidian cliffs (South, West, East + split North around portal)
+    this.addCliffBlocks(zg, [
+      [-41, 4.4, -73.5, 68, 8.8, 7],
+      [41, 4.4, -73.5, 68, 8.8, 7],
+      [0, 4.4, 73.5, 152, 8.8, 7],
+      [-73.5, 4.4, 0, 7, 8.8, 150],
+      [73.5, 4.4, 0, 7, 8.8, 150],
+    ]);
+
+    this.addInstancedBoulders(
+      zg,
+      24,
+      9451,
+      24,
+      62,
+      (x, z) => Math.hypot(x + 22, z + 18) < 22 || (Math.abs(x) < 10 && z < -30),
       'highland-crag',
     );
   }

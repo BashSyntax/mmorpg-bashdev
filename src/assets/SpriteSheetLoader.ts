@@ -255,7 +255,6 @@ export async function loadSpriteSheet(
   url: string,
   options: SpriteSheetOptions & { skipHeadProbe?: boolean } = {},
 ): Promise<SpriteSheetAsset | null> {
-  const cols = options.cols ?? 4;
   const rows = options.rows ?? 8;
 
   try {
@@ -272,7 +271,6 @@ export async function loadSpriteSheet(
 
     const loader = options.manager ? new THREE.TextureLoader(options.manager) : sharedTextureLoader;
     const texture = await loader.loadAsync(url);
-    configureGridTexture(texture, cols, rows);
 
     const img = texture.image as (HTMLImageElement & { width?: number; height?: number }) | undefined;
     const width = img?.width ?? 0;
@@ -282,13 +280,25 @@ export async function loadSpriteSheet(
       return null;
     }
 
-    const metrics = img ? measureSpriteCellPadding(img, cols, rows) : { bottomPadRatio: 0.04, visibleHeightRatio: 0.88 };
+    // Auto-detect square-cell column count (supports both 4-col and 6-col 8-direction sheets seamlessly!)
+    const inferredCols = Math.round(width / Math.max(1, height / rows));
+    const resolvedCols =
+      options.cols !== undefined
+        ? options.cols
+        : inferredCols === 4 || inferredCols === 6 || inferredCols === 8
+          ? inferredCols
+          : 4;
+    configureGridTexture(texture, resolvedCols, rows);
+
+    const metrics = img
+      ? measureSpriteCellPadding(img, resolvedCols, rows)
+      : { bottomPadRatio: 0.04, visibleHeightRatio: 0.88 };
 
     return {
       texture,
-      cols,
+      cols: resolvedCols,
       rows,
-      frameWidth: width / cols,
+      frameWidth: width / resolvedCols,
       frameHeight: height / rows,
       source: 'png',
       bottomPadRatio: metrics.bottomPadRatio,
@@ -334,8 +344,10 @@ export async function loadCharacterAtlasSet(
 
   const results = await Promise.all(
     ALL_SPRITE_MOTIONS.map(async (motion) => {
+      const defaultAliases = motion === 'hurt' ? ['hit.png'] : [];
       const candidates = [
         `${motion}.png`,
+        ...defaultAliases,
         ...(options?.motionFileCandidates?.[motion] ?? []),
       ];
       for (const fileName of candidates) {
@@ -344,7 +356,6 @@ export async function loadCharacterAtlasSet(
         }
         const url = `/sprites/${encodeURIComponent(characterKey)}/${encodeURIComponent(fileName)}`;
         const asset = await loadSpriteSheet(url, {
-          cols: 4,
           rows: 8,
           ...options,
           skipHeadProbe: folderFileSet !== null,

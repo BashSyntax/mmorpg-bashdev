@@ -7,6 +7,9 @@ export const GAME_MODEL_PATHS = {
   highlandShrine: '/models/zone31_40/highland-shrine.glb',
   highlandWatchtower: '/models/zone31_40/highland-watchtower.glb',
   highlandSanctumArch: '/models/zone31_40/highland-sanctum-arch.glb',
+  obsidianObelisk: '/models/zone41_50/obsidian-obelisk.glb',
+  calderaArch: '/models/zone41_50/caldera-arch.glb',
+  magmaCrystal: '/models/zone41_50/magma-crystal.glb',
 } as const;
 
 export const ALL_GAME_MODEL_PATHS: readonly string[] = Object.values(GAME_MODEL_PATHS);

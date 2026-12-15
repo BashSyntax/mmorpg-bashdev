@@ -298,6 +298,53 @@ export const ZONE_ROSTERS: Record<string, ZoneSpawnEntry[]> = {
       },
     ],
   }),
+
+  // (-1, 1) Obsidian Caldera (Lv. 41-50 — VOLCANIC ENDGAME BOSS ZONE) — Entry from North Gate at (0, -58.5)
+  '-1,1': buildSpreadZone({
+    seed: 591559,
+    minSpacing: 9.6,
+    exclusions: [
+      [0, -58.5, 19], // North portal arrival safe zone
+      [-22, -18, 20], // Ignis Overlord Northern Caldera Boss Arena
+      [0, -48, 6.5], // Caldera Entry Archway
+      [-4, -18, 6.5], // Ignis Arena Archway
+    ],
+    boss: {
+      slotId: 'boss-ignis-overlord',
+      archetypeId: 'ignis_overlord',
+      level: 50,
+      pos: [-22, -18],
+    },
+    bands: [
+      {
+        prefix: 'caldera-stalker',
+        archetypeId: 'ash_stalker',
+        levels: [41, 42, 42, 42, 43, 43, 42, 43, 42],
+        minX: -48,
+        maxX: 48,
+        minZ: -40,
+        maxZ: -2,
+      },
+      {
+        prefix: 'caldera-golem',
+        archetypeId: 'magma_golem',
+        levels: [44, 45, 45, 45, 46, 46, 45, 46],
+        minX: -48,
+        maxX: 48,
+        minZ: 0,
+        maxZ: 30,
+      },
+      {
+        prefix: 'caldera-wraith',
+        archetypeId: 'cinder_wraith',
+        levels: [47, 48, 48, 48, 49, 49, 48, 49],
+        minX: -46,
+        maxX: 46,
+        minZ: 24,
+        maxZ: 50,
+      },
+    ],
+  }),
 };
 
 /**

@@ -100,6 +100,22 @@ const BOSS_LEGEND_POOL = [
   'heart_of_aetheria',
 ] as const;
 
+const CALDERA_GEAR_POOL = [
+  'obsidian_greatsword',
+  'ignis_caldera_blade',
+  'caldera_inferno_staff',
+  'ash_stalker_longbow',
+  'obsidian_plate_mail',
+  'magma_core_ring',
+] as const;
+
+const CALDERA_LEGEND_POOL = [
+  'ignis_overlord_crown',
+  'ignis_caldera_blade',
+  'aetheria_sovereign_blade',
+  'dragonfire_staff',
+] as const;
+
 const BOSS_TROPHY_POOL = ['orc_horn', 'gold_key'] as const;
 
 function pickRandom<T>(arr: readonly T[]): T {
@@ -267,44 +283,56 @@ export class LootSystem {
     const payloads: LootPayload[] = [];
 
     if (enemy.isBoss) {
-      // Zone Bosses: Orc Warlord (Lv. 30, tier 3) & Ancient Highland Guardian (Lv. 40, tier 4)
+      // Zone Bosses: Orc Warlord (tier 3), Ancient Highland Guardian (tier 4), Ignis Overlord (tier 5)
+      const isCalderaBoss = enemy.zoneTier >= 5;
       const isWorldBoss = enemy.zoneTier >= 4;
-      payloads.push({ kind: 'gold', amount: randInt(isWorldBoss ? 95 : 55, isWorldBoss ? 135 : 80) });
-      payloads.push({ kind: 'gold', amount: randInt(isWorldBoss ? 95 : 55, isWorldBoss ? 135 : 80) });
+      const goldBaseMin = isCalderaBoss ? 150 : isWorldBoss ? 95 : 55;
+      const goldBaseMax = isCalderaBoss ? 220 : isWorldBoss ? 135 : 80;
+      payloads.push({ kind: 'gold', amount: randInt(goldBaseMin, goldBaseMax) });
+      payloads.push({ kind: 'gold', amount: randInt(goldBaseMin, goldBaseMax) });
       payloads.push({
         kind: 'item',
         itemId: Math.random() < 0.55 ? 'greater_health_potion' : 'greater_mana_potion',
-        quantity: isWorldBoss ? 2 : 1,
+        quantity: isCalderaBoss ? 3 : isWorldBoss ? 2 : 1,
       });
       payloads.push({
         kind: 'item',
         itemId: Math.random() < 0.5 ? 'greater_mana_potion' : 'greater_health_potion',
-        quantity: isWorldBoss ? 2 : 1,
+        quantity: isCalderaBoss ? 3 : isWorldBoss ? 2 : 1,
       });
 
-      // Drop 1-2 Rare/Epic Gear pieces + strong chance at a Legend Mythic Weapon!
-      const firstGear = pickRandom(BOSS_GEAR_POOL);
+      // Drop 1-2 Rare/Epic Gear pieces + strong chance at a Legend Mythic Relic!
+      const gearPool = isCalderaBoss ? CALDERA_GEAR_POOL : BOSS_GEAR_POOL;
+      const legendPool = isCalderaBoss ? CALDERA_LEGEND_POOL : BOSS_LEGEND_POOL;
+      const firstGear = pickRandom(gearPool);
       payloads.push({ kind: 'item', itemId: firstGear, quantity: 1 });
-      if (Math.random() < (isWorldBoss ? 0.65 : 0.35)) {
-        payloads.push({ kind: 'item', itemId: pickRandom(BOSS_LEGEND_POOL), quantity: 1 });
+      if (Math.random() < (isCalderaBoss ? 0.8 : isWorldBoss ? 0.65 : 0.35)) {
+        payloads.push({ kind: 'item', itemId: pickRandom(legendPool), quantity: 1 });
       } else if (Math.random() < 0.55) {
-        const remaining = BOSS_GEAR_POOL.filter((id) => id !== firstGear);
+        const remaining = gearPool.filter((id) => id !== firstGear);
         payloads.push({ kind: 'item', itemId: pickRandom(remaining), quantity: 1 });
       }
       // Always drop an Epic trophy material or Rare vault key + reliable upgrade materials
       payloads.push({ kind: 'item', itemId: pickRandom(BOSS_TROPHY_POOL), quantity: 1 });
-      payloads.push({ kind: 'item', itemId: 'iron_ingot', quantity: randInt(isWorldBoss ? 2 : 1, isWorldBoss ? 3 : 2) });
+      payloads.push({
+        kind: 'item',
+        itemId: 'iron_ingot',
+        quantity: randInt(isCalderaBoss ? 3 : isWorldBoss ? 2 : 1, isCalderaBoss ? 5 : isWorldBoss ? 3 : 2),
+      });
       payloads.push({
         kind: 'item',
         itemId: Math.random() < 0.55 ? 'mana_herb' : 'beast_fang',
-        quantity: isWorldBoss ? 2 : 1,
+        quantity: isCalderaBoss ? 3 : isWorldBoss ? 2 : 1,
       });
     } else {
-      // Scale Gold, Potion tier, Material tier, and Gear rarity by monster zoneTier (1..4)
+      // Scale Gold, Potion tier, Material tier, and Gear rarity by monster zoneTier (1..5)
       const tier = enemy.zoneTier;
       const goldMin = 18 * tier;
       const goldMax = 34 * tier;
       payloads.push({ kind: 'gold', amount: randInt(goldMin, goldMax) });
+      if (tier >= 5 && Math.random() < 0.24) {
+        payloads.push({ kind: 'item', itemId: pickRandom(CALDERA_GEAR_POOL), quantity: 1 });
+      }
 
       // Guaranteed monster material drop (higher tiers bias toward Bone Fang & Glowing Blue Herb)
       const matPool =

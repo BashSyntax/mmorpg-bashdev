@@ -23,7 +23,11 @@ export type MonsterArchetypeId =
   | 'orc_warlord'
   | 'crystal_golem'
   | 'storm_wraith'
-  | 'ancient_highland_guardian';
+  | 'ancient_highland_guardian'
+  | 'ash_stalker'
+  | 'magma_golem'
+  | 'cinder_wraith'
+  | 'ignis_overlord';
 
 export type MonsterBehavior =
   | 'melee'
@@ -31,15 +35,16 @@ export type MonsterBehavior =
   | 'ranged'
   | 'tank-aoe'
   | 'boss-warlord'
-  | 'boss-guardian';
+  | 'boss-guardian'
+  | 'boss-ignis';
 
 export type EnemyProjectileKind = 'arrow' | 'poison' | 'fireball' | 'lightning';
 
 export interface MonsterArchetypeDef {
   id: MonsterArchetypeId;
   name: string;
-  zoneKey: '0,-1' | '1,0' | '0,1' | '-1,0';
-  zoneTier: 1 | 2 | 3 | 4;
+  zoneKey: '0,-1' | '1,0' | '0,1' | '-1,0' | '-1,1';
+  zoneTier: 1 | 2 | 3 | 4 | 5;
   minLevel: number;
   maxLevel: number;
   behavior: MonsterBehavior;
@@ -356,6 +361,86 @@ export const MONSTER_ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetypeDef>
     worldHeight: 5.0,
     radius: 1.55,
     spriteFolder: 'ancient-highland-guardian',
+  },
+
+  // === OBSIDIAN CALDERA (-1, 1) · LV. 41–50 (Endgame Volcanic Tier · ~8,600+ CP + Zone Boss) ===
+  ash_stalker: {
+    id: 'ash_stalker',
+    name: 'Ash Stalker',
+    zoneKey: '-1,1',
+    zoneTier: 5,
+    minLevel: 41,
+    maxLevel: 43,
+    behavior: 'charger',
+    maxHp: 11200,
+    maxBreak: 340,
+    def: 112,
+    attackDamage: 540,
+    moveSpeed: 5.1,
+    attackRange: 7.0,
+    expReward: 840,
+    worldHeight: 1.85,
+    radius: 0.68,
+    spriteFolder: 'ash-stalker',
+  },
+  magma_golem: {
+    id: 'magma_golem',
+    name: 'Magma Golem',
+    zoneKey: '-1,1',
+    zoneTier: 5,
+    minLevel: 44,
+    maxLevel: 46,
+    behavior: 'tank-aoe',
+    maxHp: 14800,
+    maxBreak: 410,
+    def: 148,
+    attackDamage: 610,
+    moveSpeed: 2.95,
+    attackRange: 3.45,
+    expReward: 980,
+    worldHeight: 3.25,
+    radius: 1.05,
+    spriteFolder: 'magma-golem',
+  },
+  cinder_wraith: {
+    id: 'cinder_wraith',
+    name: 'Cinder Wraith',
+    zoneKey: '-1,1',
+    zoneTier: 5,
+    minLevel: 47,
+    maxLevel: 49,
+    behavior: 'ranged',
+    projectileKind: 'fireball',
+    maxHp: 12600,
+    maxBreak: 320,
+    def: 108,
+    attackDamage: 640,
+    moveSpeed: 4.3,
+    attackRange: 13.0,
+    expReward: 1080,
+    worldHeight: 2.55,
+    radius: 0.68,
+    spriteFolder: 'cinder-wraith',
+  },
+  ignis_overlord: {
+    id: 'ignis_overlord',
+    name: 'Ignis Overlord',
+    zoneKey: '-1,1',
+    zoneTier: 5,
+    minLevel: 50,
+    maxLevel: 50,
+    behavior: 'boss-ignis',
+    isBoss: true,
+    maxHp: 88000,
+    maxBreak: 760,
+    def: 176,
+    attackDamage: 860,
+    moveSpeed: 3.6,
+    attackRange: 4.6,
+    expReward: 3800,
+    worldHeight: 5.2,
+    radius: 1.58,
+    spriteFolder: 'ignis-overlord',
   },
 };
 

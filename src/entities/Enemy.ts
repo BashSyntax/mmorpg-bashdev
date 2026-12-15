@@ -8,7 +8,7 @@ import {
   type MonsterBehavior,
 } from '../systems/EnemyRegistry';
 import type { WorldManager } from '../world/WorldManager';
-import { getCameraYaw } from './Direction8';
+import { getCameraYaw, resolveDirection8FromYaw } from './Direction8';
 import { Entity } from './Entity';
 
 export type EnemyKind = 'goblin' | 'minotaur';
@@ -59,7 +59,7 @@ export class Enemy extends Entity {
   public readonly behavior: MonsterBehavior;
   public readonly projectileKind?: EnemyProjectileKind;
   public readonly level: number;
-  public readonly zoneTier: 1 | 2 | 3 | 4;
+  public readonly zoneTier: 1 | 2 | 3 | 4 | 5;
   public readonly def: number;
   public readonly expReward: number;
   public readonly attackDamage: number;
@@ -329,11 +329,12 @@ export class Enemy extends Entity {
     this.breakRing.visible = false;
 
     const hasDeathSheet = this.sprite.hasMotion('death');
-    this.deathDuration = hasDeathSheet ? (this.isBoss ? 0.9 : 0.62) : this.isBoss ? 0.45 : 0.3;
+    // 6-frame death anim at ~0.14s/frame (~7.1 fps = 0.85s) + ~0.45s fallen hold & smooth fade-out
+    this.deathDuration = hasDeathSheet ? (this.isBoss ? 1.45 : 1.25) : this.isBoss ? 0.55 : 0.4;
     this.deathTimer = this.deathDuration;
     this.sprite.setFadeOpacity(0.99);
     this.sprite.play(hasDeathSheet ? 'death' : 'hurt', {
-      fps: hasDeathSheet ? 6.5 : 5,
+      fps: hasDeathSheet ? 7.1 : 5,
       loop: false,
       restart: true,
     });
@@ -345,15 +346,21 @@ export class Enemy extends Entity {
     this.deathTimer = Math.max(0, this.deathTimer - dt);
     const progress = 1 - this.deathTimer / Math.max(0.01, this.deathDuration);
 
-    // Hold full opacity through the first ~55% of the death animation, then fade out cleanly
-    const fadeT = progress < 0.55 ? 0 : (progress - 0.55) / 0.45;
+    // Hold full opacity through the collapse + brief fallen hold (~60%), then fade out smoothly
+    const fadeT = progress < 0.6 ? 0 : (progress - 0.6) / 0.4;
     this.sprite.setFadeOpacity(Math.max(0, 1 - fadeT));
     if (!this.sprite.hasMotion('death')) {
       this.sprite.setScaleMultiplier(1 + fadeT * 0.08, Math.max(0.25, 1 - fadeT * 0.45));
     }
 
+    const camYaw = getCameraYaw(camera);
+    if (this.facingDir.x * this.facingDir.x + this.facingDir.z * this.facingDir.z > 1e-6) {
+      const worldFacingYaw = Math.atan2(this.facingDir.x, this.facingDir.z);
+      this.direction8 = resolveDirection8FromYaw(camYaw, worldFacingYaw, this.direction8);
+      this.sprite.setDirection8(this.direction8);
+    }
     this.sprite.update(dt);
-    this.sprite.billboardToCameraYaw(getCameraYaw(camera));
+    this.sprite.billboardToCameraYaw(camYaw);
     return this.deathTimer <= 0;
   }
 
@@ -364,9 +371,10 @@ export class Enemy extends Entity {
     return true;
   }
 
-  /** Whether this Boss is currently in Enrage (< 50% HP) */
+  /** Whether this Boss is currently in Phase 2 Enrage (< 40% HP for Ignis Overlord, < 50% for other bosses) */
   get isEnraged(): boolean {
-    return this.isBoss && this.maxHp > 0 && this.hp / this.maxHp < 0.5;
+    const threshold = this.behavior === 'boss-ignis' ? 0.4 : 0.5;
+    return this.isBoss && this.maxHp > 0 && this.hp / this.maxHp < threshold;
   }
 
   /** Returns true once when this monster newly aggros via proximity (for crisp red `!` popup) */
@@ -856,6 +864,39 @@ export class Enemy extends Entity {
             this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
           }
         }
+      } else if (this.behavior === 'boss-ignis') {
+        // Ignis Overlord (Lv. 50 Zone Boss) — 3 telegraphed attacks requiring active manual dodging:
+        // 1. Magma Eruption (boss-heavy-slam): 1.25s wind-up (1.0s Phase 2 < 40% HP)
+        // 2. Inferno Cleave (boss-heavy-line): 1.15s wind-up (0.95s Phase 2)
+        // 3. Phase 2 (< 40% HP) Ring of Fire Pulse (guardian-storm): 1.0s wind-up
+        const phase2 = this.isEnraged;
+        if (this.heavySkillCooldown <= 0 && this.attackCooldown <= 0 && dist <= 13.0) {
+          const cycle = this.heavyToggleIndex % (phase2 ? 3 : 2);
+          this.heavyToggleIndex++;
+          this.heavySkillCooldown = phase2 ? 3.8 : 5.2;
+          this.pendingHeavyTelegraphNotice = true;
+          this.lockedTelegraphOrigin.copy(this.position);
+          if (cycle === 2 && phase2) {
+            this.beginWindup('guardian-storm', 1.0, toTarget, dist, camera, 2.0);
+          } else if (cycle === 1 && dist > 3.0) {
+            this.beginWindup('boss-heavy-line', phase2 ? 0.95 : 1.15, toTarget, dist, camera, 2.0);
+          } else {
+            this.beginWindup('boss-heavy-slam', phase2 ? 1.0 : 1.25, toTarget, dist, camera, 2.0);
+          }
+        } else {
+          const pattern = this.bossPatternIndex % 3;
+          if (pattern === 0 && dist <= 11.5 && this.attackCooldown <= 0) {
+            this.beginWindup('ranged', 0.6, toTarget, dist, camera, 2.6);
+          } else if (dist <= this.attackRange + 0.5 && this.attackCooldown <= 0) {
+            this.beginWindup('boss-slam', 0.78, toTarget, dist, camera, 2.1);
+          } else if (dist > Math.max(2.5, this.radius + target.radius + 0.35)) {
+            this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
+            this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 6.5);
+          } else {
+            this.velocity.set(0, 0, 0);
+            this.playLocomotionMotion(isHurt ? 'hurt' : 'idle', 4.5);
+          }
+        }
       } else if (this.behavior === 'boss-guardian') {
         const enraged = this.isEnraged;
         if (this.heavySkillCooldown <= 0 && this.attackCooldown <= 0 && dist <= 12.0) {
@@ -971,12 +1012,15 @@ export class Enemy extends Entity {
       }
     } else if (this.aiState === 'attack') {
       const isSkillIntent =
-        this.windupIntent === 'tank-slam' ||
-        this.windupIntent === 'boss-warcry' ||
-        this.windupIntent === 'guardian-storm' ||
-        (this.windupIntent === 'ranged' && this.sprite.hasMotion('skill'));
+        (this.windupIntent === 'tank-slam' ||
+          this.windupIntent === 'boss-warcry' ||
+          this.windupIntent === 'guardian-storm' ||
+          this.windupIntent === 'boss-heavy-slam' ||
+          this.windupIntent === 'boss-heavy-line' ||
+          this.windupIntent === 'ranged') &&
+        this.sprite.hasMotion('skill');
       this.sprite.play(isSkillIntent ? 'skill' : 'attack', {
-        fps: this.isBoss ? 7 : 12,
+        fps: this.isBoss ? 9.5 : 10,
         loop: false,
       });
       this.velocity.set(0, 0, 0);
@@ -1064,6 +1108,9 @@ export class Enemy extends Entity {
       (intent === 'tank-slam' ||
         intent === 'boss-warcry' ||
         intent === 'guardian-storm' ||
+        intent === 'boss-heavy-slam' ||
+        intent === 'boss-heavy-line' ||
+        intent === 'charge' ||
         intent === 'ranged') &&
       this.sprite.hasMotion('skill');
     this.sprite.play(useSkillSheet ? 'skill' : 'attack', { fps, loop: false, restart: true });
