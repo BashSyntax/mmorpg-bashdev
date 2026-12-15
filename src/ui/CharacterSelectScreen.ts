@@ -200,7 +200,11 @@ export class CharacterSelectScreen {
   }
 
   private startPreviewLoop(): void {
-    if (this.rafId !== null) return;
+    // Guarantee strictly one active preview loop at all times
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
     let last = performance.now();
     const tick = (now: number) => {
       if (this.root.classList.contains('hidden')) {
@@ -219,11 +223,11 @@ export class CharacterSelectScreen {
 
   /**
    * Draw uniform front-facing (Row 0 South) animated idle frames for all 6 classes.
-   * Preserves exact frame aspect ratio matched to vertical height so non-square sheets
-   * render at identical character proportions without horizontal squishing or shrinking.
+   * Dynamically respects each sheet's exact `cols`, `frameWidth`, and `frameHeight` so
+   * wide-frame sheets (e.g. Archer 286×186) render with zero flickering or clipping.
    */
   private drawAnimatedSprites(): void {
-    const col = Math.floor(this.animTime * 4.8) % 4;
+    const baseTick = Math.floor(this.animTime * 4.8);
 
     for (const role of CLASSES) {
       const canvas = this.previewCanvases.get(role);
@@ -236,17 +240,27 @@ export class CharacterSelectScreen {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (!img) continue;
 
-      const sx = col * atlas.frameWidth;
+      const cols = Math.max(1, atlas.cols);
+      const col = baseTick % cols;
+      const fw = atlas.frameWidth;
+      const fh = atlas.frameHeight;
+      const sx = Math.round(col * fw);
       const sy = 0; // Row 0 South (front-facing)
 
-      const destH = canvas.height - 8;
-      const aspect = atlas.frameWidth / Math.max(1, atlas.frameHeight);
-      const destW = Math.round(destH * aspect);
+      const maxH = canvas.height - 8;
+      const maxW = canvas.width - 4;
+      const aspect = fw / Math.max(1, fh);
+      let destH = maxH;
+      let destW = Math.round(destH * aspect);
+      if (destW > maxW) {
+        destW = maxW;
+        destH = Math.round(destW / Math.max(0.01, aspect));
+      }
       const dx = Math.round((canvas.width - destW) / 2);
-      const dy = 4;
+      const dy = Math.round(canvas.height - destH - 4);
 
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, sx, sy, atlas.frameWidth, atlas.frameHeight, dx, dy, destW, destH);
+      ctx.drawImage(img, sx, sy, Math.round(fw), Math.round(fh), dx, dy, destW, destH);
     }
   }
 }
