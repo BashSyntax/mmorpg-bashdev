@@ -34,7 +34,88 @@ export interface NearbyLadderInfo {
 const LOWER_STAIRS_CENTRAL = { minX: -4.8, maxX: 4.8, startZ: 2.0, endZ: -6.0 };
 const LOWER_STAIRS_EAST = { minX: 33.7, maxX: 42.3, startZ: 2.0, endZ: -6.0 };
 const UPPER_STAIRS_NORTH = { minX: -1.3, maxX: 9.3, startZ: -24.0, endZ: -32.0 };
-const BRIDGE_RECT = { minX: -4.8, maxX: 4.8, minZ: 11.0, maxZ: 19.0 };
+const BRIDGE_RECT = { minX: -4.8, maxX: 4.8, minZ: 10.6, maxZ: 19.4 };
+
+// ============================================================================
+// CANONICAL ORGANIC CURVED RIVER GEOMETRY (SHARED BY TERRAIN, SPLAT, WATER & COLLISION)
+// ============================================================================
+
+/** Organic S-curve center Z of the Lower Meadow River (damped cleanly to z = 15.0 under Wooden Bridge) */
+export function getLowerRiverCenterZ(x: number): number {
+  const bridgeDamp = THREE.MathUtils.smoothstep(Math.abs(x), 4.5, 13.0);
+  const organicCurve = Math.sin(x * 0.068) * 2.25 + Math.sin(x * 0.145 + 0.9) * 0.65;
+  return 15.0 + organicCurve * bridgeDamp;
+}
+
+/** Organic varying half-width of the Lower Meadow River (3.0m..4.3m, cleanly 3.3m at Wooden Bridge) */
+export function getLowerRiverHalfWidth(x: number): number {
+  const bridgeDamp = THREE.MathUtils.smoothstep(Math.abs(x), 4.5, 11.0);
+  const vary = Math.sin(x * 0.11 + 1.4) * 0.62 + Math.cos(x * 0.21) * 0.28;
+  return 3.35 + vary * bridgeDamp;
+}
+
+/** Organic meandering center X of the Upper & Mid-Terrace stream (damped cleanly to x = -20 at both waterfalls) */
+export function getUpperStreamCenterX(z: number): number {
+  const dampLowerWf = THREE.MathUtils.smoothstep(Math.abs(z + 2.0), 1.5, 7.0);
+  const dampUpperWf = THREE.MathUtils.smoothstep(Math.abs(z + 28.0), 1.5, 7.0);
+  const damp = dampLowerWf * dampUpperWf;
+  return -20.0 + (Math.sin((z + 15.0) * 0.11) * 1.45 + Math.cos(z * 0.23) * 0.4) * damp;
+}
+
+/**
+ * Returns riverbed depression depth `[0..1.05m]` at `(x, z)` for smooth terrain carving,
+ * water depth absorption, and wet shoreline blending.
+ */
+export function getEmeraldMeadowRiverDepth(x: number, z: number): number {
+  let maxDepth = 0;
+
+  // 1. Lower Meadow Pond & Plunge Basin at (-27, 10)
+  const pondDist = Math.hypot(x + 27.0, z - 10.5);
+  if (pondDist < 12.2) {
+    const t = THREE.MathUtils.clamp((12.2 - pondDist) / 5.2, 0, 1);
+    maxDepth = Math.max(maxDepth, t * t * (3 - 2 * t) * 1.05);
+  }
+
+  // 2. Lower Curved River (x >= -24 flowing East under Wooden Bridge)
+  if (x >= -24.5) {
+    const cz = getLowerRiverCenterZ(x);
+    const hw = getLowerRiverHalfWidth(x);
+    const dist = Math.abs(z - cz);
+    const bankOuter = hw + 1.45;
+    if (dist < bankOuter) {
+      const t = THREE.MathUtils.clamp((bankOuter - dist) / (bankOuter * 0.72), 0, 1);
+      const smooth = t * t * (3 - 2 * t);
+      const entryFade = THREE.MathUtils.smoothstep(x, -24.5, -19.0);
+      maxDepth = Math.max(maxDepth, smooth * 0.98 * entryFade);
+    }
+  }
+
+  // 3. Mid-Terrace Stream (z in [-28, -2])
+  if (z >= -28.2 && z <= -1.8) {
+    const cx = getUpperStreamCenterX(z);
+    const hw = 3.25 + Math.sin(z * 0.16) * 0.35;
+    const dist = Math.abs(x - cx);
+    const bankOuter = hw + 1.2;
+    if (dist < bankOuter) {
+      const t = THREE.MathUtils.clamp((bankOuter - dist) / (bankOuter * 0.7), 0, 1);
+      maxDepth = Math.max(maxDepth, t * t * (3 - 2 * t) * 0.78);
+    }
+  }
+
+  // 4. Upper Plateau Stream (z <= -28)
+  if (z <= -27.8) {
+    const cx = getUpperStreamCenterX(z);
+    const hw = 3.15 + Math.sin(z * 0.14) * 0.35;
+    const dist = Math.abs(x - cx);
+    const bankOuter = hw + 1.2;
+    if (dist < bankOuter) {
+      const t = THREE.MathUtils.clamp((bankOuter - dist) / (bankOuter * 0.7), 0, 1);
+      maxDepth = Math.max(maxDepth, t * t * (3 - 2 * t) * 0.74);
+    }
+  }
+
+  return maxDepth;
+}
 
 /**
  * Deterministic walkable terrain height `y` (in meters) at any `(x, z)` in Emerald Meadow (0, -1).
@@ -116,23 +197,11 @@ export function getEmeraldMeadowTerrainHeight(x: number, z: number): number {
  * riverbed depression underneath the flowing river & pond so the semi-transparent water has depth.
  */
 export function getEmeraldMeadowMeshHeight(x: number, z: number): number {
-  // Don't lift the terrain mesh inside the bridge footprint — keep riverbed recessed under bridge!
-  if (z >= 11.5 && z <= 18.5 && x >= -23.0) {
-    const edge = Math.min(Math.abs(z - 11.5), Math.abs(18.5 - z));
-    const depth = THREE.MathUtils.clamp(edge / 1.8, 0, 1);
-    return -0.45 * depth;
-  }
-  // Mid-terrace river trough between the two waterfalls (x in [-24, -16], z in [-28, -2])
-  if (x >= -24.0 && x <= -16.0 && z >= -28.0 && z <= -2.0) {
-    const edge = Math.min(Math.abs(x + 24.0), Math.abs(-16.0 - x));
-    const depth = THREE.MathUtils.clamp(edge / 1.4, 0, 1);
-    return 1.5 - 0.34 * depth;
-  }
-  // Upper plateau river trough feeding the upper waterfall (x in [-24, -16], z in [-68, -28])
-  if (x >= -24.0 && x <= -16.0 && z <= -28.0) {
-    const edge = Math.min(Math.abs(x + 24.0), Math.abs(-16.0 - x));
-    const depth = THREE.MathUtils.clamp(edge / 1.4, 0, 1);
-    return 3.0 - 0.32 * depth;
+  const riverDepth = getEmeraldMeadowRiverDepth(x, z);
+  if (riverDepth > 0.001) {
+    if (z <= -28.0) return 3.0 - riverDepth;
+    if (z <= -2.0 && x > -32.0) return 1.5 - riverDepth;
+    if (z > -2.0) return -riverDepth;
   }
   return getEmeraldMeadowTerrainHeight(x, z);
 }
@@ -142,10 +211,15 @@ export function getEmeraldMeadowMeshHeight(x: number, z: number): number {
  * so foliage/trees/boulders stay cleanly on flat open meadow turf.
  */
 export function isEmeraldMeadowElevationFeature(x: number, z: number): boolean {
-  // River channels (Lower E-W stream, Mid & Upper N-S stream, Pond)
-  if (z >= 10.5 && z <= 19.5 && x >= -24.0) return true;
-  if (x >= -25.5 && x <= -14.5 && z <= 12.0) return true;
-  if (Math.hypot(x + 28, z - 10) < 13.5) return true;
+  // Curved river channels & wet shoreline buffer
+  if (getEmeraldMeadowRiverDepth(x, z) > 0.02) return true;
+  if (x >= -24.5) {
+    const cz = getLowerRiverCenterZ(x);
+    const hw = getLowerRiverHalfWidth(x);
+    if (Math.abs(z - cz) < hw + 2.3) return true;
+  }
+  if (z <= 12.0 && Math.abs(x - getUpperStreamCenterX(z)) < 5.4) return true;
+  if (Math.hypot(x + 27.0, z - 10.5) < 13.8) return true;
 
   // Cliff walls (z = -2, z = -28, and x = -32 for z in [-28, -2])
   if (Math.abs(z + 2.0) < 2.6) return true;
@@ -156,7 +230,7 @@ export function isEmeraldMeadowElevationFeature(x: number, z: number): boolean {
   if (x >= -6.2 && x <= 6.2 && z >= -8.0 && z <= 4.0) return true;
   if (x >= 32.5 && x <= 43.5 && z >= -8.0 && z <= 4.0) return true;
   if (x >= -2.5 && x <= 10.5 && z >= -34.0 && z <= -22.0) return true;
-  if (x >= -6.2 && x <= 6.2 && z >= 9.5 && z <= 20.5) return true;
+  if (x >= -6.2 && x <= 6.2 && z >= 9.2 && z <= 20.8) return true;
 
   return false;
 }
@@ -255,13 +329,26 @@ export function buildEmeraldMeadowElevationStructures(
   addCliffWallSegment(-16.5, -1.5, -29.1, -27.6, 1.4, 1.6, true);
   addCliffWallSegment(9.5, 70.0, -29.1, -27.6, 1.4, 1.6, true);
 
-  // E) Deep River Channel Obstacles (non-walkable except across the Wooden Bridge [-4.8, 4.8]!)
-  //    - Lower River west of bridge: x in [-22, -5.1], z in [12.3, 17.7]
-  //    - Lower River east of bridge: x in [+5.1, +70], z in [12.3, 17.7]
-  //    - Mid-Terrace & Upper Plateau River feed: x in [-23.5, -16.5], z in [-68, -2]
-  boxObstacles.push({ minX: -22.5, maxX: -5.1, minZ: 12.3, maxZ: 17.7 });
-  boxObstacles.push({ minX: 5.1, maxX: 70.0, minZ: 12.3, maxZ: 17.7 });
-  boxObstacles.push({ minX: -23.6, maxX: -16.4, minZ: -68.0, maxZ: -1.8 });
+  // E) Segmented Curved Deep River Obstacles (non-walkable except cleanly across Wooden Bridge [-4.8, 4.8]!)
+  const addCurvedLowerRiverObstacles = (xStart: number, xEnd: number, step = 4.0) => {
+    for (let x = xStart; x < xEnd; x += step) {
+      const xNext = Math.min(xEnd, x + step);
+      const midX = (x + xNext) * 0.5;
+      const cz = getLowerRiverCenterZ(midX);
+      const hw = getLowerRiverHalfWidth(midX) - 0.35;
+      boxObstacles.push({ minX: x, maxX: xNext, minZ: cz - hw, maxZ: cz + hw });
+    }
+  };
+  addCurvedLowerRiverObstacles(-21.5, -5.1, 4.0);
+  addCurvedLowerRiverObstacles(5.1, 70.0, 4.5);
+
+  // Upper & Mid-Terrace meandering stream obstacles
+  for (let z = -68.0; z < -2.0; z += 5.5) {
+    const zNext = Math.min(-2.0, z + 5.5);
+    const midZ = (z + zNext) * 0.5;
+    const cx = getUpperStreamCenterX(midZ);
+    boxObstacles.push({ minX: cx - 3.3, maxX: cx + 3.3, minZ: z, maxZ: zNext });
+  }
 
   // ============================================================================
   // 2. STEPPED STONE STAIRCASES (PRIMARY A* & WALKABLE RAMPS)

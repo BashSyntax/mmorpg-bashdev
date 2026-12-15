@@ -506,10 +506,11 @@ export class WorldManager {
     this.loadZone(0, 0);
   }
 
-  /** Dynamically scales instanced foliage density across High / Medium / Low graphics presets */
+  /** Dynamically scales instanced foliage & water detail across High / Medium / Low graphics presets */
   setGraphicsQuality(quality: GraphicsQuality): void {
     this.graphicsQuality = quality;
     this.foliageSystem?.setQuality(quality);
+    this.waterSystem?.setQuality(quality);
   }
 
   /**
@@ -809,32 +810,23 @@ export class WorldManager {
     // 3-Tier Sculpted Cliff Walls (0m -> 1.5m -> 3.0m), Stone Stairs, Wooden Bridge & Climbable Ladders
     buildEmeraldMeadowElevationStructures(zg, this.boxObstacles, this.ladders);
 
-    // Animated Stylized River, Dual Cascading Waterfalls & Billowing Mist Particles
-    this.waterSystem = new WaterSystem();
+    // Animated Semi-Realistic HD-2D River, Plunge Pond, Curved Multi-Layer Waterfalls & Bank Dressing
+    this.waterSystem = new WaterSystem(this.graphicsQuality);
     zg.add(this.waterSystem.group);
 
-    // Sparkling Meadow Pond with Reeds in West Clearing (-28, 10)
-    this.fountainWaterMat = new THREE.MeshBasicMaterial({
-      color: '#4cd4f5',
-      transparent: true,
-      opacity: 0.82,
-    });
-    const pondWater = new THREE.Mesh(new THREE.CircleGeometry(9.6, 22), this.fountainWaterMat);
-    pondWater.rotation.x = -Math.PI / 2;
-    pondWater.position.set(-28, 0.09, 10);
-    zg.add(pondWater);
+    // Meadow Pond collision & subtle water ripples FX (water surface itself is rendered by WaterSystem)
     this.addAmbientPixelFx(zg, 'water/ripples', {
       variant: 'meadow-pond',
-      x: -28,
-      y: 0.11,
-      z: 10,
+      x: -27,
+      y: -0.05,
+      z: 10.5,
       worldHeight: 11.5,
       mode: 'ground',
       fps: 10,
-      opacity: 0.78,
+      opacity: 0.45,
       bakeOpts: { palette: CLASS_FX_PALETTES.waterSparkle, fps: 10, maxFrames: 16 },
     });
-    this.obstacles.push({ x: -28, z: 10, radius: 9.2 });
+    this.obstacles.push({ x: -27, z: 10.5, radius: 9.5 });
 
     // Pond-Edge Reeds ringing the shoreline (uses public/environment/plants/reeds.png if present)
     this.addPondReeds(zg, -28, 10, 10.2, 14);
@@ -2598,6 +2590,7 @@ export class WorldManager {
 
   applyDayNight(dayNight: DayNightState): void {
     syncPixelSplatDayNight(dayNight);
+    this.waterSystem?.syncDayNight(dayNight);
     const glow = dayNight.propLightFactor;
     const runeGlow = dayNight.runeGlowFactor;
     const runePulse = 0.5 + 0.5 * Math.sin(this.elapsed * 2.4);

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { GameAssets } from '../assets/PixelArtGenerator';
-import { getEmeraldMeadowMeshHeight } from './ElevationSystem';
+import {
+  getEmeraldMeadowMeshHeight,
+  getLowerRiverCenterZ,
+  getLowerRiverHalfWidth,
+  getUpperStreamCenterX,
+} from './ElevationSystem';
 
 const SPLAT_RES = 512;
 
@@ -508,10 +513,27 @@ export function buildEmeraldMeadowSplatGround(assets: GameAssets): SplatGroundRe
     0.92,
   );
 
-  // Pond shoreline dirt bank at (-28, 10) & sandy riverbed shoulders
-  drawSoftDisc(dirt, -28, 10, 12.6, 2.8, 1.0);
-  drawSoftRect(dirt, 24, 15, 92, 8.2, 0, 2.2, 0.92);
-  drawSoftRect(dirt, -20, -35, 9.2, 66, 0, 2.0, 0.88);
+  // Curved organic riverbanks, pebbled riverbed & wet shoreline mud (100% aligned to ElevationSystem)
+  drawSoftDisc(dirt, -27, 10.5, 13.8, 3.0, 1.0);
+  drawSoftDisc(cobble, -27, 10.5, 9.8, 2.6, 0.72); // Submerged river pebbles in pond basin
+
+  const lowerRiverPts: Array<[number, number]> = [];
+  for (let x = -22; x <= 70; x += 6) {
+    lowerRiverPts.push([x, getLowerRiverCenterZ(x)]);
+  }
+  // Wide damp mud / sandy shoreline + submerged pebbled riverbed core
+  drawSoftCurveRoad(dirt, lowerRiverPts, 9.6, 2.6, 1.0);
+  drawSoftCurveRoad(cobble, lowerRiverPts, 5.4, 2.0, 0.68);
+  // Rich mossy damp grass band right outside the waterline
+  drawSoftCurveRoad(moss, lowerRiverPts, 13.2, 3.4, 0.85);
+
+  const upperStreamPts: Array<[number, number]> = [];
+  for (let z = -68; z <= -2; z += 6) {
+    upperStreamPts.push([getUpperStreamCenterX(z), z]);
+  }
+  drawSoftCurveRoad(dirt, upperStreamPts, 8.6, 2.4, 1.0);
+  drawSoftCurveRoad(cobble, upperStreamPts, 4.8, 1.8, 0.65);
+  drawSoftCurveRoad(moss, upperStreamPts, 11.8, 3.2, 0.85);
 
   // Subtle weathered stone flagstones right at the South Town Gate entrance & stair landings
   drawSoftDisc(cobble, 0, 63, 5.2, 2.2, 0.72);
@@ -519,11 +541,15 @@ export function buildEmeraldMeadowSplatGround(assets: GameAssets): SplatGroundRe
   drawSoftDisc(cobble, 4, -22.5, 4.4, 1.8, 0.55);
 
   // Lush mossy patches around pond shore, cliff overhangs & forest clearings
-  drawSoftDisc(moss, -28, 10, 19.5, 5.5, 0.9);
+  drawSoftDisc(moss, -27, 10.5, 19.5, 5.5, 0.9);
   drawSoftDisc(moss, 26, -26, 22.0, 7.0, 0.75);
   drawSoftDisc(moss, -36, -34, 24.0, 7.5, 0.8);
   drawSoftDisc(moss, 34, 28, 22.0, 7.0, 0.75);
   drawSoftDisc(moss, -42, 36, 20.0, 7.0, 0.7);
+
+  // Use getLowerRiverHalfWidth reference to keep bridge approaches cleanly pebbled
+  const bridgeHalfW = getLowerRiverHalfWidth(0);
+  drawSoftDisc(dirt, 0, 15, bridgeHalfW + 3.0, 2.2, 0.9);
 
   const { texture: splatTexture, mask } = packChannelsToSplat(worldSize, dirt, cobble, moss);
 
