@@ -11,7 +11,7 @@ import type { Engine } from '../core/Engine';
 import type { AudioSynth } from '../core/AudioSynth';
 import type { Entity } from '../entities/Entity';
 import type { Player, PlayerActionRequest } from '../entities/Player';
-import type { Enemy, EnemyAttackEvent } from '../entities/Enemy';
+import { Enemy, type EnemyAttackEvent } from '../entities/Enemy';
 import type { EnemyProjectileKind } from '../systems/EnemyRegistry';
 import type { StatusType } from './StatusEffects';
 import type { WorldManager } from '../world/WorldManager';
@@ -194,6 +194,7 @@ export class CombatSystem {
   private particles: PixelParticle[] = [];
   private scheduledEffects: ScheduledEffect[] = [];
   private sanctuaryZones: ActiveSanctuaryZone[] = [];
+  private currentZoneEnemies: Enemy[] = [];
 
   private comboHits = 0;
   private comboExpireTimer = 0;
@@ -213,6 +214,7 @@ export class CombatSystem {
     this.hitStopTimer = 0;
     this.comboHits = 0;
     this.comboExpireTimer = 0;
+    this.currentZoneEnemies = [];
     this.callbacks.onComboUpdate(0);
 
     for (const p of this.projectiles) {
@@ -2175,7 +2177,8 @@ export class CombatSystem {
     }
 
     player.markInCombat();
-    player.invulnTimer = 0.55;
+    // Brief same-frame guard (0.14s) so 3-5 surrounding packmates can all land hits together!
+    player.invulnTimer = 0.14;
 
     // 2. Holy Shield absorption (Support Divine Sanctuary & Guardian Grace)
     let remainingDamage = mitigatedDamage;
@@ -2341,6 +2344,20 @@ export class CombatSystem {
 
     enemy.hp = Math.max(0, enemy.hp - finalDamage);
     this.callbacks.onPlayerHitEnemy?.(enemy, finalDamage);
+
+    // Guaranteed Assist / Social Aggro broadcast: hitting 1 monster pulls all nearby allies within 8.5u!
+    enemy.alertToCombat(12.0);
+    if (this.currentZoneEnemies.length > 1) {
+      const alertedAllies = Enemy.alertNearbyAllies(enemy, actor, this.currentZoneEnemies, 8.5, 6.5);
+      for (const ally of alertedAllies) {
+        this.callbacks.onFloatingText({
+          worldPos: ally.position.clone().add(new THREE.Vector3(0, ally.height + 0.45, 0)),
+          text: '!',
+          style: 'enemy-hit',
+        });
+      }
+    }
+
     enemy.sprite.triggerHitFlash(opts.heavy ? 0.16 : 0.1);
     enemy.triggerHurtRecoil(opts.heavy ? 0.28 : 0.16);
     enemy.applyKnockback(hitDir, opts.knockback);
@@ -2533,6 +2550,7 @@ export class CombatSystem {
   }
 
   update(dt: number, enemies: Enemy[], player?: Player | null): void {
+    this.currentZoneEnemies = enemies;
     if (this.comboExpireTimer > 0) {
       this.comboExpireTimer -= dt;
       if (this.comboExpireTimer <= 0 && this.comboHits > 0) {

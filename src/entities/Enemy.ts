@@ -356,6 +356,55 @@ export class Enemy extends Entity {
     return this.isBoss && this.maxHp > 0 && this.hp / this.maxHp < 0.5;
   }
 
+  /**
+   * Forces this enemy into active CHASE / COMBAT state and resets its leash/social aggro timer.
+   * Returns `true` if the enemy was previously idle/unalerted (so CombatSystem can pop a red `!`).
+   */
+  alertToCombat(duration = 12.0): boolean {
+    if (!this.alive || this.isDying) return false;
+    const wasIdle = this.socialAggroTimer <= 0 && this.hp >= this.maxHp;
+    this.socialAggroTimer = Math.max(this.socialAggroTimer, duration);
+    this.returningHome = false;
+    if (this.aiState === 'recover') {
+      this.aiState = 'chase';
+      this.stateTimer = 0;
+    }
+    return wasIdle;
+  }
+
+  /**
+   * Guaranteed Assist / Social Aggro broadcast triggered on hit:
+   * Alerts every living enemy within `hitRadius` (default 8.5u) of `hitEnemy` OR within
+   * `playerRadius` (default 6.5u) of `attacker` so packmates immediately rush in together.
+   * Returns the array of newly alerted allies (for popping crisp red `!` indicators).
+   */
+  static alertNearbyAllies(
+    hitEnemy: Enemy,
+    attacker: Entity,
+    allEnemies: readonly Enemy[],
+    hitRadius = 8.5,
+    playerRadius = 6.5,
+  ): Enemy[] {
+    const newlyAlerted: Enemy[] = [];
+    const hitRadSq = hitRadius * hitRadius;
+    const playerRadSq = playerRadius * playerRadius;
+
+    for (const mate of allEnemies) {
+      if (mate === hitEnemy || !mate.alive || mate.isDying || mate.isBoss) continue;
+      const dHitX = mate.position.x - hitEnemy.position.x;
+      const dHitZ = mate.position.z - hitEnemy.position.z;
+      const dPlyX = mate.position.x - attacker.position.x;
+      const dPlyZ = mate.position.z - attacker.position.z;
+      if (dHitX * dHitX + dHitZ * dHitZ <= hitRadSq || dPlyX * dPlyX + dPlyZ * dPlyZ <= playerRadSq) {
+        const wasIdle = mate.alertToCombat(12.0);
+        if (wasIdle) {
+          newlyAlerted.push(mate);
+        }
+      }
+    }
+    return newlyAlerted;
+  }
+
   override dispose(): void {
     super.dispose();
     const extras = [
@@ -471,7 +520,7 @@ export class Enemy extends Entity {
 
     // Natural aggro & leash radius for expansive 140x140 hunting maps (keeps portal entrances safe!)
     const aggroRange = this.isBoss ? 17.5 : this.behavior === 'ranged' ? 14.5 : 13.0;
-    const leashRange = this.isBoss ? 32.0 : 28.0;
+    const leashRange = this.isBoss ? 34.0 : 30.0;
     const distFromHome = this.position.distanceTo(this.spawnOrigin);
 
     let target: Entity | null = null;
@@ -480,7 +529,7 @@ export class Enemy extends Entity {
       for (const member of party) {
         if (!member.alive) continue;
         const d = this.position.distanceTo(member.position);
-        const engaged = (this.hp < this.maxHp || this.socialAggroTimer > 0) && d < leashRange * 0.92;
+        const engaged = (this.hp < this.maxHp || this.socialAggroTimer > 0) && d < leashRange * 0.95;
         if (!engaged && d > aggroRange) continue;
         if (d < bestDist) {
           bestDist = d;
@@ -489,15 +538,16 @@ export class Enemy extends Entity {
       }
     }
 
-    // Social Aggro: alert nearby packmates within 6.8 world units so packs swarm together!
+    // Continuous Social Aggro relay: alerted packmates pull nearby allies within 8.5 world units
     if (target && !this.isBoss && allEnemies && allEnemies.length > 1) {
-      const socialRadiusSq = 6.8 * 6.8;
+      const socialRadiusSq = 8.5 * 8.5;
       for (const mate of allEnemies) {
-        if (mate === this || !mate.alive || mate.isBoss || mate.socialAggroTimer > 2.5) continue;
+        if (mate === this || !mate.alive || mate.isBoss || mate.socialAggroTimer > 3.5) continue;
         const dx = mate.position.x - this.position.x;
         const dz = mate.position.z - this.position.z;
         if (dx * dx + dz * dz <= socialRadiusSq) {
-          mate.socialAggroTimer = 5.5;
+          mate.socialAggroTimer = 10.0;
+          mate.returningHome = false;
         }
       }
     }
@@ -530,6 +580,30 @@ export class Enemy extends Entity {
         this.facingDir.set(0, 0, 1);
         this.playLocomotionMotion('idle', 4.5);
       }
+
+      // Gentle idle/wander separation keeps packmates at comfortable 2.6u+ breathing room
+      if (allEnemies && allEnemies.length > 1) {
+        let idleSepX = 0;
+        let idleSepZ = 0;
+        for (const other of allEnemies) {
+          if (other === this || !other.alive) continue;
+          const dx = this.position.x - other.position.x;
+          const dz = this.position.z - other.position.z;
+          const minIdleSep = Math.max(2.6, this.radius + other.radius + 1.4);
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 0.0001 && dSq < minIdleSep * minIdleSep) {
+            const d = Math.sqrt(dSq);
+            const push = ((minIdleSep - d) / minIdleSep) * 1.4;
+            idleSepX += (dx / d) * push;
+            idleSepZ += (dz / d) * push;
+          }
+        }
+        if (idleSepX !== 0 || idleSepZ !== 0) {
+          this.velocity.x += idleSepX;
+          this.velocity.z += idleSepZ;
+        }
+      }
+
       this.updateBase(dt, camera, world);
       return null;
     }
@@ -543,7 +617,8 @@ export class Enemy extends Entity {
     }
 
     const speedMult = this.status.getSpeedMultiplier();
-    const baseSpeed = this.moveSpeed * speedMult;
+    const chaseBoost = this.socialAggroTimer > 0 && !this.isBoss ? 1.14 : 1.0;
+    const baseSpeed = this.moveSpeed * speedMult * chaseBoost;
     const isHurt = this.hurtAnimTimer > 0.05;
 
     if (this.aiState === 'chase') {
@@ -645,10 +720,11 @@ export class Enemy extends Entity {
           }
         }
       } else {
-        // Standard melee (e.g. Hobgoblin Marauder): clean stand-off prevents collider jitter while on cooldown
-        const meleeStopDist = Math.max(1.45, Math.min(this.attackRange * 0.82, this.radius + target.radius + 0.25));
-        if (dist <= this.attackRange && this.attackCooldown <= 0) {
-          this.beginWindup('melee', 0.44, toTarget, dist, camera, 5.5);
+        // Standard melee: allow 4-6 alerted packmates to surround & swing simultaneously within 1.6-2.2u
+        const effectiveReach = Math.max(this.attackRange, 2.05);
+        const meleeStopDist = Math.max(1.45, Math.min(effectiveReach * 0.86, this.radius + target.radius + 0.35));
+        if (dist <= effectiveReach && this.attackCooldown <= 0) {
+          this.beginWindup('melee', 0.38, toTarget, dist, camera, 5.8);
         } else if (dist > meleeStopDist) {
           this.velocity.copy(toTarget).normalize().multiplyScalar(baseSpeed);
           this.playLocomotionMotion(isHurt ? 'hurt' : 'walk', 9);
@@ -746,19 +822,19 @@ export class Enemy extends Entity {
         this.stateTimer = wasHeavyBoss
           ? 1.25
           : this.isBoss
-            ? 0.72
+            ? 0.65
             : this.behavior === 'ranged'
-              ? 0.48
-              : 0.4;
+              ? 0.38
+              : 0.32;
         this.attackCooldown = wasHeavyBoss
-          ? 1.5
+          ? 1.45
           : this.isBoss
-            ? 1.7
+            ? 1.55
             : this.behavior === 'tank-aoe'
-              ? 2.1
+              ? 1.45
               : this.behavior === 'ranged'
-                ? 1.65
-                : 1.15;
+                ? 1.25
+                : 0.82;
       }
     } else if (this.aiState === 'recover') {
       this.velocity.set(0, 0, 0);
@@ -769,7 +845,7 @@ export class Enemy extends Entity {
       }
     }
 
-    // Clean boids separation + angular surround steering so packs encircle the player instead of stacking
+    // Clean boids separation + angular surround steering so 4-6 packmates encircle & hit simultaneously
     if (this.aiState === 'chase' && allEnemies && allEnemies.length > 1) {
       let sepX = 0;
       let sepZ = 0;
@@ -777,19 +853,19 @@ export class Enemy extends Entity {
         if (other === this || !other.alive) continue;
         const dx = this.position.x - other.position.x;
         const dz = this.position.z - other.position.z;
-        const minSep = this.radius + other.radius + 0.45;
+        const minSep = this.radius + other.radius + 0.28;
         const dSq = dx * dx + dz * dz;
         if (dSq > 0.0001 && dSq < minSep * minSep) {
           const d = Math.sqrt(dSq);
-          const push = ((minSep - d) / minSep) * 3.2;
+          const push = ((minSep - d) / minSep) * 2.5;
           sepX += (dx / d) * push;
           sepZ += (dz / d) * push;
         }
       }
-      if (!this.isBoss && this.behavior !== 'ranged' && dist > 1.2 && dist < 5.5) {
+      if (!this.isBoss && this.behavior !== 'ranged' && dist > 1.35 && dist < 5.5) {
         const perpX = -toTarget.z / Math.max(0.1, dist);
         const perpZ = toTarget.x / Math.max(0.1, dist);
-        const sideBias = Math.sin(this.surroundAngleOffset) * 0.85;
+        const sideBias = Math.sin(this.surroundAngleOffset) * 1.1;
         sepX += perpX * sideBias;
         sepZ += perpZ * sideBias;
       }

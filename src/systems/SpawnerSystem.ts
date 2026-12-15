@@ -7,22 +7,50 @@ import type { ZoneDefinition } from '../world/WorldManager';
 export const MONSTER_RESPAWN_SECONDS = 9;
 export const BOSS_RESPAWN_SECONDS = 35;
 
-/** Helper generating a tight 4-5 monster pack with 1.8-2.4 unit intra-pack spacing */
+/**
+ * Helper generating a cleanly spaced 4-5 monster pack with 3.2-5.0 unit intra-pack breathing room
+ * (strictly >= 3.0 units between any two packmates so idle sprites never clump or overlap).
+ */
 function buildPack(
   prefix: string,
   archetypeId: MonsterArchetypeId,
   levels: readonly number[],
   cx: number,
   cz: number,
-  radius = 1.9,
+  radius = 2.8,
 ): ZoneSpawnEntry[] {
   const count = levels.length;
   const out: ZoneSpawnEntry[] = [];
+  if (count >= 5) {
+    // 1 center leader + outer ring at r >= 3.5u (guarantees >= 3.5u to center & >= 4.2u between ring mates)
+    const ringCount = count - 1;
+    const outerR = Math.max(3.5, radius);
+    out.push({
+      slotId: `${prefix}-0`,
+      archetypeId,
+      level: levels[0],
+      pos: [Math.round(cx * 10) / 10, Math.round(cz * 10) / 10],
+    });
+    for (let i = 0; i < ringCount; i++) {
+      const angle = (i / ringCount) * Math.PI * 2 + 0.35;
+      const x = Math.round((cx + Math.cos(angle) * outerR) * 10) / 10;
+      const z = Math.round((cz + Math.sin(angle) * outerR) * 10) / 10;
+      out.push({
+        slotId: `${prefix}-${i + 1}`,
+        archetypeId,
+        level: levels[i + 1],
+        pos: [x, z],
+      });
+    }
+    return out;
+  }
+
+  // 4-mob ring: chord distance = radius * sqrt(2). radius 2.55..3.15 -> 3.6..4.45u spacing!
+  const safeR = Math.max(2.55, radius);
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + 0.35;
-    const r = i === 0 && count >= 5 ? 0 : radius;
-    const x = Math.round((cx + Math.cos(angle) * r) * 10) / 10;
-    const z = Math.round((cz + Math.sin(angle) * r) * 10) / 10;
+    const x = Math.round((cx + Math.cos(angle) * safeR) * 10) / 10;
+    const z = Math.round((cz + Math.sin(angle) * safeR) * 10) / 10;
     out.push({
       slotId: `${prefix}-${i}`,
       archetypeId,
@@ -68,74 +96,74 @@ export const ZONE_ROSTERS: Record<string, ZoneSpawnEntry[]> = {
   '0,0': [],
 
   // (0, -1) Emerald Meadow (Lv. 1-10) — Entry from South Gate at (0, +58.5)
-  // 7 tightly packed clusters (30 monsters total, 1.8-2.3u intra-pack, 8.5-10u inter-pack)
+  // 9 cleanly spaced packs (37 monsters, 3.5-4.5u intra-pack, 12-14u inter-pack)
   '0,-1': [
-    // South Pasture: 2 neighboring Meadow Slime packs (Lv. 1-3)
-    ...buildPack('meadow-slime-w', 'meadow_slime', [1, 2, 2, 3, 2], -14, 28, 1.85),
-    ...buildPack('meadow-slime-e', 'meadow_slime', [2, 2, 3, 3], -4.5, 25, 1.8),
-    ...buildPack('meadow-slime-se', 'meadow_slime', [1, 2, 3, 2], 14, 27, 1.85),
+    // South Pasture: 3 Meadow Slime packs (Lv. 1-3)
+    ...buildPack('meadow-slime-w', 'meadow_slime', [1, 2, 2, 3, 2], -20, 29, 3.5),
+    ...buildPack('meadow-slime-e', 'meadow_slime', [2, 2, 3, 3], -5, 26, 2.7),
+    ...buildPack('meadow-slime-se', 'meadow_slime', [1, 2, 3, 2], 16, 27, 2.7),
 
-    // Central Glade: 2 neighboring Forest Goblin packs (Lv. 4-6)
-    ...buildPack('meadow-goblin-w', 'forest_goblin', [4, 5, 5, 6], -18, 6, 1.95),
-    ...buildPack('meadow-goblin-c', 'forest_goblin', [4, 5, 6, 5], -8.5, 3, 1.9),
-    ...buildPack('meadow-goblin-e', 'forest_goblin', [5, 5, 6, 6], 16, 4, 1.95),
+    // Central Glade: 3 Forest Goblin packs (Lv. 4-6)
+    ...buildPack('meadow-goblin-w', 'forest_goblin', [4, 5, 5, 6], -22, 6, 2.8),
+    ...buildPack('meadow-goblin-c', 'forest_goblin', [4, 5, 6, 5], -8, 3, 2.75),
+    ...buildPack('meadow-goblin-e', 'forest_goblin', [5, 5, 6, 6], 18, 4, 2.8),
 
     // Northern Plains: Wild Boars & Goblin Archers (Lv. 6-10)
-    ...buildPack('meadow-boar-w', 'wild_boar', [6, 7, 7, 8], -16, -22, 2.1),
-    ...buildPack('meadow-boar-e', 'wild_boar', [7, 7, 8, 8], -6.5, -24, 2.05),
-    ...buildPack('meadow-archer-n', 'goblin_archer', [8, 9, 9, 10], 14, -36, 2.1),
+    ...buildPack('meadow-boar-w', 'wild_boar', [6, 7, 7, 8], -20, -22, 2.9),
+    ...buildPack('meadow-boar-e', 'wild_boar', [7, 7, 8, 8], -6, -25, 2.9),
+    ...buildPack('meadow-archer-n', 'goblin_archer', [8, 9, 9, 10], 16, -36, 2.9),
   ],
 
   // (1, 0) Whispering Woods (Lv. 11-20) — Entry from West Gate at (-58.5, 0)
-  // 7 tightly packed clusters (29 monsters total)
+  // 7 cleanly spaced packs (29 monsters, 3.5-4.6u intra-pack, 12-14u inter-pack)
   '1,0': [
-    // Western Woods: 2 neighboring Shadow Wolf packs (Lv. 11-14)
-    ...buildPack('woods-wolf-nw', 'shadow_wolf', [11, 12, 13, 14, 12], -26, -12, 1.95),
-    ...buildPack('woods-wolf-sw', 'shadow_wolf', [12, 13, 13, 14], -24, -2.5, 1.9),
+    // Western Woods: 2 Shadow Wolf packs (Lv. 11-14)
+    ...buildPack('woods-wolf-nw', 'shadow_wolf', [11, 12, 13, 14, 12], -27, -14, 3.55),
+    ...buildPack('woods-wolf-sw', 'shadow_wolf', [12, 13, 13, 14], -25, 0, 2.8),
 
-    // Mid Forest Trail: 2 neighboring Hobgoblin Marauder packs (Lv. 14-16)
-    ...buildPack('woods-hob-n', 'hobgoblin_marauder', [14, 15, 15, 16], -4, -14, 2.05),
-    ...buildPack('woods-hob-s', 'hobgoblin_marauder', [14, 15, 16, 16], -2, -4.5, 2.05),
+    // Mid Forest Trail: 2 Hobgoblin Marauder packs (Lv. 14-16)
+    ...buildPack('woods-hob-n', 'hobgoblin_marauder', [14, 15, 15, 16], -4, -16, 2.85),
+    ...buildPack('woods-hob-s', 'hobgoblin_marauder', [14, 15, 16, 16], -2, -2, 2.85),
 
     // Ancient Shrines: Moss Treants (Lv. 16-18)
-    ...buildPack('woods-treant-c', 'moss_treant', [16, 17, 17, 18], 18, -10, 2.35),
-    ...buildPack('woods-treant-s', 'moss_treant', [16, 17, 18, 18], 20, 0, 2.35),
+    ...buildPack('woods-treant-c', 'moss_treant', [16, 17, 17, 18], 18, -14, 3.1),
+    ...buildPack('woods-treant-s', 'moss_treant', [16, 17, 18, 18], 20, 2, 3.1),
 
     // Deep Eastern Thicket: Venom Spiders (Lv. 18-20)
-    ...buildPack('woods-spider-e', 'venom_spider', [18, 19, 19, 20], 38, -4, 2.05),
+    ...buildPack('woods-spider-e', 'venom_spider', [18, 19, 19, 20], 39, -4, 2.85),
   ],
 
   // (0, 1) Crimson Ruins (Lv. 21-30 — BOSS ZONE) — Entry from North Gate at (0, -58.5)
-  // 6 tightly packed clusters + Orc Warlord Boss (26 monsters total)
+  // 6 cleanly spaced packs + Orc Warlord Boss (25 monsters)
   '0,1': [
-    // Northern Ruined Approach: 2 neighboring Skeleton Knight packs (Lv. 21-24)
-    ...buildPack('crimson-skel-w', 'skeleton_knight', [21, 22, 23, 24], -14, -28, 1.95),
-    ...buildPack('crimson-skel-e', 'skeleton_knight', [22, 23, 23, 24], -4.5, -26, 1.95),
+    // Northern Ruined Approach: 2 Skeleton Knight packs (Lv. 21-24)
+    ...buildPack('crimson-skel-w', 'skeleton_knight', [21, 22, 23, 24], -18, -29, 2.85),
+    ...buildPack('crimson-skel-e', 'skeleton_knight', [22, 23, 23, 24], -4, -27, 2.85),
 
     // Brazier Flanks: 2 Flame Cultist covens (Lv. 24-27)
-    ...buildPack('crimson-cultist-w', 'flame_cultist', [24, 25, 26, 27], -28, -4, 2.0),
-    ...buildPack('crimson-cultist-e', 'flame_cultist', [25, 26, 26, 27], 28, -4, 2.0),
+    ...buildPack('crimson-cultist-w', 'flame_cultist', [24, 25, 26, 27], -30, -4, 2.85),
+    ...buildPack('crimson-cultist-e', 'flame_cultist', [25, 26, 26, 27], 30, -4, 2.85),
 
-    // Southern Bastion: 2 neighboring Orc Berserker warbands (Lv. 27-29)
-    ...buildPack('crimson-orc-w', 'orc_berserker', [27, 28, 28, 29], -18, 36, 2.15),
-    ...buildPack('crimson-orc-e', 'orc_berserker', [27, 28, 29, 29], -8.5, 38, 2.15),
+    // Southern Bastion: 2 Orc Berserker warbands (Lv. 27-29)
+    ...buildPack('crimson-orc-w', 'orc_berserker', [27, 28, 28, 29], -21, 36, 2.95),
+    ...buildPack('crimson-orc-e', 'orc_berserker', [27, 28, 29, 29], -7, 39, 2.95),
 
     // Warlord Boss Arena Center: Orc Warlord (Lv. 30 Zone Boss)
     { slotId: 'boss-orc-horn', archetypeId: 'orc_warlord', level: 30, pos: [0, 14] },
   ],
 
   // (-1, 0) Misty Highlands (Lv. 31-40 — WORLD BOSS ZONE) — Entry from East Gate at (+58.5, 0)
-  // 6 tightly packed clusters + Ancient Highland Guardian World Boss (25 monsters total)
+  // 6 cleanly spaced packs + Ancient Highland Guardian World Boss (25 monsters, clear of Watchtowers at (26, ±24))
   '-1,0': [
     // Eastern Crystal Terraces: 3 Crystal Golem packs (Lv. 31-35)
-    ...buildPack('highland-golem-ne', 'crystal_golem', [31, 32, 33, 34], 26, -18, 2.35),
-    ...buildPack('highland-golem-e', 'crystal_golem', [32, 33, 34, 35], 24, -8.5, 2.35),
-    ...buildPack('highland-golem-se', 'crystal_golem', [33, 34, 34, 35], 26, 18, 2.35),
+    ...buildPack('highland-golem-ne', 'crystal_golem', [31, 32, 33, 34], 36, -18, 3.1),
+    ...buildPack('highland-golem-e', 'crystal_golem', [32, 33, 34, 35], 24, -7, 3.1),
+    ...buildPack('highland-golem-se', 'crystal_golem', [33, 34, 34, 35], 36, 18, 3.1),
 
     // Stormy Crags: 3 Storm Wraith packs (Lv. 35-38)
-    ...buildPack('highland-wraith-n', 'storm_wraith', [35, 36, 37, 38], 2, -30, 2.1),
-    ...buildPack('highland-wraith-s', 'storm_wraith', [35, 36, 37, 38], 2, 30, 2.1),
-    ...buildPack('highland-wraith-w', 'storm_wraith', [36, 37, 37, 38], -38, -4, 2.15),
+    ...buildPack('highland-wraith-n', 'storm_wraith', [35, 36, 37, 38], 2, -31, 2.9),
+    ...buildPack('highland-wraith-s', 'storm_wraith', [35, 36, 37, 38], 2, 31, 2.9),
+    ...buildPack('highland-wraith-w', 'storm_wraith', [36, 37, 37, 38], -40, -4, 2.9),
 
     // Highland Sanctum: Ancient Highland Guardian (Lv. 40 World Boss)
     { slotId: 'boss-highland-guardian', archetypeId: 'ancient_highland_guardian', level: 40, pos: [-18, 0] },
