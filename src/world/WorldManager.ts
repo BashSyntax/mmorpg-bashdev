@@ -27,7 +27,14 @@ import {
   syncPixelSplatDayNight,
 } from './PixelSplatEngine';
 import { pixelSplatLibrary } from './PixelSplatProps';
-import { buildEmeraldMeadowSplatGround, type GroundSplatMask } from './SplatGroundBuilder';
+import {
+  buildCrimsonRuinsSplatGround,
+  buildEmeraldMeadowSplatGround,
+  buildMistyHighlandsSplatGround,
+  buildObsidianCalderaSplatGround,
+  buildWhisperingWoodsSplatGround,
+  type GroundSplatMask,
+} from './SplatGroundBuilder';
 import { buildGrandAetheriaTown, createWoodenSignpostMesh } from './TownBuilder';
 import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
 import type { TownFountain } from './TownFountain';
@@ -647,13 +654,14 @@ export class WorldManager {
 
     this.buildPortals(zg, zone);
 
-    // GPU-Instanced wind-swaying grass tufts & wildflowers (strictly 2 draw calls per zone)
-    if (this.currentSplatMask && (zone.theme === 'town' || zone.theme === 'meadow')) {
+    // GPU-Instanced wind-swaying grass/ferns/wildflowers or obsidian shards (1–2 draw calls per zone)
+    if (this.currentSplatMask) {
       const portalPositions = this.portals.map((p) => ({ x: p.position.x, z: p.position.z }));
       if (zone.theme === 'town') {
         this.foliageSystem = new FoliageSystem(
           this.assets,
           {
+            biome: 'meadow',
             spread: 59,
             grassCount: 820,
             flowerCount: 240,
@@ -669,10 +677,11 @@ export class WorldManager {
           },
           this.graphicsQuality,
         );
-      } else {
+      } else if (zone.theme === 'meadow') {
         this.foliageSystem = new FoliageSystem(
           this.assets,
           {
+            biome: 'meadow',
             spread: 64,
             grassCount: 1450,
             flowerCount: 360,
@@ -688,8 +697,83 @@ export class WorldManager {
           },
           this.graphicsQuality,
         );
+      } else if (zone.theme === 'woods') {
+        this.foliageSystem = new FoliageSystem(
+          this.assets,
+          {
+            biome: 'woods',
+            spread: 63,
+            grassCount: 1100,
+            flowerCount: 320,
+            seed: 8831,
+            splatMask: this.currentSplatMask,
+            boxObstacles: this.boxObstacles,
+            circleObstacles: this.obstacles,
+            portalPositions,
+            grassScale: 0.82,
+            flowerScale: 0.7,
+          },
+          this.graphicsQuality,
+        );
+      } else if (zone.theme === 'crimson') {
+        this.foliageSystem = new FoliageSystem(
+          this.assets,
+          {
+            biome: 'crimson',
+            spread: 62,
+            grassCount: 720,
+            flowerCount: 180,
+            seed: 9123,
+            splatMask: this.currentSplatMask,
+            boxObstacles: this.boxObstacles,
+            circleObstacles: this.obstacles,
+            portalPositions,
+            extraExclude: (x, z) => Math.hypot(x, z - 14) < 16.5,
+            grassScale: 0.68,
+            flowerScale: 0.62,
+          },
+          this.graphicsQuality,
+        );
+      } else if (zone.theme === 'highlands') {
+        this.foliageSystem = new FoliageSystem(
+          this.assets,
+          {
+            biome: 'highlands',
+            spread: 62,
+            grassCount: 820,
+            flowerCount: 220,
+            seed: 9547,
+            splatMask: this.currentSplatMask,
+            boxObstacles: this.boxObstacles,
+            circleObstacles: this.obstacles,
+            portalPositions,
+            extraExclude: (x, z) => Math.hypot(x + 18, z) < 18.5,
+            grassScale: 0.72,
+            flowerScale: 0.66,
+          },
+          this.graphicsQuality,
+        );
+      } else if (zone.theme === 'caldera') {
+        this.foliageSystem = new FoliageSystem(
+          this.assets,
+          {
+            biome: 'caldera',
+            spread: 62,
+            grassCount: 380,
+            flowerCount: 0,
+            seed: 9917,
+            splatMask: this.currentSplatMask,
+            boxObstacles: this.boxObstacles,
+            circleObstacles: this.obstacles,
+            portalPositions,
+            extraExclude: (x, z) => Math.hypot(x + 22, z + 18) < 20.0,
+          },
+          this.graphicsQuality,
+        );
       }
-      zg.add(this.foliageSystem.group);
+      if (this.foliageSystem) {
+        zg.add(this.foliageSystem.group);
+      }
     }
 
     this.buildAmbientMotes(zg, zone.halfSize);
@@ -796,21 +880,10 @@ export class WorldManager {
   // ============================================================================
   private buildWhisperingWoods(zg: THREE.Group): void {
     const envManual = this.assets.envManual;
-    const groundMat =
-      envManual.createTiledMaterial('ground', 'woods-floor', 46, 46, {
-        roughness: 0.94,
-        metalness: 0.02,
-      }) ??
-      envManual.createTiledMaterial('ground', 'meadow-grass', 46, 46, {
-        tintHex: '#6c9168',
-        roughness: 0.94,
-        metalness: 0.02,
-      }) ??
-      makeTilesetMaterial(this.assets.env.grassTileset, 0.08, 0.94, 0.02, '#6d966d');
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    zg.add(ground);
+    const woodsSplat = buildWhisperingWoodsSplatGround(this.assets);
+    zg.add(woodsSplat.mesh);
+    this.currentSplatTexture = woodsSplat.splatTexture;
+    this.currentSplatMask = woodsSplat.mask;
 
     // Scenic Winding Dirt Forest Trail from West Town Gate (-62, 0) -> Central Ancient Shrine Clearing (10, 0) -> Deep Woods
     const makePathMat = (w: number, d: number, polyFactor = -3) => {
@@ -998,21 +1071,10 @@ export class WorldManager {
   // ============================================================================
   private buildCrimsonRuins(zg: THREE.Group): void {
     const envManual = this.assets.envManual;
-    const groundMat =
-      envManual.createTiledMaterial('ground', 'ruins-basalt', 46, 46, {
-        roughness: 0.94,
-        metalness: 0.04,
-      }) ??
-      envManual.createTiledMaterial('ground', 'dirt-path', 46, 46, {
-        tintHex: '#73534b',
-        roughness: 0.94,
-        metalness: 0.04,
-      }) ??
-      makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.12, 0.94, 0.05, '#59423d');
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    zg.add(ground);
+    const crimsonSplat = buildCrimsonRuinsSplatGround(this.assets);
+    zg.add(crimsonSplat.mesh);
+    this.currentSplatTexture = crimsonSplat.splatTexture;
+    this.currentSplatMask = crimsonSplat.mask;
 
     // Grand Circular Warlord Boss Arena at (0, 14) + Scenic Winding Ash-Dirt Approach from North Town Gate
     const makeArenaMat = (w: number, d: number, polyFactor = -3) => {
@@ -1164,15 +1226,10 @@ export class WorldManager {
   // ============================================================================
   private buildMistyHighlands(zg: THREE.Group): void {
     const envManual = this.assets.envManual;
-    const groundMat =
-      envManual.createTiledMaterial('ground', 'highlands-rock', 50, 50, {
-        roughness: 0.9,
-        metalness: 0.06,
-      }) ?? makeTilesetMaterial(this.assets.env.cobbleTileset, 0.1, 0.9, 0.08, '#6e7794');
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    zg.add(ground);
+    const highlandsSplat = buildMistyHighlandsSplatGround(this.assets);
+    zg.add(highlandsSplat.mesh);
+    this.currentSplatTexture = highlandsSplat.splatTexture;
+    this.currentSplatMask = highlandsSplat.mask;
 
     const makeRidgeMat = (w: number, d: number, polyFactor = -3) => {
       const mat =
@@ -1421,66 +1478,11 @@ export class WorldManager {
   // ============================================================================
   // (-1, 1) OBSIDIAN CALDERA — 140×140 LV. 41-50 VOLCANIC ENDGAME BOSS ZONE
   // ============================================================================
-  private createVolcanicBasaltTexture(): THREE.CanvasTexture {
-    const size = 256;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-
-    // Muted dark charcoal-slate volcanic basalt base (keeps bright combat VFX & sprites super readable)
-    ctx.fillStyle = '#1b181f';
-    ctx.fillRect(0, 0, size, size);
-
-    const rand = makeSeededRand(4150);
-    // Subtle basalt slab variation
-    for (let i = 0; i < 420; i++) {
-      const x = Math.floor(rand() * size);
-      const y = Math.floor(rand() * size);
-      const w = 4 + Math.floor(rand() * 14);
-      const h = 4 + Math.floor(rand() * 14);
-      const shade = 24 + Math.floor(rand() * 16);
-      ctx.fillStyle = `rgb(${shade + 2}, ${shade}, ${shade + 5})`;
-      ctx.fillRect(x, y, w, h);
-    }
-
-    // Subtle dark cracks + faint muted magma veins (never blinding neon)
-    ctx.lineWidth = 2;
-    for (let c = 0; c < 14; c++) {
-      let cx = rand() * size;
-      let cy = rand() * size;
-      ctx.strokeStyle = c < 5 ? 'rgba(176, 62, 22, 0.42)' : 'rgba(10, 8, 12, 0.55)';
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      for (let s = 0; s < 5; s++) {
-        cx += (rand() - 0.5) * 38;
-        cy += (rand() - 0.5) * 38;
-        ctx.lineTo(cx, cy);
-      }
-      ctx.stroke();
-    }
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(36, 36);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    return tex;
-  }
-
   private buildObsidianCaldera(zg: THREE.Group): void {
-    const basaltTex = this.createVolcanicBasaltTexture();
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: basaltTex,
-      roughness: 0.92,
-      metalness: 0.05,
-    });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    zg.add(ground);
+    const calderaSplat = buildObsidianCalderaSplatGround(this.assets);
+    zg.add(calderaSplat.mesh);
+    this.currentSplatTexture = calderaSplat.splatTexture;
+    this.currentSplatMask = calderaSplat.mask;
 
     // Volcanic ash trail from North Portal (0, -62) curving south & west into the Northern Caldera Boss Arena (-22, -18)
     this.addWindingRoadRibbon(
@@ -2639,8 +2641,23 @@ export class WorldManager {
     }
 
     if (this.dustMat) {
-      this.dustMat.color.copy(dayNight.dustColor);
-      this.dustMat.opacity = dayNight.dustOpacity;
+      const theme = this.currentZone.theme;
+      if (theme === 'caldera') {
+        this.dustMat.color.set('#ff6b2b');
+        this.dustMat.opacity = Math.max(0.58, dayNight.dustOpacity);
+      } else if (theme === 'crimson') {
+        this.dustMat.color.set('#ff8f4a');
+        this.dustMat.opacity = Math.max(0.45, dayNight.dustOpacity);
+      } else if (theme === 'highlands') {
+        this.dustMat.color.set('#bfd4f5');
+        this.dustMat.opacity = Math.max(0.46, dayNight.dustOpacity);
+      } else if (theme === 'woods') {
+        this.dustMat.color.set('#d8f29e');
+        this.dustMat.opacity = Math.max(0.36, dayNight.dustOpacity);
+      } else {
+        this.dustMat.color.copy(dayNight.dustColor);
+        this.dustMat.opacity = dayNight.dustOpacity;
+      }
     }
   }
 

@@ -26,7 +26,7 @@ import {
   type PlayerClass,
 } from '../systems/SkillsSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
-import { Minimap } from './Minimap';
+import { Minimap, type MinimapBossInfo } from './Minimap';
 
 const TIME_PHASE_ICONS: Record<TimePhaseId, string> = {
   day: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="19.1" y1="4.9" x2="17.3" y2="6.7"/><line x1="6.7" y1="17.3" x2="4.9" y2="19.1"/></g></svg>`,
@@ -1022,6 +1022,7 @@ export class HUD {
     autoNavState: AutoNavHudState | null = null,
     autoCombatMapState: AutoNavHudState | null = null,
     nearbyLadder: NearbyLadderInfo | null = null,
+    bossMapInfo: MinimapBossInfo | null = null,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -1291,7 +1292,16 @@ export class HUD {
 
     // 3b. Top-Right Minimap Live Update & Auto-Walk Status Pill
     if (world) {
-      this.minimap.update(world, player, enemies, npcs, quests, cameraYaw, autoNavState ?? autoCombatMapState);
+      this.minimap.update(
+        world,
+        player,
+        enemies,
+        npcs,
+        quests,
+        cameraYaw,
+        autoNavState ?? autoCombatMapState,
+        bossMapInfo,
+      );
     }
 
     if (autoNavState && autoNavState.active && !uiOpen && player?.alive) {

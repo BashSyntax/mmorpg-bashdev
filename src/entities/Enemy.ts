@@ -72,6 +72,7 @@ export class Enemy extends Entity {
   private readonly spawnOrigin = new THREE.Vector3();
   private aiState: AIState = 'chase';
   private windupIntent: WindupIntent = 'melee';
+  private pendingTelegraphChime = false;
   private stateTimer = 0;
   private windupDuration = 0.5;
   private attackCooldown = 1.0;
@@ -1089,6 +1090,12 @@ export class Enemy extends Entity {
     return attackEvent;
   }
 
+  public consumeTelegraphChime(): boolean {
+    if (!this.pendingTelegraphChime) return false;
+    this.pendingTelegraphChime = false;
+    return true;
+  }
+
   private beginWindup(
     intent: WindupIntent,
     duration: number,
@@ -1099,6 +1106,13 @@ export class Enemy extends Entity {
   ): void {
     this.aiState = 'windup';
     this.windupIntent = intent;
+    if (
+      intent === 'boss-heavy-slam' ||
+      intent === 'boss-heavy-line' ||
+      intent === 'guardian-storm'
+    ) {
+      this.pendingTelegraphChime = true;
+    }
     this.windupDuration = Math.max(0.1, duration);
     this.stateTimer = duration;
     this.velocity.set(0, 0, 0);

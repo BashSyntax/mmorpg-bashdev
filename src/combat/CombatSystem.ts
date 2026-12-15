@@ -348,6 +348,16 @@ export class CombatSystem {
       return;
     }
 
+    if (action.type === 'jump') {
+      this.audio.playJump();
+      return;
+    }
+
+    if (action.type === 'charge-ready') {
+      this.audio.playChargeReady();
+      return;
+    }
+
     // 1. Mid-Air Attack (1.25x ATK Air Slash / Aerial Shot with crisp downward impact VFX)
     if (action.type === 'air-attack') {
       const dir = action.direction.clone().setY(0).normalize();
@@ -358,7 +368,7 @@ export class CombatSystem {
         .addScaledVector(dir, actor.isMeleeRole ? 1.35 : 0.8);
 
       if (actor.isMeleeRole) {
-        this.audio.playSwing(1);
+        this.audio.playAirAttack();
         this.spawnPixelFx('melee/sword-slash', impactPos.clone().add(new THREE.Vector3(0, 0.75, 0)), {
           variant: `air-slash-${actor.role}`,
           palette: CLASS_FX_PALETTES.warriorGold,
@@ -453,7 +463,7 @@ export class CombatSystem {
       const breakDmg = 34;
 
       if (actor.isMeleeRole) {
-        this.audio.playSwing(2);
+        this.audio.playChargeRelease();
         const cleavePos = actor.position.clone().addScaledVector(dir, 1.15);
         this.spawnPixelFx('melee/heavy-cleave', cleavePos.clone().add(new THREE.Vector3(0, 0.14, 0)), {
           variant: `charged-heavy-${actor.role}`,
@@ -495,7 +505,7 @@ export class CombatSystem {
         }
       } else {
         // Ranged Class-Tailored Charged Blast / Piercing Volley
-        this.audio.playMagic();
+        this.audio.playChargeRelease();
         const origin = action.origin.clone();
         this.spawnPixelSparks(origin, actor.spec.ringColor, 10, 6.2);
         const fxPalette =
@@ -2620,7 +2630,11 @@ export class CombatSystem {
     this.comboExpireTimer = 3.2;
     this.callbacks.onComboUpdate(this.comboHits);
 
-    this.audio.playHit(opts.heavy || wasBroken);
+    if (isCrit) {
+      this.audio.playCritHit();
+    } else {
+      this.audio.playHit(opts.heavy || wasBroken);
+    }
     const sparkPos = enemy.position.clone().add(new THREE.Vector3(0, enemy.height * 0.55, 0));
     if (isCrit || wasBroken || opts.isFinish || isExecute) {
       this.spawnPixelFx('impacts/crit-hit', sparkPos, {

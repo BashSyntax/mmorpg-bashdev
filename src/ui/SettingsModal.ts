@@ -7,6 +7,8 @@ import type {
 export interface SettingsModalCallbacks {
   onGraphicsQualityChange: (quality: GraphicsQuality) => void;
   onControlModeChange: (mode: ControlModeSetting) => void;
+  onBgmVolumeChange?: (volume: number) => void;
+  onSfxVolumeChange?: (volume: number) => void;
   onToggleMute: () => boolean;
   onToggleFullscreen: () => void;
   onClose: () => void;
@@ -30,6 +32,10 @@ export class SettingsModal {
   private readonly gfxBtns: Record<GraphicsQuality, HTMLButtonElement>;
   private readonly gfxDescEl: HTMLElement;
   private readonly ctrlBtns: Record<ControlModeSetting, HTMLButtonElement>;
+  private readonly bgmRangeEl: HTMLInputElement;
+  private readonly bgmValEl: HTMLSpanElement;
+  private readonly sfxRangeEl: HTMLInputElement;
+  private readonly sfxValEl: HTMLSpanElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly fsBtn: HTMLButtonElement;
   private readonly statusTextEl: HTMLSpanElement;
@@ -82,8 +88,31 @@ export class SettingsModal {
             </div>
           </section>
 
+          <section class="auto-set-card sys-set-card">
+            <div class="sys-set-row-head">
+              <div>
+                <div class="auto-set-name">Audio &amp; Music</div>
+                <div class="auto-set-sub">Zone BGM, waterfall ambience &amp; combat/UI sound effects</div>
+              </div>
+            </div>
+            <div class="auto-set-field">
+              <div class="auto-set-slider-head">
+                <span class="auto-set-label">BGM Volume</span>
+                <span class="auto-set-pct" id="sys-bgm-val">55%</span>
+              </div>
+              <input class="auto-range" id="sys-bgm-range" type="range" min="0" max="100" step="5" value="55" />
+            </div>
+            <div class="auto-set-field">
+              <div class="auto-set-slider-head">
+                <span class="auto-set-label">SFX Volume</span>
+                <span class="auto-set-pct" id="sys-sfx-val">80%</span>
+              </div>
+              <input class="auto-range" id="sys-sfx-range" type="range" min="0" max="100" step="5" value="80" />
+            </div>
+          </section>
+
           <div class="sys-quick-row">
-            <button class="sys-action-btn" id="sys-mute-btn" type="button">🔊 Audio: On</button>
+            <button class="sys-action-btn" id="sys-mute-btn" type="button">🔊 Mute All: Off</button>
             <button class="sys-action-btn" id="sys-fs-btn" type="button">⛶ Fullscreen: Off</button>
           </div>
         </div>
@@ -108,6 +137,10 @@ export class SettingsModal {
       pc: this.root.querySelector('#sys-ctrl-pc')!,
       mobile: this.root.querySelector('#sys-ctrl-mobile')!,
     };
+    this.bgmRangeEl = this.root.querySelector('#sys-bgm-range')!;
+    this.bgmValEl = this.root.querySelector('#sys-bgm-val')!;
+    this.sfxRangeEl = this.root.querySelector('#sys-sfx-range')!;
+    this.sfxValEl = this.root.querySelector('#sys-sfx-val')!;
     this.muteBtn = this.root.querySelector('#sys-mute-btn')!;
     this.fsBtn = this.root.querySelector('#sys-fs-btn')!;
     this.statusTextEl = this.root.querySelector('#sys-status-text')!;
@@ -134,6 +167,22 @@ export class SettingsModal {
         this.render();
         this.statusTextEl.textContent = `Control mode set to ${m.toUpperCase()}.`;
       });
+    });
+
+    this.bgmRangeEl.addEventListener('input', () => {
+      const pct = Number(this.bgmRangeEl.value);
+      const vol = pct / 100;
+      this.bgmValEl.textContent = `${pct}%`;
+      this.settings.setBgmVolume(vol);
+      this.callbacks.onBgmVolumeChange?.(vol);
+    });
+
+    this.sfxRangeEl.addEventListener('input', () => {
+      const pct = Number(this.sfxRangeEl.value);
+      const vol = pct / 100;
+      this.sfxValEl.textContent = `${pct}%`;
+      this.settings.setSfxVolume(vol);
+      this.callbacks.onSfxVolumeChange?.(vol);
     });
 
     this.muteBtn.addEventListener('click', () => {
@@ -166,7 +215,7 @@ export class SettingsModal {
   }
 
   updateMuteState(muted: boolean): void {
-    this.muteBtn.textContent = muted ? '🔇 Audio: Muted' : '🔊 Audio: On';
+    this.muteBtn.textContent = muted ? '🔇 Mute All: On' : '🔊 Mute All: Off';
   }
 
   updateFullscreenState(active: boolean): void {
@@ -188,5 +237,13 @@ export class SettingsModal {
       this.ctrlBtns[key].classList.toggle('is-active', active);
       this.ctrlBtns[key].setAttribute('aria-checked', active ? 'true' : 'false');
     });
+
+    const bgmPct = Math.round(this.settings.bgmVolume * 100);
+    const sfxPct = Math.round(this.settings.sfxVolume * 100);
+    this.bgmRangeEl.value = String(bgmPct);
+    this.bgmValEl.textContent = `${bgmPct}%`;
+    this.sfxRangeEl.value = String(sfxPct);
+    this.sfxValEl.textContent = `${sfxPct}%`;
+    this.updateMuteState(this.settings.muted);
   }
 }

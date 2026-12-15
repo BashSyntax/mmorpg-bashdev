@@ -30,6 +30,14 @@ export type PlayerActionRequest =
       direction8: Direction8;
     }
   | {
+      type: 'jump';
+      actor: Player;
+    }
+  | {
+      type: 'charge-ready';
+      actor: Player;
+    }
+  | {
       type: 'air-attack';
       actor: Player;
       origin: THREE.Vector3;
@@ -414,6 +422,10 @@ export class Player extends Entity {
   private readonly chargeRingMat: THREE.MeshBasicMaterial;
   private readonly chargeSparkMesh: THREE.Mesh;
   private readonly chargeSparkMat: THREE.MeshBasicMaterial;
+  private readonly enhanceAuraMesh: THREE.Mesh;
+  private readonly enhanceAuraMat: THREE.MeshBasicMaterial;
+  private readonly enhanceOrbitGroup: THREE.Group;
+  private maxEquippedEnhance = 0;
 
   // Jump & Air Attack physics state
   private jumpVelocity = 0;
@@ -534,6 +546,41 @@ export class Player extends Entity {
     this.chargeSparkMesh.position.y = 0.16;
     this.chargeSparkMesh.visible = false;
     this.group.add(this.chargeSparkMesh);
+
+    // Blacksmith High-Enhancement Gear Aura (+7..+8 cyan/gold shimmer; +9..+10 golden/crimson orbiting embers)
+    const enhGeo = new THREE.PlaneGeometry(spec.radius * 4.2, spec.radius * 4.2);
+    this.enhanceAuraMat = new THREE.MeshBasicMaterial({
+      map: assets.vfx.arcaneCircle,
+      color: 0x6cecff,
+      transparent: true,
+      opacity: 0.48,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.enhanceAuraMesh = new THREE.Mesh(enhGeo, this.enhanceAuraMat);
+    this.enhanceAuraMesh.rotation.x = -Math.PI / 2;
+    this.enhanceAuraMesh.position.y = 0.11;
+    this.enhanceAuraMesh.visible = false;
+    this.group.add(this.enhanceAuraMesh);
+
+    this.enhanceOrbitGroup = new THREE.Group();
+    const orbGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
+    for (let i = 0; i < 4; i++) {
+      const orbMat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xffd65c : 0xff5440,
+        transparent: true,
+        opacity: 0.88,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const orb = new THREE.Mesh(orbGeo, orbMat);
+      const ang = (i / 4) * Math.PI * 2;
+      orb.position.set(Math.cos(ang) * 0.86, 0.72 + (i % 2) * 0.34, Math.sin(ang) * 0.86);
+      this.enhanceOrbitGroup.add(orb);
+    }
+    this.enhanceOrbitGroup.visible = false;
+    this.group.add(this.enhanceOrbitGroup);
   }
 
   get isAirborne(): boolean {
@@ -643,11 +690,15 @@ export class Player extends Entity {
       totalSkillLvls += clampSkillLevel(v);
     }
     let totalEnhanceLvls = 0;
+    let maxEnh = 0;
     for (const [slot, itemId] of Object.entries(state.equipment)) {
       if (itemId) {
-        totalEnhanceLvls += state.equipmentEnhance[slot as keyof typeof state.equipmentEnhance] ?? 0;
+        const enh = state.equipmentEnhance[slot as keyof typeof state.equipmentEnhance] ?? 0;
+        totalEnhanceLvls += enh;
+        if (enh > maxEnh) maxEnh = enh;
       }
     }
+    this.maxEquippedEnhance = maxEnh;
     this.combatPower = calculateCombatPower({
       atk: state.atk,
       def: state.def,
@@ -1044,11 +1095,32 @@ export class Player extends Entity {
       }
     }
 
-    // Update ground selection ring pulse
+    // Update ground selection ring pulse & +7..+10 Blacksmith Enhancement Gear Aura
     this.selectionRing.visible = true;
     const idlePulse = 1 + Math.sin(this.animTime * 4.5) * 0.055;
     this.selectionRing.scale.setScalar(idlePulse);
     this.selectionRing.rotation.z = this.animTime * 0.65;
+
+    if (this.maxEquippedEnhance >= 7) {
+      const isMythic = this.maxEquippedEnhance >= 9;
+      this.enhanceAuraMesh.visible = true;
+      this.enhanceAuraMat.color.setHex(isMythic ? 0xffb84a : 0x6ae8ff);
+      this.enhanceAuraMat.opacity = isMythic
+        ? 0.52 + Math.sin(this.animTime * 5.2) * 0.14
+        : 0.36 + Math.sin(this.animTime * 4.0) * 0.1;
+      this.enhanceAuraMesh.rotation.z = -this.animTime * (isMythic ? 1.5 : 0.9);
+      const auraScale = isMythic ? 1.08 + Math.sin(this.animTime * 5.2) * 0.06 : 0.96;
+      this.enhanceAuraMesh.scale.setScalar(auraScale);
+
+      this.enhanceOrbitGroup.visible = isMythic;
+      if (isMythic) {
+        this.enhanceOrbitGroup.rotation.y = this.animTime * 2.2;
+        this.enhanceOrbitGroup.position.y = this.jumpHeight + Math.sin(this.animTime * 3.5) * 0.08;
+      }
+    } else {
+      this.enhanceAuraMesh.visible = false;
+      this.enhanceOrbitGroup.visible = false;
+    }
 
     if (uiOpen) {
       this.velocity.set(0, 0, 0);
@@ -1075,6 +1147,7 @@ export class Player extends Entity {
       this.chargeHoldTimer = 0;
       this.chargeRingMesh.visible = false;
       this.chargeSparkMesh.visible = false;
+      actions.push({ type: 'jump', actor: this });
     }
 
     if (this.airHangTimer > 0) {
@@ -1361,6 +1434,7 @@ export class Player extends Entity {
       this.chargeHoldTimer += dt;
       if (prevTimer < 0.65 && this.chargeHoldTimer >= 0.65) {
         this.chargeFullFlashTimer = 0.22;
+        actions.push({ type: 'charge-ready', actor: this });
       }
     } else if (this.wasAttackHeld && !attackHeld) {
       // Released Basic Attack button

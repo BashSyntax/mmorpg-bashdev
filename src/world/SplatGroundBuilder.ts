@@ -563,3 +563,240 @@ export function buildEmeraldMeadowSplatGround(assets: GameAssets): SplatGroundRe
 
   return { mesh, splatTexture, mask };
 }
+
+/**
+ * Builds the seamless splatmapped ground plane (`200 × 200`) for **Whispering Woods (1, 0)** (Lv. 11–20):
+ * Lush deep woodland floor, winding forest dirt trail from West Gate to the Central Ancient Shrine,
+ * and mossy stone clearing.
+ */
+export function buildWhisperingWoodsSplatGround(assets: GameAssets): SplatGroundResult {
+  const worldSize = 200;
+  const dirt = createChannelLayer(worldSize);
+  const cobble = createChannelLayer(worldSize);
+  const moss = createChannelLayer(worldSize);
+
+  drawSoftCurveRoad(
+    dirt,
+    [
+      [-62, 0],
+      [-42, -5.5],
+      [-18, 4.5],
+      [10, 0],
+      [34, -4.0],
+      [52, 2.0],
+    ],
+    7.4,
+    2.8,
+    1.0,
+  );
+  drawSoftDisc(cobble, 10, 0, 16.5, 2.8, 0.9);
+  drawSoftDisc(moss, 10, 0, 24.0, 6.0, 0.95);
+  drawSoftDisc(moss, -32, -28, 26.0, 7.5, 0.85);
+  drawSoftDisc(moss, 36, 30, 26.0, 7.5, 0.85);
+
+  const { texture: splatTexture, mask } = packChannelsToSplat(worldSize, dirt, cobble, moss);
+  const grassTex = resolveGroundTexture(assets, 'meadow-grass', assets.env.grassTileset.map);
+  const dirtTex = resolveGroundTexture(assets, 'dirt-path', assets.env.dirtArenaTileset.map);
+  const cobbleTex = resolveGroundTexture(assets, 'town-cobble', assets.env.cobbleTileset.map);
+
+  const mat = createSplatGroundMaterial({
+    splatTexture,
+    grassTex,
+    dirtTex,
+    cobbleTex,
+    worldSize,
+    grassTileSize: 5.2,
+    dirtTileSize: 4.5,
+    cobbleTileSize: 5.6,
+    grassTint: new THREE.Color('#7c9c74'),
+    dirtTint: new THREE.Color('#96947c'),
+    cobbleTint: new THREE.Color('#a6b8a2'),
+    mossTint: new THREE.Color('#4f7c54'),
+  });
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.receiveShadow = true;
+  return { mesh, splatTexture, mask };
+}
+
+/**
+ * Builds the seamless splatmapped ground plane (`200 × 200`) for **Crimson Ruins (0, 1)** (Lv. 21–30):
+ * Scorched dark soil, cracked volcanic-ash stone roads, and the Orc Warlord's Boss Arena courtyard.
+ */
+export function buildCrimsonRuinsSplatGround(assets: GameAssets): SplatGroundResult {
+  const worldSize = 200;
+  const dirt = createChannelLayer(worldSize);
+  const cobble = createChannelLayer(worldSize);
+  const moss = createChannelLayer(worldSize);
+
+  drawSoftCurveRoad(
+    dirt,
+    [
+      [0, -62],
+      [3.5, -36],
+      [-3.5, -14],
+      [0, 14],
+    ],
+    8.0,
+    2.8,
+    1.0,
+  );
+  drawSoftDisc(dirt, 0, 14, 19.5, 3.2, 0.95);
+  drawSoftDisc(cobble, 0, 14, 15.5, 2.4, 0.92);
+  drawSoftDisc(moss, -32, -16, 24.0, 7.0, 0.85);
+  drawSoftDisc(moss, 34, 24, 24.0, 7.0, 0.85);
+
+  const { texture: splatTexture, mask } = packChannelsToSplat(worldSize, dirt, cobble, moss);
+  const grassTex = resolveGroundTexture(assets, 'dirt-path', assets.env.dirtArenaTileset.map);
+  const dirtTex = resolveGroundTexture(assets, 'highlands-rock', assets.env.dirtArenaTileset.map);
+  const cobbleTex = resolveGroundTexture(assets, 'town-cobble', assets.env.cobbleTileset.map);
+
+  const mat = createSplatGroundMaterial({
+    splatTexture,
+    grassTex,
+    dirtTex,
+    cobbleTex,
+    worldSize,
+    grassTileSize: 5.5,
+    dirtTileSize: 5.0,
+    cobbleTileSize: 5.8,
+    grassTint: new THREE.Color('#6f5850'),
+    dirtTint: new THREE.Color('#5a4642'),
+    cobbleTint: new THREE.Color('#8a726c'),
+    mossTint: new THREE.Color('#7a3e38'),
+  });
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.receiveShadow = true;
+  return { mesh, splatTexture, mask };
+}
+
+/**
+ * Builds the seamless splatmapped ground plane (`200 × 200`) for **Misty Highlands (-1, 0)** (Lv. 31–40):
+ * Withered highland turf blended smoothly into cracked slate stone roads & the Ancient Guardian Sanctum.
+ */
+export function buildMistyHighlandsSplatGround(assets: GameAssets): SplatGroundResult {
+  const worldSize = 200;
+  const dirt = createChannelLayer(worldSize);
+  const cobble = createChannelLayer(worldSize);
+  const moss = createChannelLayer(worldSize);
+
+  drawSoftCurveRoad(
+    dirt,
+    [
+      [62, 0],
+      [38, -4],
+      [12, 4],
+      [-18, 0],
+    ],
+    7.6,
+    2.8,
+    1.0,
+  );
+  drawSoftCurveRoad(
+    dirt,
+    [
+      [-18, 0],
+      [-10, 26],
+      [0, 62],
+    ],
+    6.8,
+    2.6,
+    0.92,
+  );
+  drawSoftDisc(cobble, -18, 0, 18.0, 2.8, 0.94);
+  drawSoftDisc(moss, -18, 0, 26.0, 6.5, 0.85);
+  drawSoftDisc(moss, 28, -32, 26.0, 7.5, 0.8);
+  drawSoftDisc(moss, -42, 30, 24.0, 7.0, 0.8);
+
+  const { texture: splatTexture, mask } = packChannelsToSplat(worldSize, dirt, cobble, moss);
+  const grassTex = resolveGroundTexture(assets, 'highlands-rock', assets.env.grassTileset.map);
+  const dirtTex = resolveGroundTexture(assets, 'dirt-path', assets.env.dirtArenaTileset.map);
+  const cobbleTex = resolveGroundTexture(assets, 'town-cobble', assets.env.cobbleTileset.map);
+
+  const mat = createSplatGroundMaterial({
+    splatTexture,
+    grassTex,
+    dirtTex,
+    cobbleTex,
+    worldSize,
+    grassTileSize: 6.0,
+    dirtTileSize: 5.2,
+    cobbleTileSize: 6.2,
+    grassTint: new THREE.Color('#6f7b8a'),
+    dirtTint: new THREE.Color('#62606e'),
+    cobbleTint: new THREE.Color('#959db0'),
+    mossTint: new THREE.Color('#5a6e7c'),
+  });
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.receiveShadow = true;
+  return { mesh, splatTexture, mask };
+}
+
+/**
+ * Builds the seamless splatmapped ground plane (`200 × 200`) for **Obsidian Caldera (-1, 1)** (Lv. 41–50):
+ * Cracked dark volcanic basalt smoothly blended with glowing magma veins & charred caldera ridges.
+ */
+export function buildObsidianCalderaSplatGround(assets: GameAssets): SplatGroundResult {
+  const worldSize = 200;
+  const dirt = createChannelLayer(worldSize);
+  const cobble = createChannelLayer(worldSize);
+  const moss = createChannelLayer(worldSize);
+
+  drawSoftCurveRoad(
+    dirt,
+    [
+      [0, -62],
+      [-6, -42],
+      [-22, -18],
+    ],
+    8.2,
+    2.8,
+    1.0,
+  );
+  drawSoftCurveRoad(
+    dirt,
+    [
+      [-22, -18],
+      [12, 8],
+      [34, 34],
+    ],
+    6.8,
+    2.6,
+    0.9,
+  );
+  drawSoftDisc(cobble, -22, -18, 19.0, 2.8, 0.92);
+  // Glowing volcanic magma fissure pockets along the outer caldera floor
+  drawSoftDisc(moss, 28, -28, 22.0, 6.0, 0.95);
+  drawSoftDisc(moss, -42, 26, 24.0, 6.5, 0.95);
+  drawSoftDisc(moss, 32, 32, 20.0, 6.0, 0.9);
+
+  const { texture: splatTexture, mask } = packChannelsToSplat(worldSize, dirt, cobble, moss);
+  const grassTex = resolveGroundTexture(assets, 'highlands-rock', assets.env.dirtArenaTileset.map);
+  const dirtTex = resolveGroundTexture(assets, 'dirt-path', assets.env.dirtArenaTileset.map);
+  const cobbleTex = resolveGroundTexture(assets, 'town-cobble', assets.env.cobbleTileset.map);
+
+  const mat = createSplatGroundMaterial({
+    splatTexture,
+    grassTex,
+    dirtTex,
+    cobbleTex,
+    worldSize,
+    grassTileSize: 5.8,
+    dirtTileSize: 4.8,
+    cobbleTileSize: 6.0,
+    grassTint: new THREE.Color('#3b333a'),
+    dirtTint: new THREE.Color('#523934'),
+    cobbleTint: new THREE.Color('#665258'),
+    mossTint: new THREE.Color('#d44d26'),
+  });
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.receiveShadow = true;
+  return { mesh, splatTexture, mask };
+}

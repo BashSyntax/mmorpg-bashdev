@@ -10,6 +10,9 @@ interface SerializedSettingsV1 {
   controlMode: ControlModeSetting;
   graphicsQuality?: GraphicsQuality;
   companionMode?: CompanionSetting;
+  bgmVolume?: number;
+  sfxVolume?: number;
+  muted?: boolean;
 }
 
 /**
@@ -33,6 +36,9 @@ export class SettingsManager {
   private _controlMode: ControlModeSetting = 'auto';
   private _graphicsQuality: GraphicsQuality = 'high';
   private _companionMode: CompanionSetting = 'off';
+  private _bgmVolume = 0.55;
+  private _sfxVolume = 0.8;
+  private _muted = false;
   private _detectedTouch: boolean;
   private readonly listeners = new Set<(resolved: ResolvedControlMode, setting: ControlModeSetting) => void>();
   private readonly graphicsListeners = new Set<(quality: GraphicsQuality) => void>();
@@ -139,6 +145,33 @@ export class SettingsManager {
     return next;
   }
 
+  get bgmVolume(): number {
+    return this._bgmVolume;
+  }
+
+  setBgmVolume(vol: number): void {
+    this._bgmVolume = Math.max(0, Math.min(1, vol));
+    this.save();
+  }
+
+  get sfxVolume(): number {
+    return this._sfxVolume;
+  }
+
+  setSfxVolume(vol: number): void {
+    this._sfxVolume = Math.max(0, Math.min(1, vol));
+    this.save();
+  }
+
+  get muted(): boolean {
+    return this._muted;
+  }
+
+  setMuted(muted: boolean): void {
+    this._muted = muted;
+    this.save();
+  }
+
   onCompanionChange(listener: (mode: CompanionSetting) => void): () => void {
     this.companionListeners.add(listener);
     return () => this.companionListeners.delete(listener);
@@ -170,6 +203,9 @@ export class SettingsManager {
         controlMode: this._controlMode,
         graphicsQuality: this._graphicsQuality,
         companionMode: this._companionMode,
+        bgmVolume: this._bgmVolume,
+        sfxVolume: this._sfxVolume,
+        muted: this._muted,
       };
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -203,6 +239,15 @@ export class SettingsManager {
         parsed.companionMode === 'knight'
       ) {
         this._companionMode = parsed.companionMode;
+      }
+      if (typeof parsed.bgmVolume === 'number' && Number.isFinite(parsed.bgmVolume)) {
+        this._bgmVolume = Math.max(0, Math.min(1, parsed.bgmVolume));
+      }
+      if (typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)) {
+        this._sfxVolume = Math.max(0, Math.min(1, parsed.sfxVolume));
+      }
+      if (typeof parsed.muted === 'boolean') {
+        this._muted = parsed.muted;
       }
     } catch {
       // Ignore corrupt settings

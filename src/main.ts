@@ -116,6 +116,10 @@ class HD2DActionRPG {
     this.audio = core.audio;
     this.dayNight = core.dayNight;
     this.settings = core.settings;
+    this.audio.setBgmVolume(this.settings.bgmVolume);
+    this.audio.setSfxVolume(this.settings.sfxVolume);
+    this.audio.setMuted(this.settings.muted);
+    this.audio.setBgmTrack('town');
     this.progression = core.progression;
     this.quests = new QuestSystem(this.progression);
 
@@ -131,7 +135,12 @@ class HD2DActionRPG {
     // Classic Single-Character HUD
     this.hud = new HUD(hudRoot, this.engine, this.assets, {
       onRestart: () => this.reviveAndRespawn(),
-      onToggleMute: () => this.audio.toggleMute(),
+      onToggleMute: () => {
+        const muted = this.audio.toggleMute();
+        this.settings.setMuted(muted);
+        this.settingsModal.updateMuteState(muted);
+        return muted;
+      },
       onAdvanceTime: () => this.advanceTimePhase(),
       onHotbarBasicAttack: () => {
         if (!this.isAnyModalOpen()) {
@@ -323,7 +332,7 @@ class HD2DActionRPG {
       onUpgradeSkill: (skillId) => {
         const res = this.progression.upgradeSkill(skillId);
         if (res.ok) {
-          this.audio.playForgeSuccess();
+          this.audio.playSkillUpgrade();
           this.syncStatsFromProgression(false);
           this.hud.showBannerToast(res.message, 'gold', 2.2);
           const syncRes = this.quests.onSkillUpgraded();
@@ -531,7 +540,20 @@ class HD2DActionRPG {
               : 'PC Controls';
         this.hud.showBannerToast(`Control Mode: ${label}`, 'info', 2.0);
       },
-      onToggleMute: () => this.audio.toggleMute(),
+      onBgmVolumeChange: (vol) => {
+        this.audio.unlock();
+        this.audio.setBgmVolume(vol);
+      },
+      onSfxVolumeChange: (vol) => {
+        this.audio.unlock();
+        this.audio.setSfxVolume(vol);
+        this.audio.playSwitch();
+      },
+      onToggleMute: () => {
+        const muted = this.audio.toggleMute();
+        this.settings.setMuted(muted);
+        return muted;
+      },
       onToggleFullscreen: () => {
         this.audio.unlock();
         void toggleFullscreenLandscape().then((active) => {
@@ -932,6 +954,7 @@ class HD2DActionRPG {
   }
 
   private handleEnemyKilled(enemy: Enemy): void {
+    this.audio.playMonsterDeath();
     if (!this.player) {
       this.autoCombat.onEnemyKilled(enemy);
       return;
@@ -1612,6 +1635,52 @@ class HD2DActionRPG {
     }
   }
 
+  /** Crossfades Zone BGM (`town` / `field` / `caldera` / `boss`) and attenuates waterfall ambience by distance */
+  private syncZoneBgmAndAmbience(): void {
+    const zone = this.world.currentZone;
+    const p = this.player;
+
+    let bossEngaged = false;
+    if (p && p.alive && !zone.isSafeZone) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e.alive) continue;
+        if (e.consumeTelegraphChime()) {
+          this.audio.playBossTelegraph();
+        }
+        if (!e.isBoss) continue;
+        const dist = Math.hypot(e.position.x - p.position.x, e.position.z - p.position.z);
+        if (dist < 19 && (e.hp < e.maxHp || p.combatCooldownTimer > 0)) {
+          bossEngaged = true;
+        }
+      }
+    }
+
+    const targetTrack = bossEngaged
+      ? 'boss'
+      : zone.theme === 'town'
+        ? 'town'
+        : zone.theme === 'caldera'
+          ? 'caldera'
+          : 'field';
+    this.audio.setBgmTrack(targetTrack);
+
+    // Distance-attenuated rushing waterfall & river ambience in Hunting Zone 1 (Emerald Meadow)
+    if (zone.theme === 'meadow' && p) {
+      const dWfLower = Math.hypot(p.position.x + 20, p.position.z + 1.7);
+      const dWfUpper = Math.hypot(p.position.x + 20, p.position.z + 27.7);
+      const dRiver =
+        p.position.x >= -24
+          ? Math.abs(p.position.z - 15)
+          : Math.hypot(p.position.x + 24, p.position.z - 15);
+      const nearestWater = Math.min(dWfLower, dWfUpper, dRiver + 4.5);
+      const level = THREE.MathUtils.clamp(1 - nearestWater / 26, 0, 1);
+      this.audio.setWaterAmbienceLevel(level);
+    } else {
+      this.audio.setWaterAmbienceLevel(0);
+    }
+  }
+
   private advanceTimePhase(): void {
     const state = this.dayNight.advancePhase();
     this.engine.applyDayNight(state);
@@ -1871,6 +1940,7 @@ class HD2DActionRPG {
     this.companion.syncCameraYaw(syncedCamYaw);
     this.combat.syncCameraYaw(syncedCamYaw);
     this.world.syncCameraYaw(syncedCamYaw);
+    this.syncZoneBgmAndAmbience();
     for (const npc of this.npcs) {
       if (npc.group.visible) {
         npc.syncCameraYaw(syncedCamYaw);
@@ -1894,6 +1964,7 @@ class HD2DActionRPG {
       this.autoNav.getHudState(),
       this.autoCombat.getMinimapOverlayState(this.world),
       nearbyLadder,
+      this.spawner.getBossMapInfo(),
     );
     this.quickSlotBar.update(
       this.player,

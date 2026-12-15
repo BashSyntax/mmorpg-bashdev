@@ -464,6 +464,27 @@ export class SpawnerSystem {
     return bossSlot ? MONSTER_ARCHETYPES[bossSlot.archetypeId].name : null;
   }
 
+  /** Returns live Zone Boss coordinates, alive state & respawn timer for Minimap / World Map */
+  getBossMapInfo(): {
+    x: number;
+    z: number;
+    alive: boolean;
+    respawnRemaining: number;
+    name: string;
+  } | null {
+    const bossSlot = this.slots.find((s) => s.isBoss);
+    if (!bossSlot) return null;
+    const alive = Boolean(bossSlot.activeEnemy?.alive);
+    const pos = alive && bossSlot.activeEnemy ? bossSlot.activeEnemy.position : bossSlot.position;
+    return {
+      x: pos.x,
+      z: pos.z,
+      alive,
+      respawnRemaining: alive ? 0 : Math.max(0, bossSlot.respawnTimer),
+      name: MONSTER_ARCHETYPES[bossSlot.archetypeId].name,
+    };
+  }
+
   update(dt: number, enemies: Enemy[], camera?: THREE.Camera): void {
     // Advance dying enemy animations & fade-outs
     for (let i = this.dyingEnemies.length - 1; i >= 0; i--) {

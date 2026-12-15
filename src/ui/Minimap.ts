@@ -7,6 +7,14 @@ import type { WorldManager } from '../world/WorldManager';
 
 const MINIMAP_HIDDEN_STORAGE_KEY = 'minimapHidden';
 
+export interface MinimapBossInfo {
+  x: number;
+  z: number;
+  alive: boolean;
+  respawnRemaining: number;
+  name: string;
+}
+
 /**
  * Compact Dark-Espresso & Ornate Gold Top-Right Square Minimap.
  * Dynamically scales to match Grand Aetheria Town (130×130) and Hunting Zones (140×140):
@@ -171,6 +179,7 @@ export class Minimap {
     quests?: QuestSystem,
     cameraYaw = 0,
     autoNavState: AutoNavHudState | null = null,
+    bossInfo: MinimapBossInfo | null = null,
   ): void {
     const zone = world.currentZone;
     if (this.lastZoneKey !== zone.key) {
@@ -344,27 +353,56 @@ export class Minimap {
       ctx.textBaseline = 'alphabetic';
     }
 
-    // 5. Monster Red Dots & Purple Boss Diamond
+    // 5. Monster Red Dots & Crisp Boss Skull Indicator (Alive Red Skull / Defeated Dimmed Skull + Countdown)
     for (const enemy of enemies) {
-      if (!enemy.alive) continue;
+      if (!enemy.alive || enemy.isBoss) continue;
       const ex = toMap(enemy.position.x);
       const ez = toMap(enemy.position.z);
-      if (enemy.isBoss) {
-        ctx.save();
-        ctx.translate(ex, ez);
-        ctx.rotate(Math.PI / 4);
-        ctx.fillStyle = '#c855ff';
-        ctx.fillRect(-4.6, -4.6, 9.2, 9.2);
-        ctx.strokeStyle = '#fff0ff';
-        ctx.lineWidth = 1.2;
-        ctx.strokeRect(-4.6, -4.6, 9.2, 9.2);
-        ctx.restore();
-      } else {
-        ctx.beginPath();
-        ctx.arc(ex, ez, 2.3, 0, Math.PI * 2);
-        ctx.fillStyle = enemy.behavior === 'ranged' ? '#ff8e52' : '#ff4d5a';
-        ctx.fill();
+      ctx.beginPath();
+      ctx.arc(ex, ez, 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = enemy.behavior === 'ranged' ? '#ff8e52' : '#ff4d5a';
+      ctx.fill();
+    }
+
+    if (bossInfo) {
+      const bx = toMap(bossInfo.x);
+      const bz = toMap(bossInfo.z);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx, bz, bossInfo.alive ? 7.2 : 6.4, 0, Math.PI * 2);
+      ctx.fillStyle = bossInfo.alive ? 'rgba(185, 22, 34, 0.92)' : 'rgba(42, 36, 48, 0.86)';
+      ctx.fill();
+      ctx.strokeStyle = bossInfo.alive ? '#ff9ea6' : '#8a8296';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = bossInfo.alive ? '#ffffff' : '#a8a0b4';
+      ctx.fillText('☠', bx, bz + 0.5);
+
+      // Live Boss respawn countdown pill directly on the Minimap when defeated
+      if (!bossInfo.alive && bossInfo.respawnRemaining > 0) {
+        const secs = Math.ceil(bossInfo.respawnRemaining);
+        const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+        const ss = String(secs % 60).padStart(2, '0');
+        const label = `Boss: ${mm}:${ss}`;
+        ctx.font = 'bold 9px monospace';
+        const tw = ctx.measureText(label).width + 10;
+        const px = Math.max(4, Math.min(size - tw - 4, bx - tw * 0.5));
+        const py = Math.max(4, bz + 9);
+        ctx.fillStyle = 'rgba(18, 12, 22, 0.88)';
+        ctx.fillRect(px, py, tw, 13);
+        ctx.strokeStyle = 'rgba(255, 118, 118, 0.72)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px, py, tw, 13);
+        ctx.fillStyle = '#ffccd2';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, px + tw * 0.5, py + 7);
       }
+      ctx.restore();
     }
 
     // 5b. Auto-Navigation Dashed Golden Route Line to Active Target (Portal, NPC, or Monster)

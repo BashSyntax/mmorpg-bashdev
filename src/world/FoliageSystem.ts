@@ -4,7 +4,11 @@ import type { GraphicsQuality } from '../systems/Settings';
 import type { GroundSplatMask } from './SplatGroundBuilder';
 import type { BoxObstacle, CircleObstacle } from './WorldManager';
 
+export type FoliageBiomePreset = 'meadow' | 'woods' | 'crimson' | 'highlands' | 'caldera';
+
 export interface FoliageZoneOptions {
+  /** Biome visual preset (defaults to 'meadow') */
+  biome?: FoliageBiomePreset;
   /** Half-extent of scatter area inside the zone */
   spread: number;
   /** Maximum number of grass tuft instances on Graphics: High */
@@ -231,9 +235,88 @@ export class FoliageSystem {
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
+    const biome: FoliageBiomePreset = opts.biome ?? 'meadow';
 
-    // --- 1. GRASS TUFTS & CLOVERS INSTANCED MESH (1 draw call) ---
-    const grassTexInfo = resolvePlantTexture(assets, 'grass-tuft', assets.env.grassTuftA);
+    // --- SPECIAL BIOME: OBSIDIAN CALDERA (LV. 41-50) — SCATTERED 3D OBSIDIAN SHARDS (1 DRAW CALL) ---
+    if (biome === 'caldera') {
+      const shardGeo = new THREE.ConeGeometry(0.32, 1.35, 5);
+      shardGeo.translate(0, 0.55, 0);
+      const shardMat = new THREE.MeshStandardMaterial({
+        color: '#2d2438',
+        emissive: '#ff4818',
+        emissiveIntensity: 0.22,
+        roughness: 0.38,
+        metalness: 0.45,
+      });
+      this.ownedGeos.push(shardGeo);
+      this.ownedMats.push(shardMat);
+
+      const shardTransforms: Array<{
+        x: number;
+        z: number;
+        sx: number;
+        sy: number;
+        rotX: number;
+        rotY: number;
+        rotZ: number;
+        tint: number;
+      }> = [];
+      const maxAttempts = opts.grassCount * 5;
+      for (let i = 0; i < maxAttempts && shardTransforms.length < opts.grassCount; i++) {
+        const x = (rand() * 2 - 1) * opts.spread;
+        const z = (rand() * 2 - 1) * opts.spread;
+        if (isExcluded(x, z)) continue;
+        const s = 0.55 + rand() * 0.95;
+        shardTransforms.push({
+          x,
+          z,
+          sx: s * (0.75 + rand() * 0.5),
+          sy: s * (0.7 + rand() * 0.9),
+          rotX: (rand() - 0.5) * 0.42,
+          rotY: rand() * Math.PI * 2,
+          rotZ: (rand() - 0.5) * 0.42,
+          tint: rand(),
+        });
+      }
+
+      this.grassMaxCount = shardTransforms.length;
+      this.flowerMaxCount = 0;
+      this.flowerMesh = null;
+
+      if (this.grassMaxCount > 0) {
+        const mesh = new THREE.InstancedMesh(shardGeo, shardMat, this.grassMaxCount);
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+
+        const shardPalette = [0x2a2036, 0x3a2a42, 0x4b2a2d, 0x221c2c];
+        for (let i = 0; i < this.grassMaxCount; i++) {
+          const t = shardTransforms[i];
+          const groundY = opts.getTerrainHeight ? opts.getTerrainHeight(t.x, t.z) : 0;
+          dummy.position.set(t.x, groundY - 0.08, t.z);
+          dummy.rotation.set(t.rotX, t.rotY, t.rotZ);
+          dummy.scale.set(t.sx, t.sy, t.sx);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+          color.setHex(shardPalette[Math.floor(t.tint * shardPalette.length) % shardPalette.length]);
+          mesh.setColorAt(i, color);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        this.group.add(mesh);
+        this.grassMesh = mesh;
+      } else {
+        this.grassMesh = null;
+      }
+
+      this.setQuality(initialQuality);
+      return;
+    }
+
+    // --- 1. GRASS TUFTS / FERNS INSTANCED MESH (1 draw call) ---
+    const primaryPlantName = biome === 'woods' ? 'fern-bush' : 'grass-tuft';
+    const primaryFallback = biome === 'woods' ? assets.env.fernCluster : assets.env.grassTuftA;
+    const grassTexInfo = resolvePlantTexture(assets, primaryPlantName, primaryFallback);
     if (grassTexInfo.owned) this.ownedTextures.push(grassTexInfo.texture);
 
     const grassScaleBase = opts.grassScale ?? 0.68;
@@ -241,8 +324,8 @@ export class FoliageSystem {
     const grassMat = createWindFoliageMaterial(
       grassTexInfo.texture,
       this.timeUniform,
-      0.13,
-      'hd2d-wind-grass-v1',
+      biome === 'highlands' ? 0.16 : 0.13,
+      `hd2d-wind-grass-${biome}-v1`,
     );
     this.ownedGeos.push(grassGeo);
     this.ownedMats.push(grassMat);
@@ -272,7 +355,14 @@ export class FoliageSystem {
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
 
-      const grassPalette = [0xd6e6be, 0xc7dca8, 0xe0ebc6, 0xb8d49c];
+      const grassPalette =
+        biome === 'woods'
+          ? [0x7eb87a, 0x6ca468, 0x90c482, 0x5c9460]
+          : biome === 'crimson'
+            ? [0x947656, 0x806248, 0xa87c52, 0x6e5444]
+            : biome === 'highlands'
+              ? [0x6c7c88, 0x5c6a7a, 0x7a8a92, 0x505c6c]
+              : [0xd6e6be, 0xc7dca8, 0xe0ebc6, 0xb8d49c];
       for (let i = 0; i < this.grassMaxCount; i++) {
         const t = grassTransforms[i];
         const groundY = opts.getTerrainHeight ? opts.getTerrainHeight(t.x, t.z) : 0;
@@ -294,8 +384,20 @@ export class FoliageSystem {
       this.grassMesh = null;
     }
 
-    // --- 2. WILDFLOWERS INSTANCED MESH (1 draw call) ---
-    const flowerTexInfo = resolvePlantTexture(assets, 'wildflowers', assets.env.wildflowerPatch);
+    // --- 2. SECONDARY FOLIAGE / WILDFLOWERS INSTANCED MESH (1 draw call) ---
+    const secondaryPlantName =
+      biome === 'woods'
+        ? 'grass-tuft'
+        : biome === 'crimson' || biome === 'highlands'
+          ? 'fern-bush'
+          : 'wildflowers';
+    const secondaryFallback =
+      biome === 'woods'
+        ? assets.env.grassTuftB
+        : biome === 'crimson' || biome === 'highlands'
+          ? assets.env.fernCluster
+          : assets.env.wildflowerPatch;
+    const flowerTexInfo = resolvePlantTexture(assets, secondaryPlantName, secondaryFallback);
     if (flowerTexInfo.owned) this.ownedTextures.push(flowerTexInfo.texture);
 
     const flowerScaleBase = opts.flowerScale ?? 0.64;
