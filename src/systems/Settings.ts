@@ -1,6 +1,7 @@
 export type ControlModeSetting = 'auto' | 'pc' | 'mobile';
 export type ResolvedControlMode = 'pc' | 'mobile';
 export type GraphicsQuality = 'high' | 'medium' | 'low';
+export type CompanionSetting = 'off' | 'cleric' | 'knight';
 
 export const SETTINGS_STORAGE_KEY = 'aetheria_settings_v1';
 
@@ -8,6 +9,7 @@ interface SerializedSettingsV1 {
   version: 1;
   controlMode: ControlModeSetting;
   graphicsQuality?: GraphicsQuality;
+  companionMode?: CompanionSetting;
 }
 
 /**
@@ -30,9 +32,11 @@ export function detectTouchDevice(): boolean {
 export class SettingsManager {
   private _controlMode: ControlModeSetting = 'auto';
   private _graphicsQuality: GraphicsQuality = 'high';
+  private _companionMode: CompanionSetting = 'off';
   private _detectedTouch: boolean;
   private readonly listeners = new Set<(resolved: ResolvedControlMode, setting: ControlModeSetting) => void>();
   private readonly graphicsListeners = new Set<(quality: GraphicsQuality) => void>();
+  private readonly companionListeners = new Set<(mode: CompanionSetting) => void>();
   private mediaQuery: MediaQueryList | null = null;
 
   constructor(loadFromStorage = true) {
@@ -114,6 +118,32 @@ export class SettingsManager {
     return () => this.listeners.delete(listener);
   }
 
+  get companionMode(): CompanionSetting {
+    return this._companionMode;
+  }
+
+  setCompanionMode(mode: CompanionSetting): void {
+    if (this._companionMode === mode) return;
+    this._companionMode = mode;
+    this.save();
+    for (const fn of this.companionListeners) {
+      fn(this._companionMode);
+    }
+  }
+
+  cycleCompanionMode(): CompanionSetting {
+    const order: readonly CompanionSetting[] = ['off', 'cleric', 'knight'];
+    const idx = order.indexOf(this._companionMode);
+    const next = order[(idx + 1) % order.length];
+    this.setCompanionMode(next);
+    return next;
+  }
+
+  onCompanionChange(listener: (mode: CompanionSetting) => void): () => void {
+    this.companionListeners.add(listener);
+    return () => this.companionListeners.delete(listener);
+  }
+
   onGraphicsChange(listener: (quality: GraphicsQuality) => void): () => void {
     this.graphicsListeners.add(listener);
     return () => this.graphicsListeners.delete(listener);
@@ -139,6 +169,7 @@ export class SettingsManager {
         version: 1,
         controlMode: this._controlMode,
         graphicsQuality: this._graphicsQuality,
+        companionMode: this._companionMode,
       };
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -165,6 +196,13 @@ export class SettingsManager {
         parsed.graphicsQuality === 'low'
       ) {
         this._graphicsQuality = parsed.graphicsQuality;
+      }
+      if (
+        parsed.companionMode === 'off' ||
+        parsed.companionMode === 'cleric' ||
+        parsed.companionMode === 'knight'
+      ) {
+        this._companionMode = parsed.companionMode;
       }
     } catch {
       // Ignore corrupt settings

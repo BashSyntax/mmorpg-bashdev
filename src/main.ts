@@ -7,6 +7,7 @@ import { AudioSynth } from './core/AudioSynth';
 import { WorldManager, type PortalDirection, type ZoneDefinition } from './world/WorldManager';
 import { modelLoader } from './world/ModelLoader';
 import { Player } from './entities/Player';
+import { Companion } from './entities/Companion';
 import type { Enemy } from './entities/Enemy';
 import { createSanctuaryNPCs, syncNPCsForZone, type WorldNPC } from './entities/NPC';
 import { CombatSystem } from './combat/CombatSystem';
@@ -77,6 +78,7 @@ class HD2DActionRPG {
   private readonly spawner: SpawnerSystem;
 
   private player: Player | null = null;
+  private readonly companion: Companion;
   private enemies: Enemy[] = [];
   private readonly npcs: WorldNPC[] = [];
 
@@ -122,6 +124,7 @@ class HD2DActionRPG {
     this.engine.scene.add(this.world.group);
     this.npcs = createSanctuaryNPCs(this.engine.scene, this.assets);
     syncNPCsForZone(this.npcs, this.world);
+    this.companion = new Companion(this.engine.scene, this.assets);
     this.engine.applyDayNight(this.dayNight.state);
     this.world.applyDayNight(this.dayNight.state);
 
@@ -150,6 +153,17 @@ class HD2DActionRPG {
       },
       onOpenAutoSettings: () => this.openAutoSettingsModal(),
       onOpenSettings: () => this.openSettingsModal(),
+      onCycleCompanion: () => {
+        const next = this.settings.cycleCompanionMode();
+        this.audio.playSwitch();
+        const msg =
+          next === 'cleric'
+            ? 'Companion Joined: Cleric Lyra (Healer)'
+            : next === 'knight'
+              ? 'Companion Joined: Vanguard Cedric (Knight)'
+              : 'Companion Dismissed (Solo Mode)';
+        this.hud.showBannerToast(msg, 'info', 2.2);
+      },
       onOpenQuickSlotConfig: () => this.openQuickSlotConfigModal(),
       onToggleCharacter: () => this.toggleEquipmentModal(),
       onToggleInventory: () => this.toggleInventoryModal(),
@@ -551,6 +565,8 @@ class HD2DActionRPG {
     this.settings.onChange(() => this.applyControlMode());
     this.applyGraphicsQuality();
     this.settings.onGraphicsChange(() => this.applyGraphicsQuality());
+    this.applyCompanionMode();
+    this.settings.onCompanionChange(() => this.applyCompanionMode());
 
     // Combat System with single-player kill & Auto-Combat hit hooks
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
@@ -644,6 +660,7 @@ class HD2DActionRPG {
         world: this.world,
         loot: this.loot,
         spawner: this.spawner,
+        companion: this.companion,
         quickSlotBar: this.quickSlotBar,
         touchControls: this.touchControls,
         input: this.input,
@@ -833,6 +850,12 @@ class HD2DActionRPG {
     this.world.setGraphicsQuality(quality);
     this.hud.updateGraphicsQuality(quality);
     this.settingsModal.render();
+  }
+
+  private applyCompanionMode(): void {
+    const mode = this.settings.companionMode;
+    this.companion.setMode(mode, this.player?.position, this.world);
+    this.hud.updateCompanionMode(mode);
   }
 
   private syncTouchControlsVisibility(): void {
@@ -1354,6 +1377,9 @@ class HD2DActionRPG {
     syncNPCsForZone(this.npcs, this.world);
     this.player?.cancelLadderClimb();
     this.spawner.loadZone(zone, this.enemies, (x, z) => this.world.getTerrainHeight(x, z));
+    if (this.player) {
+      this.companion.snapNearPlayer(this.player.position, this.world);
+    }
     this.progression.setCurrentZone(zone.gridX, zone.gridY);
     this.progression.save();
 
@@ -1766,8 +1792,16 @@ class HD2DActionRPG {
         }
         this.combat.processEntityStatusTicks(this.player, simDt, this.engine.camera);
 
-        // 3. Update Combat VFX, Loot Drops & Auto-Respawn Spawner
+        // 3. Update Combat VFX, AI Companion, Loot Drops & Auto-Respawn Spawner
         this.combat.update(simDt, this.enemies, this.player);
+        this.companion.update(
+          simDt,
+          this.player,
+          this.enemies,
+          this.world,
+          this.combat,
+          this.engine.cameraController.currentYaw,
+        );
         this.loot.update(simDt, this.player, this.engine.camera, this.world);
         this.spawner.update(simDt, this.enemies, this.engine.camera);
 
@@ -1834,6 +1868,7 @@ class HD2DActionRPG {
     for (const enemy of this.enemies) {
       enemy.syncCameraYaw(syncedCamYaw);
     }
+    this.companion.syncCameraYaw(syncedCamYaw);
     this.combat.syncCameraYaw(syncedCamYaw);
     this.world.syncCameraYaw(syncedCamYaw);
     for (const npc of this.npcs) {

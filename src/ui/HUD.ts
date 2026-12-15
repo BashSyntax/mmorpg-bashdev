@@ -12,7 +12,12 @@ import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 import type { NearbyLadderInfo } from '../world/ElevationSystem';
 import { getItemDef } from '../systems/Items';
-import type { ControlModeSetting, GraphicsQuality, ResolvedControlMode } from '../systems/Settings';
+import type {
+  CompanionSetting,
+  ControlModeSetting,
+  GraphicsQuality,
+  ResolvedControlMode,
+} from '../systems/Settings';
 import {
   getScaledPassiveEffects,
   getSkillDef,
@@ -59,6 +64,7 @@ export interface HUDCallbacks {
   onHotbarDash: () => void;
   onOpenAutoSettings: () => void;
   onOpenSettings: () => void;
+  onCycleCompanion?: () => void;
   onOpenQuickSlotConfig: () => void;
   onToggleCharacter: () => void;
   onToggleInventory: () => void;
@@ -160,6 +166,7 @@ export class HUD {
   private readonly menuTimeValEl: HTMLSpanElement;
   private readonly menuControlValEl: HTMLSpanElement;
   private readonly menuGraphicsValEl: HTMLSpanElement;
+  private readonly menuCompanionValEl: HTMLSpanElement;
   private readonly menuFsValEl: HTMLSpanElement;
   private readonly menuMuteBtn: HTMLButtonElement;
   private menuOpen = false;
@@ -395,6 +402,12 @@ export class HUD {
                   <span class="hud-drawer-val" id="hud-menu-graphics-val">High</span>
                 </button>
 
+                <button class="hud-drawer-item" id="hud-menu-companion" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">🛡️</span>
+                  <span class="hud-drawer-text">AI Companion</span>
+                  <span class="hud-drawer-val" id="hud-menu-companion-val">Off</span>
+                </button>
+
                 <button class="hud-drawer-item" id="hud-menu-control" type="button" role="menuitem">
                   <span class="hud-drawer-glyph" aria-hidden="true">🎮</span>
                   <span class="hud-drawer-text">Control Mode</span>
@@ -603,6 +616,7 @@ export class HUD {
     this.menuTimeValEl = this.root.querySelector('#hud-menu-time-val')!;
     this.menuControlValEl = this.root.querySelector('#hud-menu-control-val')!;
     this.menuGraphicsValEl = this.root.querySelector('#hud-menu-graphics-val')!;
+    this.menuCompanionValEl = this.root.querySelector('#hud-menu-companion-val')!;
     this.menuFsValEl = this.root.querySelector('#hud-menu-fs-val')!;
     this.menuMuteBtn = this.root.querySelector('#hud-menu-mute')!;
 
@@ -739,6 +753,11 @@ export class HUD {
       callbacks.onOpenSettings();
     });
 
+    this.root.querySelector('#hud-menu-companion')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      callbacks.onCycleCompanion?.();
+    });
+
     this.root.querySelector('#hud-menu-control')!.addEventListener('click', (e) => {
       e.stopPropagation();
       const idx = CONTROL_MODE_CYCLE.indexOf(this.currentControlSetting);
@@ -821,6 +840,11 @@ export class HUD {
   updateGraphicsQuality(quality: GraphicsQuality): void {
     this.menuGraphicsValEl.textContent =
       quality === 'high' ? 'High' : quality === 'medium' ? 'Med' : 'Low';
+  }
+
+  updateCompanionMode(mode: CompanionSetting): void {
+    this.menuCompanionValEl.textContent =
+      mode === 'cleric' ? 'Cleric' : mode === 'knight' ? 'Knight' : 'Off';
   }
 
   updateFullscreenState(isFullscreen: boolean): void {

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 export class InputManager {
   private keysDown = new Set<string>();
   private keysPressed = new Set<string>();
+  private mouseLeftDown = false;
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
   private rmbDownPos: { x: number; y: number } | null = null;
@@ -19,6 +20,7 @@ export class InputManager {
   private readonly virtualSkillsPressed: [boolean, boolean, boolean] = [false, false, false];
   private virtualSkillByIdPressed: string | null = null;
   private virtualDashPressed = false;
+  private virtualJumpPressed = false;
   private virtualInteractPressed = false;
   private pointerAttackEnabled = true;
 
@@ -40,6 +42,7 @@ export class InputManager {
   setPointerAttackEnabled(enabled: boolean): void {
     this.pointerAttackEnabled = enabled;
     if (!enabled) {
+      this.mouseLeftDown = false;
       this.mouseLeftPressed = false;
       this.mouseRightPressed = false;
     }
@@ -85,6 +88,7 @@ export class InputManager {
   private onMouseDown = (e: MouseEvent): void => {
     if (!this.pointerAttackEnabled) return;
     if (e.button === 0) {
+      this.mouseLeftDown = true;
       this.mouseLeftPressed = true;
     } else if (e.button === 2) {
       this.rmbDownPos = { x: e.clientX, y: e.clientY };
@@ -92,7 +96,9 @@ export class InputManager {
   };
 
   private onMouseUp = (e: MouseEvent): void => {
-    if (e.button === 2 && this.rmbDownPos) {
+    if (e.button === 0) {
+      this.mouseLeftDown = false;
+    } else if (e.button === 2 && this.rmbDownPos) {
       // Only trigger Skill 1 on a quick stationary right-click; dragging orbits the 360° camera!
       const moved = Math.hypot(e.clientX - this.rmbDownPos.x, e.clientY - this.rmbDownPos.y);
       this.rmbDownPos = null;
@@ -109,6 +115,7 @@ export class InputManager {
   private onBlur = (): void => {
     this.keysDown.clear();
     this.keysPressed.clear();
+    this.mouseLeftDown = false;
     this.mouseLeftPressed = false;
     this.mouseRightPressed = false;
     this.touchMove.set(0, 0);
@@ -119,6 +126,7 @@ export class InputManager {
     this.virtualSkillsPressed[2] = false;
     this.virtualSkillByIdPressed = null;
     this.virtualDashPressed = false;
+    this.virtualJumpPressed = false;
     this.virtualInteractPressed = false;
   };
 
@@ -187,14 +195,18 @@ export class InputManager {
     return yaw;
   }
 
-  /** Basic Attack: J, Left Click (PC), Hotbar click, or Touch Attack hold-to-combo */
+  /** Instant rising-edge Basic Attack tap: J, Left Click (PC), Hotbar click, or Touch Attack press */
   consumeAttack(): boolean {
     return (
       this.wasPressed('KeyJ') ||
       this.mouseLeftPressed ||
-      this.virtualAttackPressed ||
-      this.touchAttackHeld
+      this.virtualAttackPressed
     );
+  }
+
+  /** True while Basic Attack button (J / Left Mouse / Touch Attack) is continuously held for Charge Heavy Attack */
+  isAttackHeld(): boolean {
+    return this.isDown('KeyJ') || this.mouseLeftDown || this.touchAttackHeld;
   }
 
   /** Active Skill Slots: 0 = [K] / RMB, 1 = [L], 2 = [U] (Ultimate) */
@@ -208,10 +220,14 @@ export class InputManager {
     return this.wasPressed('KeyU') || this.virtualSkillsPressed[2];
   }
 
-  /** Dash: Space / Shift or Touch Dash */
+  /** Jump: Space (PC) or Touch Jump button (Mobile) */
+  consumeJump(): boolean {
+    return this.wasPressed('Space') || this.virtualJumpPressed;
+  }
+
+  /** Dash: Shift (PC) or Touch Dash */
   consumeDash(): boolean {
     return (
-      this.wasPressed('Space') ||
       this.wasPressed('ShiftLeft') ||
       this.wasPressed('ShiftRight') ||
       this.virtualDashPressed
@@ -251,6 +267,10 @@ export class InputManager {
 
   triggerVirtualDash(): void {
     this.virtualDashPressed = true;
+  }
+
+  triggerVirtualJump(): void {
+    this.virtualJumpPressed = true;
   }
 
   triggerVirtualInteract(): void {
@@ -303,6 +323,7 @@ export class InputManager {
     this.virtualSkillsPressed[2] = false;
     this.virtualSkillByIdPressed = null;
     this.virtualDashPressed = false;
+    this.virtualJumpPressed = false;
     this.virtualInteractPressed = false;
   }
 

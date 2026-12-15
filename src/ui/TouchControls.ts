@@ -42,6 +42,7 @@ export class TouchControls {
   private readonly dashBtn: HTMLButtonElement;
   private readonly dashCdSweep: HTMLDivElement;
   private readonly dashCdText: HTMLSpanElement;
+  private readonly jumpBtn: HTMLButtonElement;
   private readonly talkBtn: HTMLButtonElement;
   private readonly talkLabelEl: HTMLSpanElement;
   private activeContextAction: 'npc' | 'ladder' | null = null;
@@ -115,6 +116,12 @@ export class TouchControls {
           </div>
         </button>
 
+        <!-- Compact Thumb-Friendly Jump Button beside Right-Thumb Combat Arc -->
+        <button class="touch-btn touch-btn-jump" id="touch-btn-jump" type="button" aria-label="Jump">
+          <span class="touch-jump-glyph" aria-hidden="true">⬆</span>
+          <span class="touch-jump-lbl">JUMP</span>
+        </button>
+
         <!-- Basic Attack (Primary Anchor, Lifted & Inset Thumb Rest, Hold-to-Combo) -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
           <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
@@ -141,6 +148,7 @@ export class TouchControls {
     this.dashBtn = this.root.querySelector('#touch-btn-dash')!;
     this.dashCdSweep = this.root.querySelector('#touch-dash-cd')!;
     this.dashCdText = this.root.querySelector('#touch-dash-cd-text')!;
+    this.jumpBtn = this.root.querySelector('#touch-btn-jump')!;
     this.talkBtn = this.root.querySelector('#touch-btn-talk')!;
     this.talkLabelEl = this.root.querySelector('#touch-talk-label')!;
 
@@ -287,6 +295,7 @@ export class TouchControls {
 
     // Dash / Battle Spell ("Flicker" outer-left of Skill 1)
     bindIsolatedTap(this.dashBtn, () => this.input.triggerVirtualDash());
+    bindIsolatedTap(this.jumpBtn, () => this.input.triggerVirtualJump());
 
     // Contextual NPC Talk Button (safely above bottom-center Quick-Slot Dock)
     bindIsolatedTap(this.talkBtn, () => {

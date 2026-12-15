@@ -2546,7 +2546,7 @@ export class WorldManager {
     this.footprints.length = 0;
   }
 
-  resolveCollision(pos: THREE.Vector3, entityRadius: number): void {
+  resolveCollision(pos: THREE.Vector3, entityRadius: number, jumpHeight = 0): void {
     const limit = this.arenaHalfSize - 1.4 - entityRadius;
     pos.x = THREE.MathUtils.clamp(pos.x, -limit, limit);
     pos.z = THREE.MathUtils.clamp(pos.z, -limit, limit);
@@ -2579,6 +2579,8 @@ export class WorldManager {
     }
 
     for (const obs of this.obstacles) {
+      // Allow jumping cleanly over small low ground obstacles (e.g., low rocks/stumps/shrubs)
+      if (jumpHeight > 0.62 && obs.radius < 0.72) continue;
       const dx = pos.x - obs.x;
       const dz = pos.z - obs.z;
       const minDist = obs.radius + entityRadius;

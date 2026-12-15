@@ -12534,3 +12534,32 @@ body,
     font-size: 10.5px;
   }
 }
+
+/* Compact Thumb-Friendly Mobile Jump Button beside Right-Thumb Combat Arc */
+.touch-btn-jump {
+  right: calc(var(--hok-cx) + var(--hok-dash-dx) - var(--hok-dash) * 0.5);
+  bottom: calc(var(--hok-cy) - var(--hok-dash-dy) + var(--hok-dash) * 0.72);
+  width: var(--hok-dash);
+  height: var(--hok-dash);
+  border-color: #7cc9ff;
+  background: radial-gradient(circle at 35% 28%, rgba(30, 56, 82, 0.94), rgba(14, 24, 38, 0.96));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: #e6f6ff;
+}
+
+.touch-jump-glyph {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.touch-jump-lbl {
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #bce4ff;
+}

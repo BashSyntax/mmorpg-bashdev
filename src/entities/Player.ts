@@ -30,6 +30,20 @@ export type PlayerActionRequest =
       direction8: Direction8;
     }
   | {
+      type: 'air-attack';
+      actor: Player;
+      origin: THREE.Vector3;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
+      type: 'charged-heavy';
+      actor: Player;
+      origin: THREE.Vector3;
+      direction: THREE.Vector3;
+      direction8: Direction8;
+    }
+  | {
       type: 'no-mp';
       actor: Player;
     }
@@ -396,6 +410,20 @@ export class Player extends Entity {
   private onDamagedListener: ((attacker: Enemy, amount: number) => void) | null = null;
   private readonly selectionRing: THREE.Mesh;
   private readonly holyShieldMesh: THREE.Mesh;
+  private readonly chargeRingMesh: THREE.Mesh;
+  private readonly chargeRingMat: THREE.MeshBasicMaterial;
+  private readonly chargeSparkMesh: THREE.Mesh;
+  private readonly chargeSparkMat: THREE.MeshBasicMaterial;
+
+  // Jump & Air Attack physics state
+  private jumpVelocity = 0;
+  private airAttackUsed = false;
+  private airHangTimer = 0;
+
+  // Hold-to-Charge Heavy Attack state (0.65s full charge threshold)
+  private chargeHoldTimer = 0;
+  private chargeFullFlashTimer = 0;
+  private wasAttackHeld = false;
 
   // Climbable Wooden Ladder state (smooth vertical climb + melee invulnerability mid-climb)
   private ladderClimb: {
@@ -473,6 +501,47 @@ export class Player extends Entity {
     this.holyShieldMesh.position.y = spec.worldHeight * 0.48;
     this.holyShieldMesh.visible = false;
     this.group.add(this.holyShieldMesh);
+
+    // Hold-to-Charge Heavy Attack class-colored charge ring + gathering spark aura
+    const chargeGeo = new THREE.PlaneGeometry(spec.radius * 4.4, spec.radius * 4.4);
+    this.chargeRingMat = new THREE.MeshBasicMaterial({
+      map: assets.vfx.selectionRing,
+      color: spec.ringColor,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.chargeRingMesh = new THREE.Mesh(chargeGeo, this.chargeRingMat);
+    this.chargeRingMesh.rotation.x = -Math.PI / 2;
+    this.chargeRingMesh.position.y = 0.14;
+    this.chargeRingMesh.visible = false;
+    this.group.add(this.chargeRingMesh);
+
+    const sparkGeo = new THREE.PlaneGeometry(spec.radius * 3.5, spec.radius * 3.5);
+    this.chargeSparkMat = new THREE.MeshBasicMaterial({
+      map: assets.vfx.arcaneCircle,
+      color: 0xfff5c0,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.chargeSparkMesh = new THREE.Mesh(sparkGeo, this.chargeSparkMat);
+    this.chargeSparkMesh.rotation.x = -Math.PI / 2;
+    this.chargeSparkMesh.position.y = 0.16;
+    this.chargeSparkMesh.visible = false;
+    this.group.add(this.chargeSparkMesh);
+  }
+
+  get isAirborne(): boolean {
+    return this.jumpHeight > 0.04 || this.jumpVelocity > 0;
+  }
+
+  get chargeProgress(): number {
+    return THREE.MathUtils.clamp((this.chargeHoldTimer - 0.22) / (0.65 - 0.22), 0, 1);
   }
 
   get isMeleeRole(): boolean {
@@ -983,10 +1052,42 @@ export class Player extends Entity {
 
     if (uiOpen) {
       this.velocity.set(0, 0, 0);
+      this.chargeHoldTimer = 0;
+      this.wasAttackHeld = false;
+      this.chargeRingMesh.visible = false;
+      this.chargeSparkMesh.visible = false;
       this.sprite.setEmissiveGlow(0x000000, 1.0);
       this.selectMotionAnimation(10, 5.5);
       this.updateBase(dt, camera, world);
       return actions;
+    }
+
+    // Parabolic Jump & Air Hang-Time Physics (Space on PC / Jump button on Mobile)
+    if (
+      input.consumeJump() &&
+      !this.isAirborne &&
+      !this.status.isIncapacitated()
+    ) {
+      this.jumpVelocity = 9.4;
+      this.jumpHeight = 0.05;
+      this.airAttackUsed = false;
+      this.airHangTimer = 0;
+      this.chargeHoldTimer = 0;
+      this.chargeRingMesh.visible = false;
+      this.chargeSparkMesh.visible = false;
+    }
+
+    if (this.airHangTimer > 0) {
+      this.airHangTimer = Math.max(0, this.airHangTimer - dt);
+      this.jumpHeight = Math.max(0, this.jumpHeight + this.jumpVelocity * dt * 0.25);
+    } else if (this.jumpHeight > 0 || this.jumpVelocity !== 0) {
+      this.jumpVelocity -= 26.0 * dt;
+      this.jumpHeight += this.jumpVelocity * dt;
+      if (this.jumpHeight <= 0) {
+        this.jumpHeight = 0;
+        this.jumpVelocity = 0;
+        this.airAttackUsed = false;
+      }
     }
 
     // Camera-relative 8-way manual movement, or world-space auto-walk direction when idle
@@ -1214,10 +1315,122 @@ export class Player extends Entity {
       }
     }
 
-    // Basic Attack (`J` / LMB / Touch Hold-to-Combo / Auto-Hunt / Auto-Combat)
+    // Basic Attack, Air Attack & Hold-to-Charge Heavy Attack (0.65s full charge)
     const manualBasicPress = input.consumeAttack();
+    const attackHeld = input.isAttackHeld() && !this.status.isIncapacitated();
+    let firedHeavyOrAir = false;
+
+    // 1. Mid-Air Attack (snappy Aerial Slash / Aerial Shot with brief micro hang-time, 1.25x damage)
     if (
       !castedSkill &&
+      manualBasicPress &&
+      this.jumpHeight > 0.22 &&
+      !this.airAttackUsed &&
+      !this.status.isIncapacitated()
+    ) {
+      this.airAttackUsed = true;
+      this.airHangTimer = 0.13;
+      this.jumpVelocity = Math.max(this.jumpVelocity, 1.4);
+      this.markInCombat();
+      const lockDist = (this.isMeleeRole ? 5.6 : 13.0) * this.attackRangeMult;
+      const { worldDir, dir8 } = this.resolveLockedAttackDirection(
+        moveMag > 0.05 ? moveWorld : _zeroVec,
+        enemies,
+        camera,
+        lockDist,
+        false,
+        null,
+      );
+      this.attackCooldown = 0.24 / this.attackSpeedMult;
+      this.actionAnimTimer = 0.28;
+      this.attackFacingLockTimer = 0.22;
+      this.sprite.play('attack', { fps: 16, loop: false, restart: true });
+      actions.push({
+        type: 'air-attack',
+        actor: this,
+        origin: this.getProjectileOrigin(worldDir, camera).add(new THREE.Vector3(0, this.jumpHeight, 0)),
+        direction: worldDir,
+        direction8: dir8,
+      });
+      firedHeavyOrAir = true;
+    }
+
+    // 2. Hold-to-Charge Heavy Attack (only for manual hold on ground; Auto-Battle uses normal Basic + Skills)
+    if (!this.isAirborne && !castedSkill && attackHeld) {
+      const prevTimer = this.chargeHoldTimer;
+      this.chargeHoldTimer += dt;
+      if (prevTimer < 0.65 && this.chargeHoldTimer >= 0.65) {
+        this.chargeFullFlashTimer = 0.22;
+      }
+    } else if (this.wasAttackHeld && !attackHeld) {
+      // Released Basic Attack button
+      if (!this.isAirborne && !castedSkill && this.chargeHoldTimer >= 0.65 && !this.status.isIncapacitated()) {
+        this.markInCombat();
+        const lockDist = (this.isMeleeRole ? 6.2 : 13.5) * this.attackRangeMult;
+        const { worldDir, dir8 } = this.resolveLockedAttackDirection(
+          moveMag > 0.05 ? moveWorld : _zeroVec,
+          enemies,
+          camera,
+          lockDist,
+          false,
+          null,
+        );
+        this.attackCooldown = 0.42 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.4;
+        this.attackFacingLockTimer = 0.34;
+        this.sprite.play('attack', { fps: 13, loop: false, restart: true });
+        if (this.isMeleeRole) {
+          this.knockback.addScaledVector(worldDir, 7.8);
+        }
+        actions.push({
+          type: 'charged-heavy',
+          actor: this,
+          origin: this.getProjectileOrigin(worldDir, camera),
+          direction: worldDir,
+          direction8: dir8,
+        });
+        firedHeavyOrAir = true;
+      }
+      this.chargeHoldTimer = 0;
+    } else if (!attackHeld) {
+      this.chargeHoldTimer = 0;
+    }
+    this.wasAttackHeld = attackHeld;
+
+    // Update glowing Charge Ring & Gathering Spark Aura visuals
+    if (this.chargeFullFlashTimer > 0) {
+      this.chargeFullFlashTimer = Math.max(0, this.chargeFullFlashTimer - dt);
+    }
+    const chargeProg = this.chargeProgress;
+    if (chargeProg > 0.01 && !this.isAirborne) {
+      const fullyCharged = chargeProg >= 0.999;
+      this.chargeRingMesh.visible = true;
+      this.chargeSparkMesh.visible = true;
+
+      const pulse = fullyCharged ? 1.12 + Math.sin(this.animTime * 18) * 0.1 : 0.65 + chargeProg * 0.42;
+      this.chargeRingMesh.scale.setScalar(pulse);
+      this.chargeRingMesh.rotation.z = this.animTime * (fullyCharged ? 3.8 : 1.8);
+      this.chargeRingMat.opacity = fullyCharged ? 0.92 : 0.25 + chargeProg * 0.55;
+      this.chargeRingMat.color.setHex(
+        this.chargeFullFlashTimer > 0 ? 0xffffff : fullyCharged ? 0xffe46b : this.spec.ringColor,
+      );
+
+      // Gathering spark ring contracts inward while charging, then radiates smoothly when ready
+      const sparkScale = fullyCharged
+        ? 0.95 + Math.sin(this.animTime * 15) * 0.12
+        : 1.55 - chargeProg * 0.72;
+      this.chargeSparkMesh.scale.setScalar(sparkScale);
+      this.chargeSparkMesh.rotation.z = -this.animTime * 4.5;
+      this.chargeSparkMat.opacity = fullyCharged ? 0.85 : 0.22 + chargeProg * 0.52;
+    } else {
+      this.chargeRingMesh.visible = false;
+      this.chargeSparkMesh.visible = false;
+    }
+
+    // 3. Standard Instant Basic Attack (fires immediately on tap with zero input delay!)
+    if (
+      !castedSkill &&
+      !firedHeavyOrAir &&
       (manualBasicPress || Boolean(ctx.autoBasicAttack)) &&
       this.attackCooldown <= 0 &&
       !this.status.isIncapacitated()
