@@ -8,20 +8,31 @@ import {
   type PixelFxId,
 } from '../vfx/PixelFxManager';
 import type { DayNightState } from '../systems/DayNightCycle';
+import type { GraphicsQuality } from '../systems/Settings';
 import {
   normalizeAngle,
   resolveEnvSpriteDirection8,
   type DirectionalEnvSprite,
 } from './EnvironmentAssetLoader';
+import { FoliageSystem } from './FoliageSystem';
+import {
+  buildEmeraldMeadowElevationStructures,
+  getEmeraldMeadowTerrainHeight,
+  isEmeraldMeadowElevationFeature,
+  type ActiveLadder,
+  type NearbyLadderInfo,
+} from './ElevationSystem';
 import {
   isSharedPixelSplatMaterial,
   syncPixelSplatDayNight,
 } from './PixelSplatEngine';
 import { pixelSplatLibrary } from './PixelSplatProps';
+import { buildEmeraldMeadowSplatGround, type GroundSplatMask } from './SplatGroundBuilder';
 import { buildGrandAetheriaTown, createWoodenSignpostMesh } from './TownBuilder';
 import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
 import type { TownFountain } from './TownFountain';
 import { pixelTextureFactory } from './PixelTextureFactory';
+import { WaterSystem } from './WaterSystem';
 
 export type PortalDirection = 'north' | 'east' | 'south' | 'west';
 export type ZoneTheme = 'town' | 'meadow' | 'woods' | 'crimson' | 'highlands' | 'caldera';
@@ -449,6 +460,7 @@ export class WorldManager {
   public obstacles: CircleObstacle[] = [];
   public boxObstacles: BoxObstacle[] = [];
   public portals: ActivePortal[] = [];
+  public ladders: ActiveLadder[] = [];
   public minimapBuildings: MinimapBuildingRect[] = [];
 
   private zoneGroup: THREE.Group | null = null;
@@ -474,12 +486,56 @@ export class WorldManager {
   private dustParticles: THREE.Points | null = null;
   private dustMat: THREE.PointsMaterial | null = null;
   private dustBasePositions: Float32Array | null = null;
+  private foliageSystem: FoliageSystem | null = null;
+  private waterSystem: WaterSystem | null = null;
+  private currentSplatTexture: THREE.CanvasTexture | null = null;
+  private currentSplatMask: GroundSplatMask | null = null;
+  private graphicsQuality: GraphicsQuality = 'high';
   private elapsed = 0;
 
   constructor(private readonly assets: GameAssets) {
     this.footprintTex = assets.env.footprintDecal;
     this.group.add(this.footprintGroup);
     this.loadZone(0, 0);
+  }
+
+  /** Dynamically scales instanced foliage density across High / Medium / Low graphics presets */
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    this.foliageSystem?.setQuality(quality);
+  }
+
+  /**
+   * Deterministic zone terrain height query `y = getTerrainHeight(x, z)`.
+   * Returns stepped multi-elevation heights (`0m -> 1.5m -> 3.0m`, stone stair ramps,
+   * wooden bridge arch) for Emerald Meadow (Hunting Zone 1) and `0` for all flat zones.
+   */
+  getTerrainHeight(x: number, z: number): number {
+    if (this.currentZone.theme === 'meadow') {
+      return getEmeraldMeadowTerrainHeight(x, z);
+    }
+    return 0;
+  }
+
+  /** Finds a climbable wooden ladder within interaction range of `worldPos`, if any. */
+  findNearbyLadder(worldPos: THREE.Vector3): NearbyLadderInfo | null {
+    for (let i = 0; i < this.ladders.length; i++) {
+      const l = this.ladders[i];
+      const rSq = l.interactRadius * l.interactRadius;
+
+      const bdx = worldPos.x - l.bottomPos.x;
+      const bdz = worldPos.z - l.bottomPos.z;
+      if (bdx * bdx + bdz * bdz <= rSq && Math.abs(worldPos.y - l.bottomPos.y) < 1.35) {
+        return { ladder: l, direction: 'up', promptText: 'Climb Up' };
+      }
+
+      const tdx = worldPos.x - l.topPos.x;
+      const tdz = worldPos.z - l.topPos.z;
+      if (tdx * tdx + tdz * tdz <= rSq && Math.abs(worldPos.y - l.topPos.y) < 1.35) {
+        return { ladder: l, direction: 'down', promptText: 'Climb Down' };
+      }
+    }
+    return null;
   }
 
   getSpawnPointForArrival(enteredFromDir?: PortalDirection): {
@@ -530,6 +586,7 @@ export class WorldManager {
     this.obstacles = [];
     this.boxObstacles = [];
     this.portals = [];
+    this.ladders = [];
     this.minimapBuildings = [];
     this.billboardProps = [];
     this.directionalEnvSprites = [];
@@ -566,6 +623,10 @@ export class WorldManager {
         setArcaneRingMat: (m) => {
           this.arcaneRingMat = m;
         },
+        setGroundSplat: (splat) => {
+          this.currentSplatTexture = splat.splatTexture;
+          this.currentSplatMask = splat.mask;
+        },
         addAnimatedParticles: (pts, basePositions, kind) => {
           this.animParticles.push({ pts, basePositions, kind });
         },
@@ -585,6 +646,52 @@ export class WorldManager {
     }
 
     this.buildPortals(zg, zone);
+
+    // GPU-Instanced wind-swaying grass tufts & wildflowers (strictly 2 draw calls per zone)
+    if (this.currentSplatMask && (zone.theme === 'town' || zone.theme === 'meadow')) {
+      const portalPositions = this.portals.map((p) => ({ x: p.position.x, z: p.position.z }));
+      if (zone.theme === 'town') {
+        this.foliageSystem = new FoliageSystem(
+          this.assets,
+          {
+            spread: 59,
+            grassCount: 820,
+            flowerCount: 240,
+            seed: 4401,
+            splatMask: this.currentSplatMask,
+            boxObstacles: this.boxObstacles,
+            circleObstacles: this.obstacles,
+            portalPositions,
+            extraExclude: (x, z) =>
+              Math.hypot(x, z) < 20 || (Math.abs(x) < 6 && z > 2 && z < 12),
+            grassScale: 0.64,
+            flowerScale: 0.62,
+          },
+          this.graphicsQuality,
+        );
+      } else {
+        this.foliageSystem = new FoliageSystem(
+          this.assets,
+          {
+            spread: 64,
+            grassCount: 1450,
+            flowerCount: 360,
+            seed: 7011,
+            splatMask: this.currentSplatMask,
+            boxObstacles: this.boxObstacles,
+            circleObstacles: this.obstacles,
+            portalPositions,
+            extraExclude: (x, z) => isEmeraldMeadowElevationFeature(x, z),
+            getTerrainHeight: (x, z) => this.getTerrainHeight(x, z),
+            grassScale: 0.72,
+            flowerScale: 0.68,
+          },
+          this.graphicsQuality,
+        );
+      }
+      zg.add(this.foliageSystem.group);
+    }
+
     this.buildAmbientMotes(zg, zone.halfSize);
 
     if (dayNight) {
@@ -608,74 +715,21 @@ export class WorldManager {
   // (0, -1) EMERALD MEADOW — 140×140 LV. 1-10 SUNLIT GRASSLANDS
   // ============================================================================
   private buildEmeraldMeadow(zg: THREE.Group): void {
-    const envManual = this.assets.envManual;
-    const groundMat =
-      envManual.createTiledMaterial('ground', 'meadow-grass', 46, 46, {
-        roughness: 0.94,
-        metalness: 0.02,
-      }) ?? makeTilesetMaterial(this.assets.env.grassTileset, 0.07, 0.94, 0.02);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    zg.add(ground);
+    // Seamless Splatmap-Blended Multi-Elevation Meadow Ground (200×200):
+    // Smoothly blends lush sunlit grass, mossy pockets, winding dirt hunting trails & pond shoreline.
+    const meadowSplat = buildEmeraldMeadowSplatGround(this.assets);
+    zg.add(meadowSplat.mesh);
+    this.currentSplatTexture = meadowSplat.splatTexture;
+    this.currentSplatMask = meadowSplat.mask;
 
-    // Scenic Winding Dirt Hunting Trails branching from South Town Gate (y = 0.015 + polygonOffset)
-    const makeDirtMat = (w: number, d: number, polyFactor = -2) => {
-      const mat =
-        envManual.createTiledMaterial('ground', 'dirt-path', w / 4.2, d / 4.2, {
-          roughness: 0.95,
-          metalness: 0.02,
-          polygonOffset: true,
-          polygonOffsetFactor: polyFactor,
-          polygonOffsetUnits: polyFactor,
-        }) ?? makeTilesetMaterial(this.assets.env.dirtArenaTileset, 0.08, 0.95, 0.02);
-      mat.polygonOffset = true;
-      mat.polygonOffsetFactor = polyFactor;
-      mat.polygonOffsetUnits = polyFactor;
-      return mat;
-    };
+    // 3-Tier Sculpted Cliff Walls (0m -> 1.5m -> 3.0m), Stone Stairs, Wooden Bridge & Climbable Ladders
+    buildEmeraldMeadowElevationStructures(zg, this.boxObstacles, this.ladders);
 
-    // Scenic winding main dirt road from South Portal (0, 62) -> Central Clearing -> North Meadow (-4, -54)
-    this.addWindingRoadRibbon(
-      zg,
-      [
-        [0, 63],
-        [-2.5, 42],
-        [4.5, 18],
-        [-3.0, -6],
-        [5.0, -30],
-        [-2.0, -54],
-      ],
-      6.6,
-      'dirt-path',
-      { tileSize: 4.2, polyFactor: -2, renderOrder: 2 },
-    );
-    // Scenic winding cross-trail branching toward East Glade & West Meadow Pond overlook
-    this.addWindingRoadRibbon(
-      zg,
-      [
-        [-44, -14],
-        [-22, -4],
-        [0, -8],
-        [22, -12],
-        [44, -4],
-      ],
-      5.2,
-      'dirt-path',
-      { tileSize: 4.2, polyFactor: -1, renderOrder: 1 },
-    );
+    // Animated Stylized River, Dual Cascading Waterfalls & Billowing Mist Particles
+    this.waterSystem = new WaterSystem();
+    zg.add(this.waterSystem.group);
 
     // Sparkling Meadow Pond with Reeds in West Clearing (-28, 10)
-    const pondBank = new THREE.Mesh(
-      new THREE.CircleGeometry(12.2, 26),
-      makeDirtMat(24, 24, -1),
-    );
-    pondBank.rotation.x = -Math.PI / 2;
-    pondBank.position.set(-28, 0.015, 10);
-    pondBank.receiveShadow = true;
-    pondBank.renderOrder = 1;
-    zg.add(pondBank);
-
     this.fountainWaterMat = new THREE.MeshBasicMaterial({
       color: '#4cd4f5',
       transparent: true,
@@ -701,10 +755,10 @@ export class WorldManager {
     // Pond-Edge Reeds ringing the shoreline (uses public/environment/plants/reeds.png if present)
     this.addPondReeds(zg, -28, 10, 10.2, 14);
 
-    // Wooden Pasture Fences near South Entrance & East Glade
+    // Wooden Pasture Fences near South Entrance & East Meadow
     this.addWoodenFenceRow(zg, -18, 42, 6, 0);
     this.addWoodenFenceRow(zg, 18, 42, 6, 0);
-    this.addWoodenFenceRow(zg, 34, 14, 5, Math.PI / 2);
+    this.addWoodenFenceRow(zg, 34, 26, 5, Math.PI / 2);
 
     // Wooden Signpost near South Gate
     this.addWoodenSignpost(zg, -5.2, 54);
@@ -716,14 +770,14 @@ export class WorldManager {
       [73.5, 2.8, 0, 7, 5.6, 150],
     ]);
 
-    // Mossy Boulders, Oak/Pine Trees & Wildflowers (2.5D PNG sprites with seamless 3D fallback)
+    // Mossy Boulders & Oak/Pine Trees (planted cleanly across all 3 elevation tiers, excluding river/cliffs/stairs)
     this.addInstancedBoulders(
       zg,
       26,
       1103,
       14,
       62,
-      (x, z) => Math.hypot(x + 28, z - 10) < 13,
+      (x, z) => isEmeraldMeadowElevationFeature(x, z),
       'mossy-boulder',
     );
     this.addInstancedTrees(
@@ -732,10 +786,9 @@ export class WorldManager {
       2207,
       '#2d7a3c',
       '#3c994a',
-      (x, z) => Math.abs(x) < 9 || Math.hypot(x + 28, z - 10) < 13,
+      (x, z) => Math.abs(x) < 9 || isEmeraldMeadowElevationFeature(x, z),
       ['oak-tree', 'pine-tree'],
     );
-    this.addWildFoliage(zg, 110, 7011, 62);
   }
 
   // ============================================================================
@@ -1759,27 +1812,28 @@ export class WorldManager {
 
       const sc = 0.85 + rand() * 0.55;
       const rot = rand() * Math.PI * 2;
+      const groundY = this.getTerrainHeight(tx, tz);
 
       if (manualTemplates.length > 0) {
         const tpl = manualTemplates[placed % manualTemplates.length];
-        const built = tpl.spawn(tx, tz, sc, 0, rot);
+        const built = tpl.spawn(tx, tz, sc, groundY, rot);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
         if (built.directional) this.directionalEnvSprites.push(built.directional);
         this.swayingFoliage.push({ mesh: built.mesh, phase: rot, amp: 0.014 });
       } else if (trunks && crownsA && crownsB) {
-        dummy.position.set(tx, 1.3 * sc, tz);
+        dummy.position.set(tx, groundY + 1.3 * sc, tz);
         dummy.rotation.set(0, rot, 0);
         dummy.scale.setScalar(sc);
         dummy.updateMatrix();
         trunks.setMatrixAt(placed, dummy.matrix);
 
-        dummy.position.set(tx, 3.6 * sc, tz);
+        dummy.position.set(tx, groundY + 3.6 * sc, tz);
         dummy.updateMatrix();
         crownsA.setMatrixAt(placed, dummy.matrix);
 
-        dummy.position.set(tx, 5.4 * sc, tz);
+        dummy.position.set(tx, groundY + 5.4 * sc, tz);
         dummy.updateMatrix();
         crownsB.setMatrixAt(placed, dummy.matrix);
       }
@@ -1835,14 +1889,15 @@ export class WorldManager {
 
       const s = 0.8 + rand() * 0.9;
       const rot = rand() * Math.PI * 2;
+      const groundY = this.getTerrainHeight(bx, bz);
       if (manualBoulder) {
-        const built = manualBoulder.spawn(bx, bz, s, 0, rot);
+        const built = manualBoulder.spawn(bx, bz, s, groundY, rot);
         zg.add(built.mesh);
         if (built.shadowMesh) zg.add(built.shadowMesh);
         this.billboardProps.push(built.mesh);
         if (built.directional) this.directionalEnvSprites.push(built.directional);
       } else if (inst) {
-        dummy.position.set(bx, s * 0.55, bz);
+        dummy.position.set(bx, groundY + s * 0.55, bz);
         dummy.rotation.set(0.2, rot, 0.15);
         dummy.scale.set(s * 1.18, s * 0.78, s);
         dummy.updateMatrix();
@@ -2476,7 +2531,8 @@ export class WorldManager {
     const mesh = new THREE.Mesh(this.footprintGeo, mat);
     mesh.rotation.x = -Math.PI / 2;
     mesh.rotation.z = Math.atan2(-facingX, -facingZ);
-    mesh.position.set(worldPos.x, 0.115, worldPos.z);
+    const groundY = this.getTerrainHeight(worldPos.x, worldPos.z);
+    mesh.position.set(worldPos.x, groundY + 0.115, worldPos.z);
     this.footprintGroup.add(mesh);
 
     this.footprints.push({ mesh, mat, life: 2.0, maxLife: 2.0 });
@@ -2651,6 +2707,13 @@ export class WorldManager {
       f.mesh.rotation.z = Math.sin(this.elapsed * 2.3 + f.phase) * f.amp;
     }
 
+    if (this.foliageSystem) {
+      this.foliageSystem.update(dt);
+    }
+    if (this.waterSystem) {
+      this.waterSystem.update(dt);
+    }
+
     for (const p of this.portals) {
       p.ringMesh.rotation.z = this.elapsed * 0.9;
       const pulse = 1 + Math.sin(this.elapsed * 3.6) * 0.06;
@@ -2738,6 +2801,23 @@ export class WorldManager {
 
   private disposeCurrentZone(): void {
     if (!this.zoneGroup) return;
+
+    if (this.foliageSystem) {
+      this.zoneGroup.remove(this.foliageSystem.group);
+      this.foliageSystem.dispose();
+      this.foliageSystem = null;
+    }
+    if (this.waterSystem) {
+      this.zoneGroup.remove(this.waterSystem.group);
+      this.waterSystem.dispose();
+      this.waterSystem = null;
+    }
+    this.ladders = [];
+    if (this.currentSplatTexture) {
+      this.currentSplatTexture.dispose();
+      this.currentSplatTexture = null;
+    }
+    this.currentSplatMask = null;
 
     if (this.townFountain) {
       this.townFountain.dispose();

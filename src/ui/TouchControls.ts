@@ -4,10 +4,12 @@ import type { Player } from '../entities/Player';
 import { getItemDef } from '../systems/Items';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
+import type { NearbyLadderInfo } from '../world/ElevationSystem';
 import { applyIconToElement, renderIconHtml } from './IconMapper';
 
 export interface TouchControlsCallbacks {
   onTalkNPC: () => void;
+  onClimbLadder?: () => void;
 }
 
 interface TouchSkillUI {
@@ -42,6 +44,7 @@ export class TouchControls {
   private readonly dashCdText: HTMLSpanElement;
   private readonly talkBtn: HTMLButtonElement;
   private readonly talkLabelEl: HTMLSpanElement;
+  private activeContextAction: 'npc' | 'ladder' | null = null;
 
   private visible = false;
   private joyPointerId: number | null = null;
@@ -286,7 +289,13 @@ export class TouchControls {
     bindIsolatedTap(this.dashBtn, () => this.input.triggerVirtualDash());
 
     // Contextual NPC Talk Button (safely above bottom-center Quick-Slot Dock)
-    bindIsolatedTap(this.talkBtn, () => this.callbacks.onTalkNPC());
+    bindIsolatedTap(this.talkBtn, () => {
+      if (this.activeContextAction === 'ladder') {
+        this.callbacks.onClimbLadder?.();
+      } else {
+        this.callbacks.onTalkNPC();
+      }
+    });
   }
 
   setVisible(visible: boolean): void {
@@ -306,14 +315,21 @@ export class TouchControls {
     hasBrokenEnemyInRange: boolean,
     progression: ProgressionSystem,
     nearbyNpc: WorldNPC | null = null,
+    nearbyLadder: NearbyLadderInfo | null = null,
   ): void {
     if (!this.visible || !player) return;
 
-    // 0. Contextual NPC Talk Button above Potion Dock
+    // 0. Contextual NPC Talk or Ladder Climb Button above Potion Dock
     if (nearbyNpc) {
+      this.activeContextAction = 'npc';
       this.talkBtn.classList.remove('hidden');
       this.talkLabelEl.textContent = `Talk · ${nearbyNpc.shortName}`;
+    } else if (nearbyLadder && !player.isClimbing) {
+      this.activeContextAction = 'ladder';
+      this.talkBtn.classList.remove('hidden');
+      this.talkLabelEl.textContent = `🪜 ${nearbyLadder.promptText}`;
     } else {
+      this.activeContextAction = null;
       this.talkBtn.classList.add('hidden');
     }
 

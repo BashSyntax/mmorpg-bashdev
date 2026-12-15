@@ -12418,3 +12418,119 @@ body,
     padding: 1px 5px;
   }
 }
+
+/* ============================================================================
+   GAME SETTINGS MODAL (GRAPHICS QUALITY + CONTROLS)
+   ============================================================================ */
+.sys-set-window {
+  width: min(500px, 92vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sys-set-body {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.sys-set-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.sys-set-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sys-seg-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.sys-seg-btn {
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  background: rgba(20, 14, 10, 0.78);
+  color: #d7ccb4;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.sys-seg-btn:hover {
+  border-color: rgba(242, 200, 91, 0.72);
+  color: #fff6db;
+}
+
+.sys-seg-btn.is-active {
+  background: linear-gradient(180deg, rgba(168, 124, 42, 0.92), rgba(112, 78, 22, 0.95));
+  border-color: #f6d576;
+  color: #fffdf5;
+  box-shadow: 0 0 12px rgba(242, 200, 91, 0.28);
+}
+
+.sys-set-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #c8bca4;
+}
+
+.sys-quick-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.sys-action-btn {
+  padding: 8px 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  background: rgba(24, 18, 12, 0.85);
+  color: #efe4cc;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sys-action-btn:hover {
+  border-color: rgba(242, 200, 91, 0.75);
+  background: rgba(44, 32, 18, 0.92);
+}
+
+.sys-set-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (max-width: 920px), (max-height: 540px) {
+  .sys-set-body {
+    padding: 9px 12px;
+    gap: 8px;
+  }
+
+  .sys-seg-btn {
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+
+  .sys-set-desc {
+    font-size: 10.5px;
+  }
+}

@@ -553,6 +553,9 @@ export class LootSystem {
 
       if (collected) continue;
 
+      // Keep loot drop group cleanly planted on stepped terrain elevation
+      drop.group.position.y = world.getTerrainHeight(drop.group.position.x, drop.group.position.z);
+
       // 3. Subtle ground bobbing, aura pulse, and camera billboarding
       const hoverBob = drop.bounces >= 2 && !drop.magnetized
         ? 0.08 + Math.sin(drop.age * 3.8 + drop.bobPhase) * 0.1

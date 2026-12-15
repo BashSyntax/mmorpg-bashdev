@@ -10,8 +10,9 @@ import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import type { QuestSystem } from '../systems/QuestSystem';
 import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
+import type { NearbyLadderInfo } from '../world/ElevationSystem';
 import { getItemDef } from '../systems/Items';
-import type { ControlModeSetting, ResolvedControlMode } from '../systems/Settings';
+import type { ControlModeSetting, GraphicsQuality, ResolvedControlMode } from '../systems/Settings';
 import {
   getScaledPassiveEffects,
   getSkillDef,
@@ -57,6 +58,7 @@ export interface HUDCallbacks {
   onHotbarSkill: (slotIndex: 0 | 1 | 2) => void;
   onHotbarDash: () => void;
   onOpenAutoSettings: () => void;
+  onOpenSettings: () => void;
   onOpenQuickSlotConfig: () => void;
   onToggleCharacter: () => void;
   onToggleInventory: () => void;
@@ -67,6 +69,7 @@ export interface HUDCallbacks {
   onCancelAutoNav: () => void;
   onStartQuestAutoNav: (questId: string | null) => void;
   onTalkToNPC: (npc: WorldNPC) => void;
+  onClimbLadder?: (ladder: NearbyLadderInfo) => void;
   onSetControlMode: (mode: ControlModeSetting) => void;
   onToggleFullscreen: () => void;
 }
@@ -121,10 +124,11 @@ export class HUD {
   private lastQuestTrackerSig = '';
   private currentTrackedQuestId: string | null = null;
 
-  // PC Floating NPC Proximity Interaction Pill & Auto-Walk Status Pill
+  // PC Floating NPC / Ladder Proximity Interaction Pill & Auto-Walk Status Pill
   private readonly npcPromptBtn: HTMLButtonElement;
-  private readonly npcPromptNameEl: HTMLSpanElement;
+  private readonly npcPromptTextEl: HTMLSpanElement;
   private activePromptNpc: WorldNPC | null = null;
+  private activePromptLadder: NearbyLadderInfo | null = null;
   private readonly autoNavPillEl: HTMLDivElement;
   private readonly autoNavIconEl: HTMLSpanElement;
   private readonly autoNavTextEl: HTMLSpanElement;
@@ -155,6 +159,7 @@ export class HUD {
   private readonly menuTimeIconEl: HTMLSpanElement;
   private readonly menuTimeValEl: HTMLSpanElement;
   private readonly menuControlValEl: HTMLSpanElement;
+  private readonly menuGraphicsValEl: HTMLSpanElement;
   private readonly menuFsValEl: HTMLSpanElement;
   private readonly menuMuteBtn: HTMLButtonElement;
   private menuOpen = false;
@@ -384,6 +389,12 @@ export class HUD {
                   <kbd class="hud-drawer-kbd kb-only">T</kbd>
                 </button>
 
+                <button class="hud-drawer-item" id="hud-menu-settings" type="button" role="menuitem">
+                  <span class="hud-drawer-glyph" aria-hidden="true">🎛️</span>
+                  <span class="hud-drawer-text">Settings &amp; Graphics</span>
+                  <span class="hud-drawer-val" id="hud-menu-graphics-val">High</span>
+                </button>
+
                 <button class="hud-drawer-item" id="hud-menu-control" type="button" role="menuitem">
                   <span class="hud-drawer-glyph" aria-hidden="true">🎮</span>
                   <span class="hud-drawer-text">Control Mode</span>
@@ -564,7 +575,7 @@ export class HUD {
     this.questTrackerToggleBtn = this.root.querySelector('#hud-qt-toggle')!;
     this.questTrackerBodyEl = this.root.querySelector('#hud-qt-body')!;
     this.npcPromptBtn = this.root.querySelector('#hud-npc-prompt')!;
-    this.npcPromptNameEl = this.root.querySelector('#hud-npc-prompt-name')!;
+    this.npcPromptTextEl = this.root.querySelector('.npc-prompt-text')!;
     this.autoNavPillEl = this.root.querySelector('#hud-autonav-pill')!;
     this.autoNavIconEl = this.root.querySelector('#hud-autonav-icon')!;
     this.autoNavTextEl = this.root.querySelector('#hud-autonav-text')!;
@@ -591,6 +602,7 @@ export class HUD {
     this.menuTimeIconEl = this.root.querySelector('#hud-menu-time-icon')!;
     this.menuTimeValEl = this.root.querySelector('#hud-menu-time-val')!;
     this.menuControlValEl = this.root.querySelector('#hud-menu-control-val')!;
+    this.menuGraphicsValEl = this.root.querySelector('#hud-menu-graphics-val')!;
     this.menuFsValEl = this.root.querySelector('#hud-menu-fs-val')!;
     this.menuMuteBtn = this.root.querySelector('#hud-menu-mute')!;
 
@@ -706,6 +718,8 @@ export class HUD {
       e.stopPropagation();
       if (this.activePromptNpc) {
         callbacks.onTalkToNPC(this.activePromptNpc);
+      } else if (this.activePromptLadder) {
+        callbacks.onClimbLadder?.(this.activePromptLadder);
       }
     });
 
@@ -717,6 +731,12 @@ export class HUD {
     this.root.querySelector('#hud-menu-time')!.addEventListener('click', (e) => {
       e.stopPropagation();
       callbacks.onAdvanceTime();
+    });
+
+    this.root.querySelector('#hud-menu-settings')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.closeMenu();
+      callbacks.onOpenSettings();
     });
 
     this.root.querySelector('#hud-menu-control')!.addEventListener('click', (e) => {
@@ -796,6 +816,11 @@ export class HUD {
         : setting === 'mobile'
           ? 'Mobile'
           : 'PC';
+  }
+
+  updateGraphicsQuality(quality: GraphicsQuality): void {
+    this.menuGraphicsValEl.textContent =
+      quality === 'high' ? 'High' : quality === 'medium' ? 'Med' : 'Low';
   }
 
   updateFullscreenState(isFullscreen: boolean): void {
@@ -972,6 +997,7 @@ export class HUD {
     cameraYaw = 0,
     autoNavState: AutoNavHudState | null = null,
     autoCombatMapState: AutoNavHudState | null = null,
+    nearbyLadder: NearbyLadderInfo | null = null,
   ): void {
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -1427,11 +1453,17 @@ export class HUD {
       }
     }
 
-    // 4c. PC Floating Proximity Prompt (`[F] Talk to <NPC Name>`) — suppressed during Auto-Walk to avoid overlap
-    this.activePromptNpc =
-      !uiOpen && player && player.alive && !(autoNavState && autoNavState.active) ? nearbyNpc : null;
+    // 4c. PC Floating Proximity Prompt (`[F] Talk to <NPC>` or `[F] Climb Up/Down`)
+    const canShowPrompt = !uiOpen && player && player.alive && !(autoNavState && autoNavState.active);
+    this.activePromptNpc = canShowPrompt ? nearbyNpc : null;
+    this.activePromptLadder =
+      canShowPrompt && !this.activePromptNpc && !player.isClimbing ? nearbyLadder : null;
+
     if (this.activePromptNpc) {
-      this.npcPromptNameEl.textContent = this.activePromptNpc.name;
+      this.npcPromptTextEl.innerHTML = `Talk to <b id="hud-npc-prompt-name">${this.activePromptNpc.name}</b>`;
+      this.npcPromptBtn.classList.remove('hidden');
+    } else if (this.activePromptLadder) {
+      this.npcPromptTextEl.innerHTML = `<b>${this.activePromptLadder.promptText}</b>`;
       this.npcPromptBtn.classList.remove('hidden');
     } else {
       this.npcPromptBtn.classList.add('hidden');

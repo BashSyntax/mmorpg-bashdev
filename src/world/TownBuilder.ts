@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
+import type { GameAssets } from '../assets/PixelArtGenerator';
 import { CLASS_FX_PALETTES, type PixelFxBakeOptions, type PixelFxId } from '../vfx/PixelFxManager';
 import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
 import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
 import { pixelTextureFactory } from './PixelTextureFactory';
+import { buildAetheriaTownSplatGround, type SplatGroundResult } from './SplatGroundBuilder';
 import { TownFountain } from './TownFountain';
 import type { BoxObstacle, CircleObstacle, MinimapBuildingRect } from './WorldManager';
 
@@ -49,6 +50,7 @@ export interface TownBuildContext {
   }>;
   setTownFountain: (fountain: TownFountain) => void;
   setArcaneRingMat: (mat: THREE.MeshBasicMaterial) => void;
+  setGroundSplat?: (splat: SplatGroundResult) => void;
   addAnimatedParticles: (pts: THREE.Points, basePositions: Float32Array, kind: 'splash' | 'ember') => void;
   addLanternPost: (zg: THREE.Group, lx: number, lz: number, idx: number, alwaysWarm?: boolean) => void;
   addAmbientPixelFx: (
@@ -68,24 +70,6 @@ export interface TownBuildContext {
       bakeOpts?: PixelFxBakeOptions;
     },
   ) => void;
-}
-
-function makeTilesetMaterial(
-  tileset: PBRPixelTileset,
-  bumpScale = 0.08,
-  roughness = 0.92,
-  metalness = 0.03,
-  tintHex?: string,
-): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    map: tileset.map,
-    bumpMap: tileset.bumpMap,
-    bumpScale,
-    roughnessMap: tileset.roughnessMap,
-    roughness,
-    metalness,
-    ...(tintHex ? { color: new THREE.Color(tintHex) } : {}),
-  });
 }
 
 function makePixelMat(
@@ -126,102 +110,12 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const envManual = assets.envManual;
   const ptf = pixelTextureFactory;
 
-  // Helper: calm, low-contrast soft limestone cobble (`town-cobble.jpeg`) at architectural tile scale
-  // Lower UV repeat density (6.4 units/tile) + muted neutral-warm tint (#e8e4dc) + roughness 1.0 / metalness 0.0
-  // ensures Player and Town NPCs pop clearly with zero specular glare or busy floor noise.
-  const makeCobbleForSize = (
-    w: number,
-    d: number,
-    tintHex = '#e8e4dc',
-    polyFactor = -2,
-  ): THREE.MeshStandardMaterial => {
-    const mat =
-      envManual.createTiledMaterial('ground', 'town-cobble', w / 6.4, d / 6.4, {
-        tintHex,
-        roughness: 1.0,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: polyFactor,
-        polygonOffsetUnits: polyFactor,
-      }) ?? makeTilesetMaterial(assets.env.cobbleTileset, 0.04, 1.0, 0.0, tintHex);
-    mat.polygonOffset = true;
-    mat.polygonOffsetFactor = polyFactor;
-    mat.polygonOffsetUnits = polyFactor;
-    return mat;
-  };
-
-  // 1. Calm Sunlit Town Meadow Ground (190×190) — muted natural green tint (#cfd8c4), matte roughness 1.0
-  const grassMat =
-    envManual.createTiledMaterial('ground', 'meadow-grass', 32, 32, {
-      tintHex: '#cfd8c4',
-      roughness: 1.0,
-      metalness: 0.0,
-    }) ?? makeTilesetMaterial(assets.env.grassTileset, 0.04, 1.0, 0.0, '#cfd8c4');
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(190, 190), grassMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  zg.add(ground);
-
-  // Subtle muted dirt footpath & border transition helper (`dirt-path.jpeg`)
-  const makeDirtForSize = (
-    w: number,
-    d: number,
-    tintHex = '#c9bfae',
-    polyFactor = -1,
-  ): THREE.MeshStandardMaterial => {
-    const mat =
-      envManual.createTiledMaterial('ground', 'dirt-path', w / 5.4, d / 5.4, {
-        tintHex,
-        roughness: 1.0,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: polyFactor,
-        polygonOffsetUnits: polyFactor,
-      }) ?? makeTilesetMaterial(assets.env.dirtArenaTileset, 0.04, 1.0, 0.0, tintHex);
-    mat.polygonOffset = true;
-    mat.polygonOffsetFactor = polyFactor;
-    mat.polygonOffsetUnits = polyFactor;
-    return mat;
-  };
-
-  const addFlatRoadRect = (
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    mat: THREE.MeshStandardMaterial,
-    y = 0.015,
-    rotY = 0,
-    renderOrder = 1,
-  ): THREE.Mesh => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
-    m.rotation.order = 'YXZ';
-    m.rotation.x = -Math.PI / 2;
-    m.rotation.y = rotY;
-    m.position.set(x, y, z);
-    m.receiveShadow = true;
-    m.renderOrder = renderOrder;
-    zg.add(m);
-    return m;
-  };
-
-  const addFlatRoadDisc = (
-    x: number,
-    z: number,
-    radius: number,
-    mat: THREE.MeshStandardMaterial,
-    y = 0.015,
-    segments = 32,
-    renderOrder = 2,
-  ): THREE.Mesh => {
-    const m = new THREE.Mesh(new THREE.CircleGeometry(radius, segments), mat);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(x, y, z);
-    m.receiveShadow = true;
-    m.renderOrder = renderOrder;
-    zg.add(m);
-    return m;
-  };
+  // 1 & 2. Seamless Splatmap-Blended Town Terrain (190×190):
+  // Smoothly blends sunlit grass, mossy road shoulders, worn dirt trails, and calm limestone
+  // cobblestone avenues & district courtyards with soft organic noise transitions (zero hard seams).
+  const townSplat = buildAetheriaTownSplatGround(assets);
+  zg.add(townSplat.mesh);
+  ctx.setGroundSplat?.(townSplat);
 
   // Shared 32-bit pixel-art Town materials
   const carvedStoneLightMat = makePixelMat(ptf.getCarvedStone('light'), { roughness: 0.84, metalness: 0.05 });
@@ -231,51 +125,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const wroughtIronMat = makePixelMat(ptf.getWroughtIron(), { roughness: 0.42, metalness: 0.65 });
   const goldTrimMat = new THREE.MeshStandardMaterial({ color: '#e6b84c', roughness: 0.35, metalness: 0.72 });
 
-  // 2. Grand Cobblestone Roads & Open District Courtyards (cleanly layered at y = 0.015 + polygonOffset)
-  addFlatRoadRect(0, -24, 9.4, 79.5, makeDirtForSize(9.4, 79.5, '#cbb99d', -1), 0.015, 0, 1);
-  addFlatRoadRect(0, 52, 9.4, 23.5, makeDirtForSize(9.4, 23.5, '#cbb99d', -1), 0.015, 0, 1);
-  addFlatRoadRect(0, 0, 127.5, 9.4, makeDirtForSize(127.5, 9.4, '#cbb99d', -1), 0.015, 0, 1);
-  addFlatRoadRect(-14, -10, 6.6, 35, makeDirtForSize(6.6, 35, '#cbb99d', -1), 0.015, Math.atan2(-26, -18), 1);
-  addFlatRoadRect(14, -10, 6.6, 35, makeDirtForSize(6.6, 35, '#cbb99d', -1), 0.015, Math.atan2(26, -18), 1);
-
-  addFlatRoadRect(0, -24, 7.6, 78, makeCobbleForSize(7.6, 78, undefined, -2), 0.015, 0, 2);
-  addFlatRoadRect(0, 52, 7.6, 22, makeCobbleForSize(7.6, 22, undefined, -2), 0.015, 0, 2);
-
-  const bypassCobbleMat = makeCobbleForSize(4.4, 30, undefined, -2);
-  for (const sx of [-11.5, 11.5]) {
-    addFlatRoadRect(sx, 33, 4.4, 30, bypassCobbleMat, 0.015, 0, 2);
-  }
-  addFlatRoadRect(0, 45.5, 27.4, 4.4, makeCobbleForSize(27.4, 4.4, undefined, -2), 0.015, 0, 2);
-  addFlatRoadRect(0, 0, 126, 7.6, makeCobbleForSize(126, 7.6, undefined, -2), 0.015, 0, 2);
-
-  const diagCobbleMat = makeCobbleForSize(5.2, 34, undefined, -2);
-  addFlatRoadRect(-14, -10, 5.2, 34, diagCobbleMat, 0.015, Math.atan2(-26, -18), 2);
-  addFlatRoadRect(14, -10, 5.2, 34, diagCobbleMat, 0.015, Math.atan2(26, -18), 2);
-
-  const townDirtPaths: Array<[number, number, number, number]> = [
-    [-21.5, 22, 18.5, 3.6],
-    [21.5, 22, 18.5, 3.6],
-    [-35, -31, 3.4, 14],
-    [35, -31, 3.4, 14],
-  ];
-  for (const [px, pz, pw, pd] of townDirtPaths) {
-    addFlatRoadRect(px, pz, pw, pd, makeDirtForSize(pw, pd, undefined, -1), 0.015, 0, 1);
-  }
-
-  // District Paved Courtyards (soft muted limestone)
-  addFlatRoadDisc(-26, -20, 13.0, makeDirtForSize(26, 26, '#c4b8a4', -1), 0.015, 28, 1);
-  addFlatRoadDisc(-26, -20, 11.8, makeCobbleForSize(24, 24, '#e6e1d8', -3), 0.015, 28, 3);
-
-  addFlatRoadDisc(26, -20, 13.0, makeDirtForSize(26, 26, '#c4b8a4', -1), 0.015, 28, 1);
-  addFlatRoadDisc(26, -20, 11.8, makeCobbleForSize(24, 24, '#e0dcd4', -3), 0.015, 28, 3);
-
-  addFlatRoadRect(0, 22, 23.8, 17.8, makeDirtForSize(24, 18, '#c4b8a4', -1), 0.015, 0, 1);
-  addFlatRoadRect(0, 22, 22, 16, makeCobbleForSize(22, 16, '#e6e1d8', -3), 0.015, 0, 3);
-
-  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0)
-  addFlatRoadDisc(0, 0, 18.5, makeDirtForSize(37, 37, '#c4b8a4', -1), 0.015, 36, 1);
-  addFlatRoadDisc(0, 0, 17.2, makeCobbleForSize(34, 34, '#e8e4dc', -4), 0.015, 36, 4);
-
+  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0) ARCANE RING
   const arcaneRingMat = new THREE.MeshBasicMaterial({
     map: assets.vfx.arcaneCircle,
     color: '#e8d294',

@@ -24,6 +24,7 @@ import { TouchControls } from './ui/TouchControls';
 import { QuickSlotBar } from './ui/QuickSlotBar';
 import { QuickSlotConfigModal } from './ui/QuickSlotConfigModal';
 import { AutoSettingsModal } from './ui/AutoSettingsModal';
+import { SettingsModal } from './ui/SettingsModal';
 import { LoadingScreen } from './ui/LoadingScreen';
 import {
   MobileFullscreenGate,
@@ -89,6 +90,7 @@ class HD2DActionRPG {
   private readonly questModal: QuestModal;
   private readonly worldMapModal: WorldMapModal;
   private readonly autoSettingsModal: AutoSettingsModal;
+  private readonly settingsModal: SettingsModal;
   private readonly quickSlotConfigModal: QuickSlotConfigModal;
   private readonly charSelect: CharacterSelectScreen;
   private readonly quickSlotBar: QuickSlotBar;
@@ -147,6 +149,7 @@ class HD2DActionRPG {
         }
       },
       onOpenAutoSettings: () => this.openAutoSettingsModal(),
+      onOpenSettings: () => this.openSettingsModal(),
       onOpenQuickSlotConfig: () => this.openQuickSlotConfigModal(),
       onToggleCharacter: () => this.toggleEquipmentModal(),
       onToggleInventory: () => this.toggleInventoryModal(),
@@ -160,6 +163,7 @@ class HD2DActionRPG {
       onCancelAutoNav: () => this.cancelAutoNavigation(true),
       onStartQuestAutoNav: (questId) => this.handleStartQuestAutoNav(questId),
       onTalkToNPC: (npc) => this.openNPCModal(npc),
+      onClimbLadder: (info) => this.handleClimbLadder(info.ladder, info.direction),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
         const label =
@@ -191,6 +195,7 @@ class HD2DActionRPG {
 
     this.touchControls = new TouchControls(hudRoot, this.input, {
       onTalkNPC: () => this.handleTalkToNearbyNPC(),
+      onClimbLadder: () => this.handleClimbNearbyLadder(),
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -497,6 +502,35 @@ class HD2DActionRPG {
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
+    this.settingsModal = new SettingsModal(hudRoot, this.settings, {
+      onGraphicsQualityChange: (quality) => {
+        this.audio.playSwitch();
+        this.hud.showBannerToast(`Graphics Quality: ${quality.toUpperCase()}`, 'info', 2.0);
+      },
+      onControlModeChange: (mode) => {
+        this.audio.playSwitch();
+        const label =
+          mode === 'auto'
+            ? `Auto (${this.settings.isMobileMode ? 'Mobile' : 'PC'})`
+            : mode === 'mobile'
+              ? 'Mobile Touch'
+              : 'PC Controls';
+        this.hud.showBannerToast(`Control Mode: ${label}`, 'info', 2.0);
+      },
+      onToggleMute: () => this.audio.toggleMute(),
+      onToggleFullscreen: () => {
+        this.audio.unlock();
+        void toggleFullscreenLandscape().then((active) => {
+          this.hud.updateFullscreenState(active);
+          this.settingsModal.updateFullscreenState(active);
+          this.engine.resizeNow();
+          window.setTimeout(() => this.engine.resizeNow(), 100);
+        });
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+    this.settingsModal.updateFullscreenState(isDocumentFullscreen());
+
     this.quickSlotConfigModal = new QuickSlotConfigModal(hudRoot, this.progression, {
       onAssignSlot: (slotIndex, entry) => {
         const res = this.progression.setQuickSlot(slotIndex, entry);
@@ -515,6 +549,8 @@ class HD2DActionRPG {
 
     this.applyControlMode();
     this.settings.onChange(() => this.applyControlMode());
+    this.applyGraphicsQuality();
+    this.settings.onGraphicsChange(() => this.applyGraphicsQuality());
 
     // Combat System with single-player kill & Auto-Combat hit hooks
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
@@ -593,6 +629,7 @@ class HD2DActionRPG {
     Object.assign(window, {
       __GAME_DEBUG__: {
         renderer: this.engine.renderer,
+        engine: this.engine,
         scene: this.engine.scene,
         camera: this.engine.camera,
         cameraController: this.engine.cameraController,
@@ -618,6 +655,7 @@ class HD2DActionRPG {
         worldMapModal: this.worldMapModal,
         combat: this.combat,
         autoSettingsModal: this.autoSettingsModal,
+        settingsModal: this.settingsModal,
         quickSlotConfigModal: this.quickSlotConfigModal,
         enterZone: (x: number, y: number) => this.enterZoneImmediate(x, y, undefined, true),
         levelUp: (levels = 1) => {
@@ -759,6 +797,7 @@ class HD2DActionRPG {
     if (this.questModal.openState) this.questModal.close();
     if (this.worldMapModal.openState) this.worldMapModal.close();
     if (this.autoSettingsModal.openState) this.autoSettingsModal.close();
+    if (this.settingsModal.openState) this.settingsModal.close();
     if (this.quickSlotConfigModal.openState) this.quickSlotConfigModal.close();
   }
 
@@ -773,6 +812,7 @@ class HD2DActionRPG {
       this.questModal.openState ||
       this.worldMapModal.openState ||
       this.autoSettingsModal.openState ||
+      this.settingsModal.openState ||
       this.quickSlotConfigModal.openState
     );
   }
@@ -780,10 +820,19 @@ class HD2DActionRPG {
   private applyControlMode(): void {
     const isMobile = this.settings.isMobileMode;
     this.hud.updateControlMode(this.settings.controlMode, this.settings.resolvedControlMode);
+    this.settingsModal.render();
     this.input.setPointerAttackEnabled(!isMobile);
     this.engine.setMobilePerformanceMode(isMobile);
     this.mobileGate.setMobileMode(isMobile);
     this.syncTouchControlsVisibility();
+  }
+
+  private applyGraphicsQuality(): void {
+    const quality = this.settings.graphicsQuality;
+    this.engine.setGraphicsQuality(quality);
+    this.world.setGraphicsQuality(quality);
+    this.hud.updateGraphicsQuality(quality);
+    this.settingsModal.render();
   }
 
   private syncTouchControlsVisibility(): void {
@@ -1140,6 +1189,7 @@ class HD2DActionRPG {
     if (this.questModal.openState) this.questModal.close();
     if (this.worldMapModal.openState) this.worldMapModal.close();
     if (this.autoSettingsModal.openState) this.autoSettingsModal.close();
+    if (this.settingsModal.openState) this.settingsModal.close();
     if (this.quickSlotConfigModal.openState) this.quickSlotConfigModal.close();
     if (tab !== 'equipment' && this.equipmentModal.openState) this.equipmentModal.close();
     if (tab !== 'inventory' && this.inventoryModal.openState) this.inventoryModal.close();
@@ -1210,6 +1260,17 @@ class HD2DActionRPG {
     if (!wasOpen) {
       this.audio.playSwitch();
       this.autoSettingsModal.open();
+    }
+    this.syncTouchControlsVisibility();
+  }
+
+  private openSettingsModal(): void {
+    if (this.inCharacterSelect) return;
+    const wasOpen = this.settingsModal.openState;
+    this.closeAllModals();
+    if (!wasOpen) {
+      this.audio.playSwitch();
+      this.settingsModal.open();
     }
     this.syncTouchControlsVisibility();
   }
@@ -1291,7 +1352,8 @@ class HD2DActionRPG {
     this.autoCombat.onZoneChanged(this.world);
     this.quickSlotBar.setAutoCombatActive(this.autoCombat.isEnabled);
     syncNPCsForZone(this.npcs, this.world);
-    this.spawner.loadZone(zone, this.enemies);
+    this.player?.cancelLadderClimb();
+    this.spawner.loadZone(zone, this.enemies, (x, z) => this.world.getTerrainHeight(x, z));
     this.progression.setCurrentZone(zone.gridX, zone.gridY);
     this.progression.save();
 
@@ -1487,11 +1549,35 @@ class HD2DActionRPG {
     }
   }
 
+  private handleClimbLadder(
+    ladder: import('./world/ElevationSystem').ActiveLadder,
+    direction: 'up' | 'down',
+  ): void {
+    if (!this.player || !this.player.alive || this.isAnyModalOpen()) return;
+    this.cancelAutoNavigation(false);
+    if (this.player.startLadderClimb(ladder, direction)) {
+      this.audio.playSwitch();
+    }
+  }
+
+  private handleClimbNearbyLadder(): void {
+    if (!this.player || !this.player.alive || this.isAnyModalOpen()) return;
+    const nearby = this.world.findNearbyLadder(this.player.position);
+    if (nearby) {
+      this.handleClimbLadder(nearby.ladder, nearby.direction);
+    }
+  }
+
   private handleInteract(): void {
     if (!this.player) return;
     const npc = this.findNearbyNPC();
     if (npc) {
       this.openNPCModal(npc);
+      return;
+    }
+    const ladder = this.world.findNearbyLadder(this.player.position);
+    if (ladder) {
+      this.handleClimbLadder(ladder.ladder, ladder.direction);
       return;
     }
     const pulled = this.loot.magnetizeNearby(this.player.position, 7.2);
@@ -1731,6 +1817,10 @@ class HD2DActionRPG {
     }
 
     const nearbyNpc = this.findNearbyNPC();
+    const nearbyLadder =
+      this.player && this.player.alive && !uiOpen
+        ? this.world.findNearbyLadder(this.player.position)
+        : null;
     for (const npc of this.npcs) {
       npc.setHighlighted(!uiOpen && nearbyNpc?.id === npc.id);
     }
@@ -1768,6 +1858,7 @@ class HD2DActionRPG {
       this.engine.cameraController.currentYaw,
       this.autoNav.getHudState(),
       this.autoCombat.getMinimapOverlayState(this.world),
+      nearbyLadder,
     );
     this.quickSlotBar.update(
       this.player,
@@ -1780,6 +1871,7 @@ class HD2DActionRPG {
       brokenTargetNearby,
       this.progression,
       nearbyNpc,
+      nearbyLadder,
     );
     this.engine.render(rawDt);
 

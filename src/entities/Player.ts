@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CharacterAtlasSet, GameAssets } from '../assets/PixelArtGenerator';
 import type { InputManager } from '../core/Input';
 import type { WorldManager } from '../world/WorldManager';
+import type { ActiveLadder } from '../world/ElevationSystem';
 import {
   Direction8,
   direction8ToWorldVector,
@@ -395,6 +396,17 @@ export class Player extends Entity {
   private onDamagedListener: ((attacker: Enemy, amount: number) => void) | null = null;
   private readonly selectionRing: THREE.Mesh;
   private readonly holyShieldMesh: THREE.Mesh;
+
+  // Climbable Wooden Ladder state (smooth vertical climb + melee invulnerability mid-climb)
+  private ladderClimb: {
+    startPos: THREE.Vector3;
+    rungBottom: THREE.Vector3;
+    rungTop: THREE.Vector3;
+    endPos: THREE.Vector3;
+    direction: 'up' | 'down';
+    elapsed: number;
+    duration: number;
+  } | null = null;
 
   constructor(state: PlayerProgressionState, assets: GameAssets) {
     const spec = PLAYER_CLASS_SPECS[state.role];
@@ -798,14 +810,92 @@ export class Player extends Entity {
     return { worldDir: alignedWorld, dir8, target: lockedTarget };
   }
 
+  get isClimbing(): boolean {
+    return this.ladderClimb !== null;
+  }
+
+  /** Initiates a smooth vertical climb up or down a wooden ladder, protecting against melee clipping mid-climb */
+  startLadderClimb(ladder: ActiveLadder, direction: 'up' | 'down'): boolean {
+    if (!this.alive || this.ladderClimb) return false;
+    const rungBottom = new THREE.Vector3(ladder.x, ladder.bottomPos.y + 0.09, ladder.wallZ + 0.42);
+    const rungTop = new THREE.Vector3(ladder.x, ladder.topPos.y + 0.09, ladder.wallZ + 0.42);
+    const endPos = (direction === 'up' ? ladder.topPos : ladder.bottomPos).clone();
+    endPos.y += 0.09;
+
+    const verticalSpan = Math.abs(ladder.topPos.y - ladder.bottomPos.y);
+    const duration = Math.max(0.62, 0.38 + verticalSpan * 0.18);
+
+    this.ladderClimb = {
+      startPos: this.position.clone(),
+      rungBottom,
+      rungTop,
+      endPos,
+      direction,
+      elapsed: 0,
+      duration,
+    };
+    this.velocity.set(0, 0, 0);
+    this.knockback.set(0, 0, 0);
+    this.dashTimer = 0;
+    this.invulnTimer = Math.max(this.invulnTimer, duration + 0.15);
+    this.facingDir.set(0, 0, -1); // Face the cliff/ladder rungs while climbing
+    this.sprite.play('walk', { fps: 9.0, loop: true });
+    return true;
+  }
+
+  cancelLadderClimb(): void {
+    this.ladderClimb = null;
+  }
+
   updatePlayer(ctx: PlayerUpdateContext): PlayerActionRequest[] {
     const { dt, input, camera, world, enemies, hasBrokenEnemyNearby, uiOpen } = ctx;
     const actions: PlayerActionRequest[] = [];
 
     if (!this.alive) {
+      this.ladderClimb = null;
       this.velocity.set(0, 0, 0);
       this.selectionRing.visible = false;
       this.updateBase(dt, camera, world);
+      return actions;
+    }
+
+    // Active wooden ladder climb: smooth 3-segment motion (mount -> climb with bob -> dismount)
+    if (this.ladderClimb) {
+      const c = this.ladderClimb;
+      c.elapsed += dt;
+      const p = THREE.MathUtils.clamp(c.elapsed / c.duration, 0, 1);
+      const rungStart = c.direction === 'up' ? c.rungBottom : c.rungTop;
+      const rungEnd = c.direction === 'up' ? c.rungTop : c.rungBottom;
+
+      if (p < 0.16) {
+        const t = p / 0.16;
+        this.position.lerpVectors(c.startPos, rungStart, t * t * (3 - 2 * t));
+      } else if (p < 0.84) {
+        const t = (p - 0.16) / 0.68;
+        this.position.lerpVectors(rungStart, rungEnd, t);
+        // Clean rhythmic climbing bob on the sprite while ascending/descending rungs
+        const bob = Math.abs(Math.sin(t * Math.PI * 5.0)) * 0.08;
+        this.position.y += bob;
+      } else {
+        const t = (p - 0.84) / 0.16;
+        this.position.lerpVectors(rungEnd, c.endPos, t * t * (3 - 2 * t));
+      }
+
+      this.invulnTimer = Math.max(this.invulnTimer, 0.12);
+      this.velocity.set(0, 0, 0);
+      this.knockback.set(0, 0, 0);
+      this.facingDir.set(0, 0, -1);
+      this.direction8 = resolveDirection8(this.facingDir, camera, this.direction8);
+      this.sprite.setDirection8(this.direction8);
+      this.sprite.update(dt);
+      this.sprite.billboardToCameraYaw(getCameraYaw(camera));
+
+      if (p >= 1) {
+        this.position.copy(c.endPos);
+        this.position.y = world.getTerrainHeight(this.position.x, this.position.z) + 0.09;
+        this.ladderClimb = null;
+        this.sprite.play('idle', { loop: true });
+      }
       return actions;
     }
 

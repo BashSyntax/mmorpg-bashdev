@@ -192,8 +192,8 @@ export class Entity {
     }
 
     this.position.addScaledVector(this.velocity, dt);
-    this.position.y = 0.09;
     world.resolveCollision(this.position, this.radius);
+    this.position.y = world.getTerrainHeight(this.position.x, this.position.z) + 0.09;
 
     // Spawn crisp footprint decals while running across the arena
     const speedSq = this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;

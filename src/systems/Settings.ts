@@ -1,11 +1,13 @@
 export type ControlModeSetting = 'auto' | 'pc' | 'mobile';
 export type ResolvedControlMode = 'pc' | 'mobile';
+export type GraphicsQuality = 'high' | 'medium' | 'low';
 
 export const SETTINGS_STORAGE_KEY = 'aetheria_settings_v1';
 
 interface SerializedSettingsV1 {
   version: 1;
   controlMode: ControlModeSetting;
+  graphicsQuality?: GraphicsQuality;
 }
 
 /**
@@ -22,12 +24,15 @@ export function detectTouchDevice(): boolean {
 }
 
 /**
- * Persisted player settings manager (Control Mode: 'auto' | 'pc' | 'mobile').
+ * Persisted player settings manager (Control Mode: 'auto' | 'pc' | 'mobile',
+ * Graphics Quality: 'high' | 'medium' | 'low').
  */
 export class SettingsManager {
   private _controlMode: ControlModeSetting = 'auto';
+  private _graphicsQuality: GraphicsQuality = 'high';
   private _detectedTouch: boolean;
   private readonly listeners = new Set<(resolved: ResolvedControlMode, setting: ControlModeSetting) => void>();
+  private readonly graphicsListeners = new Set<(quality: GraphicsQuality) => void>();
   private mediaQuery: MediaQueryList | null = null;
 
   constructor(loadFromStorage = true) {
@@ -83,11 +88,35 @@ export class SettingsManager {
     return next;
   }
 
+  get graphicsQuality(): GraphicsQuality {
+    return this._graphicsQuality;
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    if (this._graphicsQuality === quality) return;
+    this._graphicsQuality = quality;
+    this.save();
+    this.emitGraphics();
+  }
+
+  cycleGraphicsQuality(): GraphicsQuality {
+    const order: readonly GraphicsQuality[] = ['high', 'medium', 'low'];
+    const idx = order.indexOf(this._graphicsQuality);
+    const next = order[(idx + 1) % order.length];
+    this.setGraphicsQuality(next);
+    return next;
+  }
+
   onChange(
     listener: (resolved: ResolvedControlMode, setting: ControlModeSetting) => void,
   ): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  onGraphicsChange(listener: (quality: GraphicsQuality) => void): () => void {
+    this.graphicsListeners.add(listener);
+    return () => this.graphicsListeners.delete(listener);
   }
 
   private emit(): void {
@@ -97,12 +126,19 @@ export class SettingsManager {
     }
   }
 
+  private emitGraphics(): void {
+    for (const fn of this.graphicsListeners) {
+      fn(this._graphicsQuality);
+    }
+  }
+
   save(): void {
     if (typeof localStorage === 'undefined') return;
     try {
       const payload: SerializedSettingsV1 = {
         version: 1,
         controlMode: this._controlMode,
+        graphicsQuality: this._graphicsQuality,
       };
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -122,6 +158,13 @@ export class SettingsManager {
         parsed.controlMode === 'mobile'
       ) {
         this._controlMode = parsed.controlMode;
+      }
+      if (
+        parsed.graphicsQuality === 'high' ||
+        parsed.graphicsQuality === 'medium' ||
+        parsed.graphicsQuality === 'low'
+      ) {
+        this._graphicsQuality = parsed.graphicsQuality;
       }
     } catch {
       // Ignore corrupt settings

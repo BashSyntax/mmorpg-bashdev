@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { DayNightState } from '../systems/DayNightCycle';
+import type { GraphicsQuality } from '../systems/Settings';
 import { CameraController, type CameraBoxObstacle } from './CameraController';
+import { PostProcessingPipeline } from './PostProcessing';
 
 export class Engine {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
   public readonly cameraController: CameraController;
+  public readonly postProcessing: PostProcessingPipeline;
 
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
@@ -22,18 +25,20 @@ export class Engine {
   private readonly currentLookAt = new THREE.Vector3(0, 0.8, 0);
   private readonly shakeOffset = new THREE.Vector3();
 
-  // Pure lighting-driven Day–Night targets (zero fog or blurry screen filters)
-  private readonly sunOffset = new THREE.Vector3(8, 22, 16).normalize().multiplyScalar(30);
+  // Warm golden-hour HD-2D lighting targets synced by DayNightCycle
+  private readonly sunOffset = new THREE.Vector3(16, 18.5, 13.5).normalize().multiplyScalar(30);
   private readonly rimOffset = new THREE.Vector3(-12, 11.5, -14);
-  private baseSunIntensity = 1.95;
-  private baseHemiIntensity = 2.02;
-  private baseRimIntensity = 0.0;
+  private baseSunIntensity = 2.35;
+  private baseHemiIntensity = 1.48;
+  private baseRimIntensity = 0.22;
 
   private shakeMagnitude = 0;
   private shakeDecay = 8;
   private zoomBoost = 0; // temporary dramatic zoom-in for FINISH!
   private breakSpotlightIntensity = 0;
   private ambientDimFactor = 1;
+  private isMobilePerfMode = false;
+  private graphicsQuality: GraphicsQuality = 'high';
   private maxPixelRatio = 2;
   private delayedResizeTimer: number | null = null;
 
@@ -48,12 +53,12 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
 
     this.scene = new THREE.Scene();
     // Crisp clear Daytime azure sky with zero scene fog veil
-    this.skyColor = new THREE.Color('#87CEEB');
+    this.skyColor = new THREE.Color('#85C8F2');
     this.scene.background = this.skyColor;
     this.scene.fog = null;
 
@@ -68,30 +73,31 @@ export class Engine {
     this.camera.position.copy(this.cameraTarget).add(this.computedOffset);
     this.camera.lookAt(this.cameraTarget);
 
-    // Pure neutral white hemisphere fill light during Day for exact 100% original PNG colors
-    this.hemiLight = new THREE.HemisphereLight('#FFFFFF', '#FFFFFF', this.baseHemiIntensity);
+    // Cool-sky / warm-ground HemisphereLight so shadowed areas look rich and atmospheric
+    this.hemiLight = new THREE.HemisphereLight('#C4E2FF', '#8F765B', this.baseHemiIntensity);
     this.scene.add(this.hemiLight);
 
-    // Pure neutral white directional sunlight with tightly fitted real-time 3D shadows
-    this.sunLight = new THREE.DirectionalLight('#FFFFFF', this.baseSunIntensity);
+    // Warm golden-hour directional sunlight with tightly fitted player-following 3D shadow frustum
+    this.sunLight = new THREE.DirectionalLight('#FFF0D4', this.baseSunIntensity);
     this.sunLight.position.copy(this.currentLookAt).add(this.sunOffset);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 120;
-    const shadowBound = 42;
+    this.sunLight.shadow.camera.far = 96;
+    const shadowBound = 28;
     this.sunLight.shadow.camera.left = -shadowBound;
     this.sunLight.shadow.camera.right = shadowBound;
     this.sunLight.shadow.camera.top = shadowBound;
     this.sunLight.shadow.camera.bottom = -shadowBound;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.bias = -0.00045;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.radius = 2.4;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Subtle opposite-side rim fill light (used gently in Afternoon/Night/Morning)
-    this.rimLight = new THREE.DirectionalLight('#FFFFFF', this.baseRimIntensity);
+    // Subtle opposite-side rim fill light
+    this.rimLight = new THREE.DirectionalLight('#D8ECFF', this.baseRimIntensity);
     this.rimLight.position.copy(this.currentLookAt).add(this.rimOffset);
     this.scene.add(this.rimLight);
 
@@ -103,6 +109,15 @@ export class Engine {
     this.breakSpotLight.position.set(0, 12, 0);
     this.breakSpotLight.target = this.breakSpotTarget;
     this.scene.add(this.breakSpotLight);
+
+    // HD-2D Diorama Post-Processing Pipeline (Tilt-Shift DoF, Subtle Bloom, Warm Vignette, ACES Output)
+    this.postProcessing = new PostProcessingPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      window.innerWidth,
+      window.innerHeight,
+    );
 
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onViewportTransition);
@@ -128,6 +143,7 @@ export class Engine {
     this.sunOffset.copy(state.sunOffset);
     this.rimOffset.copy(state.rimOffset);
 
+    this.postProcessing.syncDayNight(state.phaseId);
     this.syncDirectionalLights();
   }
 
@@ -236,25 +252,63 @@ export class Engine {
   }
 
   render(_dt = 0): void {
-    this.renderer.render(this.scene, this.camera);
+    this.postProcessing.render();
   }
 
-  /** Cap pixel ratio at 1.5 on mobile GPUs (2.0 on desktop) for cool 60fps performance */
+  private computeTargetPixelRatio(): number {
+    if (this.graphicsQuality === 'low') {
+      return this.isMobilePerfMode ? 1.0 : 1.25;
+    }
+    if (this.graphicsQuality === 'medium') {
+      return this.isMobilePerfMode ? 1.25 : 1.5;
+    }
+    return this.isMobilePerfMode ? 1.5 : 2.0;
+  }
+
+  /** Apply Graphics Quality preset ('high' | 'medium' | 'low') to post-processing, shadows & DPR */
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    this.postProcessing.setQuality(quality);
+
+    // Keep shadows rich on all tiers; drop shadow map from 2048 -> 1024 on medium/low for mobile GPU headroom
+    const targetShadowSize = quality === 'high' ? 2048 : 1024;
+    if (this.sunLight.shadow.mapSize.width !== targetShadowSize) {
+      this.sunLight.shadow.mapSize.width = targetShadowSize;
+      this.sunLight.shadow.mapSize.height = targetShadowSize;
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+      this.sunLight.shadow.needsUpdate = true;
+    }
+
+    this.maxPixelRatio = this.computeTargetPixelRatio();
+    this.resizeNow();
+  }
+
+  getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  /** Cap pixel ratio on mobile GPUs for smooth 60fps performance */
   setMobilePerformanceMode(isMobile: boolean): void {
-    const nextMax = isMobile ? 1.5 : 2;
+    this.isMobilePerfMode = isMobile;
+    const nextMax = this.computeTargetPixelRatio();
     if (this.maxPixelRatio === nextMax) return;
     this.maxPixelRatio = nextMax;
     this.resizeNow();
   }
 
-  /** Immediately synchronize camera aspect & WebGL renderer size to the live viewport */
+  /** Immediately synchronize camera aspect, WebGL renderer & post-processing composer to the live viewport */
   resizeNow(): void {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.maxPixelRatio));
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
+    this.postProcessing.resize(w, h, dpr);
   }
 
   private onResize = (): void => {
@@ -283,6 +337,7 @@ export class Engine {
     document.removeEventListener('fullscreenchange', this.onViewportTransition);
     document.removeEventListener('webkitfullscreenchange', this.onViewportTransition);
     window.visualViewport?.removeEventListener('resize', this.onResize);
+    this.postProcessing.dispose();
     this.renderer.dispose();
   }
 }

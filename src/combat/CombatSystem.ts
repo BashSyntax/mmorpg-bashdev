@@ -1591,8 +1591,10 @@ export class CombatSystem {
       enemyForward.normalize();
       const standDist = target.radius + actor.radius + 0.55;
       actor.position.copy(target.position).addScaledVector(enemyForward, -standDist);
-      actor.position.y = 0.09;
       world?.resolveCollision(actor.position, actor.radius);
+      actor.position.y =
+        (world ? world.getTerrainHeight(actor.position.x, actor.position.z) : target.position.y - 0.09) +
+        0.09;
 
       slashDir.subVectors(target.position, actor.position).setY(0);
       if (slashDir.lengthSq() > 0.001) slashDir.normalize();
@@ -1600,8 +1602,10 @@ export class CombatSystem {
       actor.setFacingDirection(slashDir, this.engine.camera);
     } else {
       actor.position.addScaledVector(slashDir, 4.4);
-      actor.position.y = 0.09;
       world?.resolveCollision(actor.position, actor.radius);
+      actor.position.y =
+        (world ? world.getTerrainHeight(actor.position.x, actor.position.z) : actor.position.y - 0.09) +
+        0.09;
     }
 
     actor.invulnTimer = Math.max(actor.invulnTimer, 0.32);
@@ -1830,7 +1834,7 @@ export class CombatSystem {
         const standDist = target.radius + actor.radius + 0.65;
         if (dist > standDist) {
           actor.position.copy(target.position).addScaledVector(toTarget, -standDist);
-          actor.position.y = 0.09;
+          actor.position.y = target.position.y;
         }
       }
     }

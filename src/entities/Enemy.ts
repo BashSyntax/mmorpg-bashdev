@@ -169,7 +169,9 @@ export class Enemy extends Entity {
 
     this.breakDuration = isBoss ? 6.5 : 4.5;
     this.position.copy(spawnPos);
-    this.position.y = 0.09;
+    if (!Number.isFinite(this.position.y) || this.position.y < 0.01) {
+      this.position.y = 0.09;
+    }
     this.spawnOrigin.copy(this.position);
     this.patrolTarget.copy(this.position);
     this.lastPatrolCheckPos.copy(this.position);
