@@ -11,7 +11,7 @@ import {
   type SpriteSheetOptions,
 } from '../assets/SpriteSheetLoader';
 import { SpriteAnimator } from '../core/SpriteAnimator';
-import { TOWN_NPC_DEFAULT_FACING } from '../world/TownBuilder';
+import { computeFacingTowardFountain } from '../world/TownBuilder';
 import type { WorldManager } from '../world/WorldManager';
 import {
   Direction8,
@@ -409,6 +409,13 @@ export class WorldNPC {
     }
   }
 
+  /** Restores the NPC's default facing inward toward the Central Fountain (e.g., when dialog closes) */
+  restoreHomeFacing(): void {
+    this.talkTurnHoldTimer = 0;
+    this.isTrackingPlayer = false;
+    this.targetFacingYaw = this.homeFacingYaw;
+  }
+
   distanceTo(pos: THREE.Vector3): number {
     return Math.hypot(pos.x - this.position.x, pos.z - this.position.z);
   }
@@ -531,7 +538,10 @@ export function createSanctuaryNPCs(
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.merchant.x, 0.08, TOWN_NPC_POSITIONS.merchant.z),
       interactRadius: 3.6,
       auraColor: 0x52e5b2,
-      defaultFacingYaw: TOWN_NPC_DEFAULT_FACING.merchant, // Faces SE outward toward Central Plaza & default camera
+      defaultFacingYaw: computeFacingTowardFountain(
+        TOWN_NPC_POSITIONS.merchant.x,
+        TOWN_NPC_POSITIONS.merchant.z,
+      ), // Faces inward toward Central Fountain (0, 0)
       visualHeight: 2.08,
     },
     {
@@ -544,7 +554,10 @@ export function createSanctuaryNPCs(
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.quest.x, 0.08, TOWN_NPC_POSITIONS.quest.z),
       interactRadius: 3.6,
       auraColor: 0xffd75e,
-      defaultFacingYaw: TOWN_NPC_DEFAULT_FACING.quest, // Faces outward (Row 0 S Front) toward approaching view & default camera
+      defaultFacingYaw: computeFacingTowardFountain(
+        TOWN_NPC_POSITIONS.quest.x,
+        TOWN_NPC_POSITIONS.quest.z,
+      ), // Faces North (-Z, Math.PI) directly inward toward Central Fountain (0, 0)
       visualHeight: 2.1,
     },
     {
@@ -557,7 +570,10 @@ export function createSanctuaryNPCs(
       position: new THREE.Vector3(TOWN_NPC_POSITIONS.blacksmith.x, 0.08, TOWN_NPC_POSITIONS.blacksmith.z),
       interactRadius: 3.6,
       auraColor: 0xff9b42,
-      defaultFacingYaw: TOWN_NPC_DEFAULT_FACING.blacksmith, // Faces SW outward toward Central Plaza & default camera
+      defaultFacingYaw: computeFacingTowardFountain(
+        TOWN_NPC_POSITIONS.blacksmith.x,
+        TOWN_NPC_POSITIONS.blacksmith.z,
+      ), // Faces inward toward Central Fountain (0, 0)
       visualHeight: 2.14,
     },
   ];

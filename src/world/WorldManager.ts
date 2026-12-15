@@ -19,6 +19,7 @@ import {
 } from './PixelSplatEngine';
 import { pixelSplatLibrary } from './PixelSplatProps';
 import { buildGrandAetheriaTown, createWoodenSignpostMesh } from './TownBuilder';
+import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
 import type { TownFountain } from './TownFountain';
 import { pixelTextureFactory } from './PixelTextureFactory';
 
@@ -1219,17 +1220,79 @@ export class WorldManager {
       zg.add(cInstA, cInstB);
     }
 
-    // Ancient Highland Shrines around the Boss Sanctum
-    this.addAncientPillars(
-      zg,
-      [
-        { x: -34, z: -14, h: 5.5 },
-        { x: -34, z: 14, h: 5.5 },
-        { x: -2, z: -14, h: 5.0 },
-        { x: -2, z: 14, h: 5.0 },
-      ],
-      ['highland-shrine', 'stone-monolith'],
+    // Ancient Highland Arcane Shrines (Blender GLB) around the Boss Sanctum
+    const highlandShrines: Array<{ x: number; z: number; scale: number }> = [
+      { x: -34, z: -14, scale: 1.05 },
+      { x: -34, z: 14, scale: 1.05 },
+      { x: -2, z: -14, scale: 0.98 },
+      { x: -2, z: 14, scale: 0.98 },
+    ];
+    for (const s of highlandShrines) {
+      const facingSanctum = Math.atan2(-18 - s.x, -s.z);
+      zg.add(
+        modelLoader.spawn(GAME_MODEL_PATHS.highlandShrine, {
+          x: s.x,
+          y: 0,
+          z: s.z,
+          rotY: facingSanctum,
+          scale: s.scale,
+        }),
+      );
+      this.obstacles.push({ x: s.x, z: s.z, radius: 1.45 * s.scale });
+    }
+
+    // Grand Broken Gothic Sanctum Archway framing the East approach into the Boss Sanctum (walkable 4.6m center span)
+    zg.add(
+      modelLoader.spawn(GAME_MODEL_PATHS.highlandSanctumArch, {
+        x: 4,
+        y: 0,
+        z: 0,
+        rotY: Math.PI / 2,
+      }),
     );
+    // Exact side-pier collision footprints (center walkway at z in [-2.1, +2.1] stays 100% open)
+    this.boxObstacles.push(
+      { minX: 4 - 1.12, maxX: 4 + 1.12, minZ: -3.05 - 0.92, maxZ: -3.05 + 0.92 },
+      { minX: 4 - 1.12, maxX: 4 + 1.12, minZ: 3.05 - 0.92, maxZ: 3.05 + 0.92 },
+    );
+    this.minimapBuildings.push({
+      x: 4,
+      z: 0,
+      w: 2.2,
+      d: 7.8,
+      color: '#6b78a6',
+      label: 'Sanctum Arch',
+    });
+
+    // Twin Ruined Highland Fortress Watchtowers flanking the Highland ridge road
+    const highlandTowers: Array<{ x: number; z: number; rotY: number }> = [
+      { x: 26, z: -24, rotY: 0 },
+      { x: 26, z: 24, rotY: Math.PI },
+    ];
+    for (const tw of highlandTowers) {
+      zg.add(
+        modelLoader.spawn(GAME_MODEL_PATHS.highlandWatchtower, {
+          x: tw.x,
+          y: 0,
+          z: tw.z,
+          rotY: tw.rotY,
+        }),
+      );
+      this.boxObstacles.push({
+        minX: tw.x - 2.75,
+        maxX: tw.x + 2.75,
+        minZ: tw.z - 2.75,
+        maxZ: tw.z + 2.75,
+      });
+      this.minimapBuildings.push({
+        x: tw.x,
+        z: tw.z,
+        w: 5.5,
+        d: 5.5,
+        color: '#55608a',
+        label: 'Watchtower',
+      });
+    }
 
     this.addCliffBlocks(zg, [
       [-73.5, 4.2, 0, 7, 8.4, 150],
@@ -1488,21 +1551,40 @@ export class WorldManager {
     segments: number,
     rotY: number,
   ): void {
+    const step = 2.35; // Interlocks 2.46m Blender GLB rustic timber-and-stone fence posts seamlessly
     const cosR = Math.cos(rotY);
     const sinR = Math.sin(rotY);
     const segCount = Math.max(1, segments - 1);
     for (let i = 0; i < segCount; i++) {
-      const localX = (i - (segCount - 1) * 0.5) * 2.4;
+      const localX = (i - (segCount - 1) * 0.5) * step;
       const wx = startX + localX * cosR;
       const wz = startZ - localX * sinR;
-      const fenceSplat = pixelSplatLibrary.spawn('wooden-fence', {
-        x: wx,
-        y: 0,
-        z: wz,
-        rotY,
-      });
-      zg.add(fenceSplat);
+      zg.add(
+        modelLoader.spawn(GAME_MODEL_PATHS.fenceWood, {
+          x: wx,
+          y: 0,
+          z: wz,
+          rotY,
+          fallback: () =>
+            pixelSplatLibrary.spawn('wooden-fence', {
+              x: 0,
+              y: 0,
+              z: 0,
+              rotY: 0,
+            }),
+        }),
+      );
     }
+    const totalLen = segCount * step + 0.25;
+    const isZAxis = Math.abs(Math.sin(rotY)) > 0.7;
+    const hw = (isZAxis ? 0.36 : totalLen) * 0.5;
+    const hd = (isZAxis ? totalLen : 0.36) * 0.5;
+    this.boxObstacles.push({
+      minX: startX - hw,
+      maxX: startX + hw,
+      minZ: startZ - hd,
+      maxZ: startZ + hd,
+    });
   }
 
   private buildPortals(zg: THREE.Group, zone: ZoneDefinition): void {

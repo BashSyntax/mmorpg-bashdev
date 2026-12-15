@@ -2,24 +2,34 @@ import * as THREE from 'three';
 import type { GameAssets, PBRPixelTileset } from '../assets/PixelArtGenerator';
 import { CLASS_FX_PALETTES, type PixelFxBakeOptions, type PixelFxId } from '../vfx/PixelFxManager';
 import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
+import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
 import { pixelTextureFactory } from './PixelTextureFactory';
 import { TownFountain } from './TownFountain';
 import type { BoxObstacle, CircleObstacle, MinimapBuildingRect } from './WorldManager';
 
+/** World coordinates of Aetheria Town's Central Plaza Fountain */
+export const TOWN_FOUNTAIN_POS = { x: 0, z: 0 } as const;
+
 /**
- * Canonical default Town facing yaws for the 3 Aetheria Town NPCs so each NPC faces outward
- * toward the Central Plaza / approaching walkway and default camera (never into a stall wall
- * or showing their back from the default camera at `cameraYaw = 0`).
- *
- * Convention (`worldFacingYaw = Math.atan2(dx, dz)`):
- * - `0` = `+Z` (South / Row 0 `S` Front toward default camera)
- * - `+Math.PI / 4` = SE (Front-Right toward Central Plaza from NW Market Square)
- * - `-Math.PI / 4` = SW (Front-Left toward Central Plaza from NE Blacksmith Quarter)
+ * Computes the canonical world facing yaw (`Math.atan2(dx, dz)`) from an NPC's position
+ * directly inward toward the Central Fountain `(0, 0)`, matching `Entity.ts` / `Player.ts`.
+ */
+export function computeFacingTowardFountain(npcX: number, npcZ: number): number {
+  return Math.atan2(TOWN_FOUNTAIN_POS.x - npcX, TOWN_FOUNTAIN_POS.z - npcZ);
+}
+
+/**
+ * Canonical default Town facing yaws for the 3 Aetheria Town NPCs so EVERY NPC faces
+ * directly inward toward the Central Fountain `(0, 0)` (never facing buildings or turning
+ * their backs to the plaza):
+ * - Merchant Elara `(-26, -18)` -> SE toward `(0, 0)`
+ * - Blacksmith Doran `(+26, -18)` -> SW toward `(0, 0)`
+ * - Elder Kael `(0, +24)` -> N (`Math.PI`) directly toward `(0, 0)`
  */
 export const TOWN_NPC_DEFAULT_FACING = {
-  merchant: Math.PI / 4, // SE outward from NW Market stalls toward Central Plaza & default camera
-  blacksmith: -Math.PI / 4, // SW outward from NE Forge toward Central Plaza & default camera
-  quest: 0, // S outward toward approaching view & default camera (Row 0 Front, never back)
+  merchant: computeFacingTowardFountain(-26, -18),
+  blacksmith: computeFacingTowardFountain(26, -18),
+  quest: computeFacingTowardFountain(0, 24),
 } as const;
 
 export interface TownBuildContext {
@@ -678,6 +688,44 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
       zg.add(cap);
     }
   }
+
+  // 8B. MODULAR BLENDER GLB STONE-AND-IRON TOWN FENCES framing the 4 Plaza Park Quadrants
+  const addTownFenceRow = (
+    centerX: number,
+    centerZ: number,
+    segments: number,
+    rotY: number,
+  ): void => {
+    const step = 2.6; // Matches 2.94m fence-town.glb with interlocking stone corner pillars
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    for (let i = 0; i < segments; i++) {
+      const localX = (i - (segments - 1) * 0.5) * step;
+      const fx = centerX + localX * cosR;
+      const fz = centerZ - localX * sinR;
+      zg.add(modelLoader.spawn(GAME_MODEL_PATHS.fenceTown, { x: fx, y: 0, z: fz, rotY }));
+    }
+    const totalLen = segments * step + 0.34;
+    const isZAxis = Math.abs(Math.sin(rotY)) > 0.7;
+    const hw = (isZAxis ? 0.44 : totalLen) * 0.5;
+    const hd = (isZAxis ? totalLen : 0.44) * 0.5;
+    boxObstacles.push({
+      minX: centerX - hw,
+      maxX: centerX + hw,
+      minZ: centerZ - hd,
+      maxZ: centerZ + hd,
+    });
+  };
+
+  // Ornamental stone-and-iron fences bordering the North & South park lawns beside the Grand Boulevard
+  addTownFenceRow(-17.5, -36.5, 4, 0);
+  addTownFenceRow(17.5, -36.5, 4, 0);
+  addTownFenceRow(-21.5, 36.5, 4, 0);
+  addTownFenceRow(21.5, 36.5, 4, 0);
+  addTownFenceRow(-42.5, -9.5, 3, Math.PI / 2);
+  addTownFenceRow(-42.5, 9.5, 3, Math.PI / 2);
+  addTownFenceRow(42.5, -9.5, 3, Math.PI / 2);
+  addTownFenceRow(42.5, 9.5, 3, Math.PI / 2);
 
   // 9. LEAFY PARK TREES
   const treeCoords: Array<[number, number, number]> = [

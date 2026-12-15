@@ -5,6 +5,7 @@ import { Engine } from './core/Engine';
 import { InputManager } from './core/Input';
 import { AudioSynth } from './core/AudioSynth';
 import { WorldManager, type PortalDirection, type ZoneDefinition } from './world/WorldManager';
+import { modelLoader } from './world/ModelLoader';
 import { Player } from './entities/Player';
 import type { Enemy } from './entities/Enemy';
 import { createSanctuaryNPCs, syncNPCsForZone, type WorldNPC } from './entities/NPC';
@@ -396,7 +397,10 @@ class HD2DActionRPG {
         }
         return res;
       },
-      onClose: () => this.syncTouchControlsVisibility(),
+      onClose: () => {
+        this.npcs.find((n) => n.role === 'merchant')?.restoreHomeFacing();
+        this.syncTouchControlsVisibility();
+      },
     });
 
     this.blacksmithModal = new BlacksmithModal(hudRoot, this.progression, {
@@ -424,7 +428,10 @@ class HD2DActionRPG {
         }
         return res;
       },
-      onClose: () => this.syncTouchControlsVisibility(),
+      onClose: () => {
+        this.npcs.find((n) => n.role === 'blacksmith')?.restoreHomeFacing();
+        this.syncTouchControlsVisibility();
+      },
     });
 
     this.questModal = new QuestModal(hudRoot, this.quests, this.progression, {
@@ -473,7 +480,10 @@ class HD2DActionRPG {
         else this.blacksmithModal.open();
         this.syncTouchControlsVisibility();
       },
-      onClose: () => this.syncTouchControlsVisibility(),
+      onClose: () => {
+        for (const npc of this.npcs) npc.restoreHomeFacing();
+        this.syncTouchControlsVisibility();
+      },
     });
 
     this.worldMapModal = new WorldMapModal(hudRoot, this.world, this.quests, this.progression, {
@@ -1801,7 +1811,7 @@ async function bootstrap(): Promise<void> {
   loadingScreen.setProgress(25, `Loading Character Sprites (0/${EXPECTED_SPRITE_SHEETS})...`);
   await nextFrame();
 
-  // Milestone 2 (25% -> 90%): Preload PNG sprite sheets & 4x4 icon atlases (including skills-2.png)
+  // Milestone 2 (25% -> 90%): Preload PNG sprite sheets, 4x4 icon atlases, and Blender GLB 3D models
   const [assets] = await Promise.all([
     loadGameAssets({
       onSpriteProgress: (loaded, total) => {
@@ -1813,6 +1823,7 @@ async function bootstrap(): Promise<void> {
       },
     }),
     preloadIconSheets(),
+    modelLoader.preloadAll(),
   ]);
 
   loadingScreen.setProgress(90, 'Preparing World & Entities...');
