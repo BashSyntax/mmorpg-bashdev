@@ -2345,10 +2345,10 @@ export class CombatSystem {
     enemy.hp = Math.max(0, enemy.hp - finalDamage);
     this.callbacks.onPlayerHitEnemy?.(enemy, finalDamage);
 
-    // Guaranteed Assist / Social Aggro broadcast: hitting 1 monster pulls all nearby allies within 8.5u!
+    // Guaranteed Assist / Social Aggro broadcast: hitting 1 monster pulls neighboring allies within 12.5u!
     enemy.alertToCombat(12.0);
     if (this.currentZoneEnemies.length > 1) {
-      const alertedAllies = Enemy.alertNearbyAllies(enemy, actor, this.currentZoneEnemies, 8.5, 6.5);
+      const alertedAllies = Enemy.alertNearbyAllies(enemy, actor, this.currentZoneEnemies, 12.5, 8.0);
       for (const ally of alertedAllies) {
         this.callbacks.onFloatingText({
           worldPos: ally.position.clone().add(new THREE.Vector3(0, ally.height + 0.45, 0)),

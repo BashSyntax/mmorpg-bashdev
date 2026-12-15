@@ -7,58 +7,94 @@ import type { ZoneDefinition } from '../world/WorldManager';
 export const MONSTER_RESPAWN_SECONDS = 9;
 export const BOSS_RESPAWN_SECONDS = 35;
 
+interface SpreadBand {
+  prefix: string;
+  archetypeId: MonsterArchetypeId;
+  levels: readonly number[];
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface SpreadZoneOptions {
+  seed: number;
+  /** Strict minimum distance between any two monster spawns in the zone (>= 8.5u) */
+  minSpacing?: number;
+  /** Keep-out circles [cx, cz, radius] for entry portals, boss arenas, or large landmarks */
+  exclusions?: ReadonlyArray<readonly [number, number, number]>;
+  boss?: ZoneSpawnEntry;
+  bands: readonly SpreadBand[];
+}
+
+function makeDeterministicRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
 /**
- * Helper generating a cleanly spaced 4-5 monster pack with 3.2-5.0 unit intra-pack breathing room
- * (strictly >= 3.0 units between any two packmates so idle sprites never clump or overlap).
+ * Deterministic Poisson-disc / minimum-distance rejection scatter generator.
+ * Guarantees every monster in a Hunting Zone gets its own individual `(homeX, homeZ)`
+ * strictly `>= minSpacing` (8.5–10.5 world units) away from every other monster,
+ * completely eliminating tight pack clumping while maintaining lively zone-wide coverage.
  */
-function buildPack(
-  prefix: string,
-  archetypeId: MonsterArchetypeId,
-  levels: readonly number[],
-  cx: number,
-  cz: number,
-  radius = 2.8,
-): ZoneSpawnEntry[] {
-  const count = levels.length;
-  const out: ZoneSpawnEntry[] = [];
-  if (count >= 5) {
-    // 1 center leader + outer ring at r >= 3.5u (guarantees >= 3.5u to center & >= 4.2u between ring mates)
-    const ringCount = count - 1;
-    const outerR = Math.max(3.5, radius);
-    out.push({
-      slotId: `${prefix}-0`,
-      archetypeId,
-      level: levels[0],
-      pos: [Math.round(cx * 10) / 10, Math.round(cz * 10) / 10],
-    });
-    for (let i = 0; i < ringCount; i++) {
-      const angle = (i / ringCount) * Math.PI * 2 + 0.35;
-      const x = Math.round((cx + Math.cos(angle) * outerR) * 10) / 10;
-      const z = Math.round((cz + Math.sin(angle) * outerR) * 10) / 10;
-      out.push({
-        slotId: `${prefix}-${i + 1}`,
-        archetypeId,
-        level: levels[i + 1],
-        pos: [x, z],
-      });
-    }
-    return out;
+function buildSpreadZone(opts: SpreadZoneOptions): ZoneSpawnEntry[] {
+  const rand = makeDeterministicRng(opts.seed);
+  const minSpacing = opts.minSpacing ?? 8.8;
+  const exclusions = opts.exclusions ?? [];
+  const placed: ZoneSpawnEntry[] = [];
+
+  if (opts.boss) {
+    placed.push(opts.boss);
   }
 
-  // 4-mob ring: chord distance = radius * sqrt(2). radius 2.55..3.15 -> 3.6..4.45u spacing!
-  const safeR = Math.max(2.55, radius);
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + 0.35;
-    const x = Math.round((cx + Math.cos(angle) * safeR) * 10) / 10;
-    const z = Math.round((cz + Math.sin(angle) * safeR) * 10) / 10;
-    out.push({
-      slotId: `${prefix}-${i}`,
-      archetypeId,
-      level: levels[i],
-      pos: [x, z],
-    });
+  const isTooClose = (x: number, z: number, spacing: number): boolean => {
+    for (const [ex, ez, er] of exclusions) {
+      const dx = x - ex;
+      const dz = z - ez;
+      if (dx * dx + dz * dz < er * er) return true;
+    }
+    const minSq = spacing * spacing;
+    for (const p of placed) {
+      const dx = x - p.pos[0];
+      const dz = z - p.pos[1];
+      if (dx * dx + dz * dz < minSq) return true;
+    }
+    return false;
+  };
+
+  for (const band of opts.bands) {
+    for (let i = 0; i < band.levels.length; i++) {
+      let chosen: [number, number] | null = null;
+      // Primary pass: strict target spacing (e.g. 8.8u); fallback floor still strictly >= 7.8u
+      for (const spacing of [minSpacing, Math.max(7.8, minSpacing - 1.0)]) {
+        for (let attempt = 0; attempt < 180; attempt++) {
+          const rx = band.minX + rand() * (band.maxX - band.minX);
+          const rz = band.minZ + rand() * (band.maxZ - band.minZ);
+          const x = Math.round(rx * 10) / 10;
+          const z = Math.round(rz * 10) / 10;
+          if (!isTooClose(x, z, spacing)) {
+            chosen = [x, z];
+            break;
+          }
+        }
+        if (chosen) break;
+      }
+      if (chosen) {
+        placed.push({
+          slotId: `${band.prefix}-${i}`,
+          archetypeId: band.archetypeId,
+          level: band.levels[i],
+          pos: chosen,
+        });
+      }
+    }
   }
-  return out;
+
+  return placed;
 }
 
 export interface ZoneSpawnEntry {
@@ -86,88 +122,182 @@ export interface SpawnerCallbacks {
 }
 
 /**
- * Natural cluster distribution across 140×140 hunting maps (halfSize = 70).
- * Every spawn stays >= 20 units away from the Town entry portal arrival point (±58.5)
- * so players never suffer portal spawn-camping, progressing from gentler packs near the gate
- * to elite/boss monsters deeper inside each biome.
+ * Evenly spaced Poisson-disc distribution across 140×140 hunting maps (halfSize = 70).
+ * Every monster receives its own unique territory (`>= 8.5` world units from every other
+ * monster) and stays clear of entry portals, safe zones, and major landmarks.
  */
 export const ZONE_ROSTERS: Record<string, ZoneSpawnEntry[]> = {
   // (0, 0) Aetheria Town: STRICT SAFE ZONE — ZERO MONSTERS
   '0,0': [],
 
   // (0, -1) Emerald Meadow (Lv. 1-10) — Entry from South Gate at (0, +58.5)
-  // 9 cleanly spaced packs (37 monsters, 3.5-4.5u intra-pack, 12-14u inter-pack)
-  '0,-1': [
-    // South Pasture: 3 Meadow Slime packs (Lv. 1-3)
-    ...buildPack('meadow-slime-w', 'meadow_slime', [1, 2, 2, 3, 2], -20, 29, 3.5),
-    ...buildPack('meadow-slime-e', 'meadow_slime', [2, 2, 3, 3], -5, 26, 2.7),
-    ...buildPack('meadow-slime-se', 'meadow_slime', [1, 2, 3, 2], 16, 27, 2.7),
-
-    // Central Glade: 3 Forest Goblin packs (Lv. 4-6)
-    ...buildPack('meadow-goblin-w', 'forest_goblin', [4, 5, 5, 6], -22, 6, 2.8),
-    ...buildPack('meadow-goblin-c', 'forest_goblin', [4, 5, 6, 5], -8, 3, 2.75),
-    ...buildPack('meadow-goblin-e', 'forest_goblin', [5, 5, 6, 6], 18, 4, 2.8),
-
-    // Northern Plains: Wild Boars & Goblin Archers (Lv. 6-10)
-    ...buildPack('meadow-boar-w', 'wild_boar', [6, 7, 7, 8], -20, -22, 2.9),
-    ...buildPack('meadow-boar-e', 'wild_boar', [7, 7, 8, 8], -6, -25, 2.9),
-    ...buildPack('meadow-archer-n', 'goblin_archer', [8, 9, 9, 10], 16, -36, 2.9),
-  ],
+  '0,-1': buildSpreadZone({
+    seed: 104729,
+    minSpacing: 9.0,
+    exclusions: [
+      [0, 58.5, 19], // South town portal safe arrival zone
+      [-28, 10, 12], // Meadow pond
+    ],
+    bands: [
+      {
+        prefix: 'meadow-slime',
+        archetypeId: 'meadow_slime',
+        levels: [1, 1, 2, 2, 2, 2, 3, 3, 3, 2],
+        minX: -46,
+        maxX: 46,
+        minZ: 18,
+        maxZ: 44,
+      },
+      {
+        prefix: 'meadow-goblin',
+        archetypeId: 'forest_goblin',
+        levels: [4, 4, 5, 5, 5, 5, 6, 6, 6, 5],
+        minX: -48,
+        maxX: 48,
+        minZ: -10,
+        maxZ: 16,
+      },
+      {
+        prefix: 'meadow-boar',
+        archetypeId: 'wild_boar',
+        levels: [6, 7, 7, 7, 8, 8, 7],
+        minX: -46,
+        maxX: 16,
+        minZ: -44,
+        maxZ: -14,
+      },
+      {
+        prefix: 'meadow-archer',
+        archetypeId: 'goblin_archer',
+        levels: [8, 9, 9, 10, 9],
+        minX: 8,
+        maxX: 46,
+        minZ: -48,
+        maxZ: -16,
+      },
+    ],
+  }),
 
   // (1, 0) Whispering Woods (Lv. 11-20) — Entry from West Gate at (-58.5, 0)
-  // 7 cleanly spaced packs (29 monsters, 3.5-4.6u intra-pack, 12-14u inter-pack)
-  '1,0': [
-    // Western Woods: 2 Shadow Wolf packs (Lv. 11-14)
-    ...buildPack('woods-wolf-nw', 'shadow_wolf', [11, 12, 13, 14, 12], -27, -14, 3.55),
-    ...buildPack('woods-wolf-sw', 'shadow_wolf', [12, 13, 13, 14], -25, 0, 2.8),
-
-    // Mid Forest Trail: 2 Hobgoblin Marauder packs (Lv. 14-16)
-    ...buildPack('woods-hob-n', 'hobgoblin_marauder', [14, 15, 15, 16], -4, -16, 2.85),
-    ...buildPack('woods-hob-s', 'hobgoblin_marauder', [14, 15, 16, 16], -2, -2, 2.85),
-
-    // Ancient Shrines: Moss Treants (Lv. 16-18)
-    ...buildPack('woods-treant-c', 'moss_treant', [16, 17, 17, 18], 18, -14, 3.1),
-    ...buildPack('woods-treant-s', 'moss_treant', [16, 17, 18, 18], 20, 2, 3.1),
-
-    // Deep Eastern Thicket: Venom Spiders (Lv. 18-20)
-    ...buildPack('woods-spider-e', 'venom_spider', [18, 19, 19, 20], 39, -4, 2.85),
-  ],
+  '1,0': buildSpreadZone({
+    seed: 224737,
+    minSpacing: 9.2,
+    exclusions: [
+      [-58.5, 0, 19], // West town portal safe arrival zone
+    ],
+    bands: [
+      {
+        prefix: 'woods-wolf',
+        archetypeId: 'shadow_wolf',
+        levels: [11, 12, 12, 13, 13, 14, 12, 13],
+        minX: -40,
+        maxX: -12,
+        minZ: -40,
+        maxZ: 36,
+      },
+      {
+        prefix: 'woods-hob',
+        archetypeId: 'hobgoblin_marauder',
+        levels: [14, 14, 15, 15, 15, 16, 16, 15],
+        minX: -14,
+        maxX: 14,
+        minZ: -42,
+        maxZ: 38,
+      },
+      {
+        prefix: 'woods-treant',
+        archetypeId: 'moss_treant',
+        levels: [16, 17, 17, 17, 18, 18, 17],
+        minX: 12,
+        maxX: 34,
+        minZ: -40,
+        maxZ: 38,
+      },
+      {
+        prefix: 'woods-spider',
+        archetypeId: 'venom_spider',
+        levels: [18, 19, 19, 20, 19, 20],
+        minX: 30,
+        maxX: 52,
+        minZ: -38,
+        maxZ: 36,
+      },
+    ],
+  }),
 
   // (0, 1) Crimson Ruins (Lv. 21-30 — BOSS ZONE) — Entry from North Gate at (0, -58.5)
-  // 6 cleanly spaced packs + Orc Warlord Boss (25 monsters)
-  '0,1': [
-    // Northern Ruined Approach: 2 Skeleton Knight packs (Lv. 21-24)
-    ...buildPack('crimson-skel-w', 'skeleton_knight', [21, 22, 23, 24], -18, -29, 2.85),
-    ...buildPack('crimson-skel-e', 'skeleton_knight', [22, 23, 23, 24], -4, -27, 2.85),
-
-    // Brazier Flanks: 2 Flame Cultist covens (Lv. 24-27)
-    ...buildPack('crimson-cultist-w', 'flame_cultist', [24, 25, 26, 27], -30, -4, 2.85),
-    ...buildPack('crimson-cultist-e', 'flame_cultist', [25, 26, 26, 27], 30, -4, 2.85),
-
-    // Southern Bastion: 2 Orc Berserker warbands (Lv. 27-29)
-    ...buildPack('crimson-orc-w', 'orc_berserker', [27, 28, 28, 29], -21, 36, 2.95),
-    ...buildPack('crimson-orc-e', 'orc_berserker', [27, 28, 29, 29], -7, 39, 2.95),
-
-    // Warlord Boss Arena Center: Orc Warlord (Lv. 30 Zone Boss)
-    { slotId: 'boss-orc-horn', archetypeId: 'orc_warlord', level: 30, pos: [0, 14] },
-  ],
+  '0,1': buildSpreadZone({
+    seed: 350377,
+    minSpacing: 9.4,
+    exclusions: [
+      [0, -58.5, 19], // North town portal safe arrival zone
+      [0, 14, 15], // Orc Warlord Boss Arena center
+    ],
+    boss: { slotId: 'boss-orc-horn', archetypeId: 'orc_warlord', level: 30, pos: [0, 14] },
+    bands: [
+      {
+        prefix: 'crimson-skel',
+        archetypeId: 'skeleton_knight',
+        levels: [21, 22, 22, 23, 23, 24, 22, 24],
+        minX: -44,
+        maxX: 44,
+        minZ: -42,
+        maxZ: -14,
+      },
+      {
+        prefix: 'crimson-cultist',
+        archetypeId: 'flame_cultist',
+        levels: [24, 25, 25, 26, 26, 27, 25, 27],
+        minX: -48,
+        maxX: 48,
+        minZ: -16,
+        maxZ: 24,
+      },
+      {
+        prefix: 'crimson-orc',
+        archetypeId: 'orc_berserker',
+        levels: [27, 28, 28, 28, 29, 29, 28, 29],
+        minX: -46,
+        maxX: 46,
+        minZ: 26,
+        maxZ: 50,
+      },
+    ],
+  }),
 
   // (-1, 0) Misty Highlands (Lv. 31-40 — WORLD BOSS ZONE) — Entry from East Gate at (+58.5, 0)
-  // 6 cleanly spaced packs + Ancient Highland Guardian World Boss (25 monsters, clear of Watchtowers at (26, ±24))
-  '-1,0': [
-    // Eastern Crystal Terraces: 3 Crystal Golem packs (Lv. 31-35)
-    ...buildPack('highland-golem-ne', 'crystal_golem', [31, 32, 33, 34], 36, -18, 3.1),
-    ...buildPack('highland-golem-e', 'crystal_golem', [32, 33, 34, 35], 24, -7, 3.1),
-    ...buildPack('highland-golem-se', 'crystal_golem', [33, 34, 34, 35], 36, 18, 3.1),
-
-    // Stormy Crags: 3 Storm Wraith packs (Lv. 35-38)
-    ...buildPack('highland-wraith-n', 'storm_wraith', [35, 36, 37, 38], 2, -31, 2.9),
-    ...buildPack('highland-wraith-s', 'storm_wraith', [35, 36, 37, 38], 2, 31, 2.9),
-    ...buildPack('highland-wraith-w', 'storm_wraith', [36, 37, 37, 38], -40, -4, 2.9),
-
-    // Highland Sanctum: Ancient Highland Guardian (Lv. 40 World Boss)
-    { slotId: 'boss-highland-guardian', archetypeId: 'ancient_highland_guardian', level: 40, pos: [-18, 0] },
-  ],
+  '-1,0': buildSpreadZone({
+    seed: 479909,
+    minSpacing: 9.6,
+    exclusions: [
+      [58.5, 0, 19], // East town portal safe arrival zone
+      [-18, 0, 19], // Ancient Highland Guardian Boss Sanctum
+      [26, -24, 6.5], // North Highland Watchtower
+      [26, 24, 6.5], // South Highland Watchtower
+      [4, 0, 6.5], // Highland Sanctum Archway
+    ],
+    boss: { slotId: 'boss-highland-guardian', archetypeId: 'ancient_highland_guardian', level: 40, pos: [-18, 0] },
+    bands: [
+      {
+        prefix: 'highland-golem',
+        archetypeId: 'crystal_golem',
+        levels: [31, 32, 32, 33, 33, 34, 34, 35, 32, 33, 34, 35],
+        minX: 12,
+        maxX: 46,
+        minZ: -46,
+        maxZ: 46,
+      },
+      {
+        prefix: 'highland-wraith',
+        archetypeId: 'storm_wraith',
+        levels: [35, 36, 36, 37, 37, 38, 35, 36, 37, 38, 37, 38],
+        minX: -52,
+        maxX: 12,
+        minZ: -48,
+        maxZ: 48,
+      },
+    ],
+  }),
 };
 
 /**

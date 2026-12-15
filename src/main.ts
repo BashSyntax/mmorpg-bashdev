@@ -1661,6 +1661,13 @@ class HD2DActionRPG {
         for (const enemy of [...this.enemies]) {
           if (!enemy.alive) continue;
           const enemyAtk = enemy.updateEnemy(simDt, playerArr, this.engine.camera, this.world, this.enemies);
+          if (enemy.consumeAggroAlert()) {
+            this.hud.spawnFloatingNumber({
+              worldPos: enemy.position.clone().add(new THREE.Vector3(0, enemy.height + 0.45, 0)),
+              text: '!',
+              style: 'enemy-hit',
+            });
+          }
           if (enemy.isBoss && enemy.consumeHeavyTelegraphNotice()) {
             if (this.autoCombat.isEnabled || this.autoNav.isAutoHunting) {
               this.hud.showBannerToast('⚠️ Boss Heavy Attack! Dodge manually!', 'danger', 2.4);

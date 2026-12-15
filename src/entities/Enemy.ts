@@ -97,7 +97,15 @@ export class Enemy extends Entity {
   /** Minimum hold timer preventing 1-frame idle/walk/hurt state flicker */
   private locomotionAnimState: 'idle' | 'walk' | 'hurt' = 'idle';
   private locomotionHoldTimer = 0;
-  private returningHome = false;
+  /** Independent per-monster IDLE <-> PATROL <-> RETURN roam state */
+  private roamState: 'idle' | 'patrol' | 'return' = 'idle';
+  private roamTimer = 0.5 + Math.random() * 4.0;
+  private readonly patrolSpeedFactor = (0.35 + Math.random() * 0.13) * (0.88 + Math.random() * 0.24);
+  private readonly patrolTarget = new THREE.Vector3();
+  private readonly lastPatrolCheckPos = new THREE.Vector3();
+  private patrolStuckTimer = 0;
+  private wasInCombat = false;
+  private pendingAggroAlert = false;
 
   constructor(
     spec: MonsterArchetypeDef,
@@ -163,6 +171,11 @@ export class Enemy extends Entity {
     this.position.copy(spawnPos);
     this.position.y = 0.09;
     this.spawnOrigin.copy(this.position);
+    this.patrolTarget.copy(this.position);
+    this.lastPatrolCheckPos.copy(this.position);
+    // Give each monster a distinct random initial facing angle so packs look natural on spawn
+    const initAng = Math.random() * Math.PI * 2;
+    this.facingDir.set(Math.sin(initAng), 0, Math.cos(initAng));
     this.facingDir.set(0, 0, 1);
     this.attackCooldown = isBoss ? 1.4 : 0.7 + Math.random() * 0.85;
     this.surroundAngleOffset = ((id.charCodeAt(id.length - 1) || 0) % 8) * ((Math.PI * 2) / 8);
@@ -356,15 +369,29 @@ export class Enemy extends Entity {
     return this.isBoss && this.maxHp > 0 && this.hp / this.maxHp < 0.5;
   }
 
+  /** Returns true once when this monster newly aggros via proximity (for crisp red `!` popup) */
+  consumeAggroAlert(): boolean {
+    if (!this.pendingAggroAlert) return false;
+    this.pendingAggroAlert = false;
+    return true;
+  }
+
+  /** Current out-of-combat roam state (for diagnostics/verification) */
+  get currentRoamState(): 'idle' | 'patrol' | 'return' {
+    return this.roamState;
+  }
+
   /**
    * Forces this enemy into active CHASE / COMBAT state and resets its leash/social aggro timer.
    * Returns `true` if the enemy was previously idle/unalerted (so CombatSystem can pop a red `!`).
    */
   alertToCombat(duration = 12.0): boolean {
     if (!this.alive || this.isDying) return false;
-    const wasIdle = this.socialAggroTimer <= 0 && this.hp >= this.maxHp;
+    const wasIdle = !this.wasInCombat && this.socialAggroTimer <= 0 && this.hp >= this.maxHp;
+    this.wasInCombat = true;
+    this.pendingAggroAlert = false; // Caller (CombatSystem) handles `!` for on-hit social alerts
     this.socialAggroTimer = Math.max(this.socialAggroTimer, duration);
-    this.returningHome = false;
+    this.roamState = 'idle';
     if (this.aiState === 'recover') {
       this.aiState = 'chase';
       this.stateTimer = 0;
@@ -372,18 +399,96 @@ export class Enemy extends Entity {
     return wasIdle;
   }
 
+  private isPatrolPointValid(x: number, z: number, world: WorldManager): boolean {
+    const limit = Math.max(10, world.arenaHalfSize - 4.5);
+    if (Math.abs(x) > limit || Math.abs(z) > limit) return false;
+
+    // Keep roaming monsters clear of zone portals
+    for (const p of world.portals) {
+      const dx = x - p.position.x;
+      const dz = z - p.position.z;
+      if (dx * dx + dz * dz < 9.0 * 9.0) return false;
+    }
+
+    // Keep clear of solid circle obstacles
+    const pad = this.radius + 0.5;
+    for (const o of world.obstacles) {
+      const dx = x - o.x;
+      const dz = z - o.z;
+      const minR = o.radius + pad;
+      if (dx * dx + dz * dz < minR * minR) return false;
+    }
+
+    // Keep clear of solid box obstacles
+    for (const b of world.boxObstacles) {
+      if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /** Picks a unique random patrol waypoint within 3.5-5.5u of spawnOrigin (>= 2.0u from self, >= 5.5u from other monsters/homes) */
+  private pickRandomPatrolWaypoint(
+    world: WorldManager,
+    allEnemies?: readonly Enemy[],
+  ): boolean {
+    const minRadius = this.isBoss ? 2.2 : 3.5;
+    const maxRadius = this.isBoss ? 4.5 : 5.5;
+    const minPersonalSpaceSq = 5.5 * 5.5;
+
+    for (let attempt = 0; attempt < 14; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const distFromHome = minRadius + Math.random() * (maxRadius - minRadius);
+      const wx = this.spawnOrigin.x + Math.cos(ang) * distFromHome;
+      const wz = this.spawnOrigin.z + Math.sin(ang) * distFromHome;
+
+      const distFromSelf = Math.hypot(wx - this.position.x, wz - this.position.z);
+      if (distFromSelf < 2.0) continue;
+      if (!this.isPatrolPointValid(wx, wz, world)) continue;
+
+      // Reject candidate waypoints closer than 5.5u to any other living monster's current pos or home anchor
+      if (allEnemies && allEnemies.length > 1) {
+        let tooCloseToOther = false;
+        for (const other of allEnemies) {
+          if (other === this || !other.alive) continue;
+          const dPosX = wx - other.position.x;
+          const dPosZ = wz - other.position.z;
+          if (dPosX * dPosX + dPosZ * dPosZ < minPersonalSpaceSq) {
+            tooCloseToOther = true;
+            break;
+          }
+          const dHomeX = wx - other.spawnOrigin.x;
+          const dHomeZ = wz - other.spawnOrigin.z;
+          if (dHomeX * dHomeX + dHomeZ * dHomeZ < minPersonalSpaceSq) {
+            tooCloseToOther = true;
+            break;
+          }
+        }
+        if (tooCloseToOther) continue;
+      }
+
+      this.patrolTarget.set(wx, this.position.y, wz);
+      this.lastPatrolCheckPos.copy(this.position);
+      this.patrolStuckTimer = 0;
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Guaranteed Assist / Social Aggro broadcast triggered on hit:
-   * Alerts every living enemy within `hitRadius` (default 8.5u) of `hitEnemy` OR within
-   * `playerRadius` (default 6.5u) of `attacker` so packmates immediately rush in together.
+   * Alerts every living enemy within `hitRadius` (default 12.5u) of `hitEnemy` OR within
+   * `playerRadius` (default 8.0u) of `attacker` so neighboring monsters sprint in to surround the player.
    * Returns the array of newly alerted allies (for popping crisp red `!` indicators).
    */
   static alertNearbyAllies(
     hitEnemy: Enemy,
     attacker: Entity,
     allEnemies: readonly Enemy[],
-    hitRadius = 8.5,
-    playerRadius = 6.5,
+    hitRadius = 12.5,
+    playerRadius = 8.0,
   ): Enemy[] {
     const newlyAlerted: Enemy[] = [];
     const hitRadSq = hitRadius * hitRadius;
@@ -518,18 +623,18 @@ export class Enemy extends Entity {
       this.heavySkillCooldown = Math.max(0, this.heavySkillCooldown - dt);
     }
 
-    // Natural aggro & leash radius for expansive 140x140 hunting maps (keeps portal entrances safe!)
-    const aggroRange = this.isBoss ? 17.5 : this.behavior === 'ranged' ? 14.5 : 13.0;
-    const leashRange = this.isBoss ? 34.0 : 30.0;
+    // Proximity aggro (6.0-7.5u for regular mobs so players can watch patrols safely) & clean leash (15-18u)
+    const aggroRange = this.isBoss ? 11.5 : this.behavior === 'ranged' ? 7.5 : 6.8;
+    const leashRange = this.isBoss ? 24.0 : 17.5;
     const distFromHome = this.position.distanceTo(this.spawnOrigin);
 
     let target: Entity | null = null;
     let bestDist = Infinity;
-    if (distFromHome <= leashRange) {
+    if (!world.currentZone.isSafeZone && distFromHome <= leashRange) {
       for (const member of party) {
         if (!member.alive) continue;
         const d = this.position.distanceTo(member.position);
-        const engaged = (this.hp < this.maxHp || this.socialAggroTimer > 0) && d < leashRange * 0.95;
+        const engaged = (this.wasInCombat || this.hp < this.maxHp || this.socialAggroTimer > 0) && d < leashRange * 0.95;
         if (!engaged && d > aggroRange) continue;
         if (d < bestDist) {
           bestDist = d;
@@ -538,76 +643,137 @@ export class Enemy extends Entity {
       }
     }
 
-    // Continuous Social Aggro relay: alerted packmates pull nearby allies within 8.5 world units
+    // Immediate proximity aggro transition: cancel PATROL/IDLE and flag crisp red `!` alert
+    if (target && !this.wasInCombat) {
+      this.wasInCombat = true;
+      this.pendingAggroAlert = true;
+      this.roamState = 'idle';
+      this.aiState = 'chase';
+    }
+
+    // Continuous Social Aggro relay: alerted monsters pull neighboring allies within 12.0 world units
     if (target && !this.isBoss && allEnemies && allEnemies.length > 1) {
-      const socialRadiusSq = 8.5 * 8.5;
+      const socialRadiusSq = 12.0 * 12.0;
       for (const mate of allEnemies) {
         if (mate === this || !mate.alive || mate.isBoss || mate.socialAggroTimer > 3.5) continue;
         const dx = mate.position.x - this.position.x;
         const dz = mate.position.z - this.position.z;
         if (dx * dx + dz * dz <= socialRadiusSq) {
           mate.socialAggroTimer = 10.0;
-          mate.returningHome = false;
         }
       }
     }
 
     if (!target) {
+      this.wasInCombat = false;
+      this.socialAggroTimer = 0;
       this.aiState = 'chase';
       this.hideTelegraphs();
-      const toHome = _tmpDir.subVectors(this.spawnOrigin, this.position);
-      toHome.y = 0;
-      const homeDist = toHome.length();
-      // Hysteresis thresholds prevent rapid idle/walk oscillation near spawn origin
-      if (homeDist > 0.85) {
-        this.returningHome = true;
-      } else if (homeDist < 0.38) {
-        this.returningHome = false;
+
+      const speedMult = this.status.getSpeedMultiplier();
+      const maxTerritoryRadius = this.isBoss ? 5.2 : 7.2;
+
+      // If leashed far outside territory, return home first before resuming independent patrol
+      if (distFromHome > maxTerritoryRadius + 1.2) {
+        this.roamState = 'return';
+      } else if (this.roamState === 'return' && distFromHome <= maxTerritoryRadius * 0.72) {
+        this.roamState = 'idle';
+        this.roamTimer = 1.5 + Math.random() * 2.5;
       }
 
-      if (this.returningHome && homeDist > 0.05) {
-        const speedMult = this.status.getSpeedMultiplier();
-        const walkSpeed = Math.max(2.6, this.moveSpeed * 0.95) * speedMult;
-        this.facingDir.copy(toHome).divideScalar(homeDist);
-        this.velocity.copy(this.facingDir).multiplyScalar(walkSpeed);
-        this.playLocomotionMotion('walk', this.isBoss ? 6 : 8);
-        // Slowly recover HP when returning to home territory out of combat
-        if (homeDist > 6 && this.hp < this.maxHp) {
-          this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.08 * dt);
+      if (this.roamState === 'return') {
+        const toHome = _tmpDir.subVectors(this.spawnOrigin, this.position);
+        toHome.y = 0;
+        const homeDist = toHome.length();
+        if (homeDist > 0.2) {
+          const returnSpeed = Math.max(2.6, this.moveSpeed * 0.92) * speedMult;
+          this.facingDir.copy(toHome).divideScalar(homeDist);
+          this.velocity.copy(this.facingDir).multiplyScalar(returnSpeed);
+          this.playLocomotionMotion('walk', this.isBoss ? 6 : 8);
+          if (this.hp < this.maxHp) {
+            this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.1 * dt);
+          }
+        } else {
+          this.roamState = 'idle';
+          this.roamTimer = 1.5 + Math.random() * 3.0;
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion('idle', 4.5);
         }
-      } else {
-        this.velocity.set(0, 0, 0);
-        this.facingDir.set(0, 0, 1);
-        this.playLocomotionMotion('idle', 4.5);
-      }
+      } else if (this.roamState === 'patrol') {
+        const toWp = _tmpDir.subVectors(this.patrolTarget, this.position);
+        toWp.y = 0;
+        const wpDist = toWp.length();
 
-      // Gentle idle/wander separation keeps packmates at comfortable 2.6u+ breathing room
-      if (allEnemies && allEnemies.length > 1) {
-        let idleSepX = 0;
-        let idleSepZ = 0;
-        for (const other of allEnemies) {
-          if (other === this || !other.alive) continue;
-          const dx = this.position.x - other.position.x;
-          const dz = this.position.z - other.position.z;
-          const minIdleSep = Math.max(2.6, this.radius + other.radius + 1.4);
-          const dSq = dx * dx + dz * dz;
-          if (dSq > 0.0001 && dSq < minIdleSep * minIdleSep) {
-            const d = Math.sqrt(dSq);
-            const push = ((minIdleSep - d) / minIdleSep) * 1.4;
-            idleSepX += (dx / d) * push;
-            idleSepZ += (dz / d) * push;
+        // Check stuck condition (> 1.5s without meaningful progress)
+        this.patrolStuckTimer += dt;
+        const movedSinceCheck = Math.hypot(
+          this.position.x - this.lastPatrolCheckPos.x,
+          this.position.z - this.lastPatrolCheckPos.z,
+        );
+        if (movedSinceCheck >= 0.35) {
+          this.lastPatrolCheckPos.copy(this.position);
+          this.patrolStuckTimer = 0;
+        }
+
+        if (wpDist <= 0.45 || this.patrolStuckTimer > 1.5) {
+          // Arrived at waypoint or blocked -> pause naturally in IDLE for 1.5s-4.5s
+          this.roamState = 'idle';
+          this.roamTimer = 1.5 + Math.random() * 3.0;
+          this.patrolStuckTimer = 0;
+          this.velocity.set(0, 0, 0);
+          this.playLocomotionMotion('idle', 4.5);
+        } else {
+          const patrolSpeed = Math.max(1.1, this.moveSpeed * this.patrolSpeedFactor) * speedMult;
+          this.facingDir.copy(toWp).divideScalar(wpDist);
+          this.velocity.copy(this.facingDir).multiplyScalar(patrolSpeed);
+          this.playLocomotionMotion('walk', this.isBoss ? 5.2 : 6.2);
+          if (this.hp < this.maxHp) {
+            this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.05 * dt);
           }
         }
-        if (idleSepX !== 0 || idleSepZ !== 0) {
-          this.velocity.x += idleSepX;
-          this.velocity.z += idleSepZ;
+      } else {
+        // IDLE pause between randomized patrol legs
+        this.velocity.set(0, 0, 0);
+        this.playLocomotionMotion('idle', 4.5);
+        if (this.hp < this.maxHp) {
+          this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.06 * dt);
+        }
+        this.roamTimer -= dt;
+        if (this.roamTimer <= 0) {
+          if (this.pickRandomPatrolWaypoint(world, allEnemies)) {
+            this.roamState = 'patrol';
+          } else {
+            this.roamTimer = 1.5 + Math.random() * 2.5;
+          }
+        }
+      }
+
+      // Personal-space separation (>= 5.5u) during IDLE & PATROL so roaming monsters stay spread out
+      if (allEnemies && allEnemies.length > 1) {
+        let roamSepX = 0;
+        let roamSepZ = 0;
+        for (const other of allEnemies) {
+          if (other === this || !other.alive || other.wasInCombat) continue;
+          const dx = this.position.x - other.position.x;
+          const dz = this.position.z - other.position.z;
+          const minRoamSep = Math.max(5.8, this.radius + other.radius + 4.5);
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 0.0001 && dSq < minRoamSep * minRoamSep) {
+            const d = Math.sqrt(dSq);
+            const push = ((minRoamSep - d) / minRoamSep) * 3.6;
+            roamSepX += (dx / d) * push;
+            roamSepZ += (dz / d) * push;
+          }
+        }
+        if (roamSepX !== 0 || roamSepZ !== 0) {
+          this.velocity.x += roamSepX;
+          this.velocity.z += roamSepZ;
         }
       }
 
       this.updateBase(dt, camera, world);
       return null;
     }
-    this.returningHome = false;
 
     const toTarget = _tmpDir.subVectors(target.position, this.position);
     toTarget.y = 0;
