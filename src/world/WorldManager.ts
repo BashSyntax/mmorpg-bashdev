@@ -528,6 +528,11 @@ export class WorldManager {
     return 0;
   }
 
+  /** Returns all registered climbable wooden ladders in the active zone. */
+  getLadders(): readonly ActiveLadder[] {
+    return this.ladders;
+  }
+
   /** Finds a climbable wooden ladder within interaction range of `worldPos`, if any. */
   findNearbyLadder(worldPos: THREE.Vector3): NearbyLadderInfo | null {
     for (let i = 0; i < this.ladders.length; i++) {

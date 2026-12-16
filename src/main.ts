@@ -1982,6 +1982,14 @@ class HD2DActionRPG {
           this.hud.showBannerToast(combatStep.toastMessage, 'info', 2.8);
         }
 
+        // Auto-Battle Elevation Ladder Climb trigger (uses exact same climb mechanic & animation as manual [F])
+        if (combatStep?.triggerLadderClimb && !this.player.isClimbing) {
+          this.handleClimbLadder(
+            combatStep.triggerLadderClimb.ladder,
+            combatStep.triggerLadderClimb.direction,
+          );
+        }
+
         // 1. Update Single Player Hero
         const actions = this.player.updatePlayer({
           dt: simDt,
