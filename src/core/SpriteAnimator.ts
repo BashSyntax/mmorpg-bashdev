@@ -179,11 +179,14 @@ export class SpriteAnimator {
 
       const activeMotion = this.getActiveMotion();
       const activeTex = activeMotion.texture;
+      activeTex.repeat.set(1 / activeMotion.cols, 1 / activeMotion.rows);
       if (this.material.map !== activeTex) {
         this.material.map = activeTex;
+        this.material.needsUpdate = true;
       }
       if (this.depthMaterial.map !== activeTex) {
         this.depthMaterial.map = activeTex;
+        this.depthMaterial.needsUpdate = true;
       }
       this.mesh.scale.set(
         (activeMotion.aspect / this.baseAspect) * this.externalScaleX,
@@ -241,7 +244,9 @@ export class SpriteAnimator {
     const u = safeCol / active.cols;
     // WebGL flipY = true, so Row 0 (S, top row) maps to v = 1 - 1/8 = 0.875
     const v = 1 - (safeRow + 1) / active.rows;
+    active.texture.repeat.set(1 / active.cols, 1 / active.rows);
     active.texture.offset.set(u, v);
+    active.texture.updateMatrix();
   }
 
   triggerHitFlash(duration = 0.13): void {
