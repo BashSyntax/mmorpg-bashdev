@@ -87,7 +87,7 @@ export class SettingsModal {
               <button class="sys-seg-btn" id="sys-ctrl-mobile" data-ctrl="mobile" type="button">Mobile</button>
             </div>
             <p class="sys-set-desc">
-              Desktop Keys: <b>WASD</b> Move · <b>Q/E</b> Camera · <b>1–4</b> Skills · <b>LMB</b> Attack (Hold 0.65s = Charge) · <b>Space</b> Dash · <b>V</b> Jump (+ Attack = Air) · <b>5</b> Potion · <b>Z</b> Auto · <b>G</b> Companion · <b>K</b> Skills · <b>B/I</b> Bag · <b>C</b> Hero · <b>J</b> Quests · <b>M</b> Map · <b>F</b> Interact / Climb
+              Desktop Keys: <b>WASD</b> Move · <b>Q/E</b> Camera · <b>1–4</b> Skills · <b>LMB</b> Attack (Hold 0.65s = Charge) · <b>Space</b> Dash · <b>V</b> Jump (+ Attack = Air) · <b>5</b> Potion · <b>Z</b> Auto · <b>K</b> Skills · <b>B/I</b> Bag · <b>C</b> Hero · <b>J</b> Quests · <b>M</b> Map · <b>F</b> Interact / Climb
             </p>
           </section>
 

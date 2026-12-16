@@ -11,9 +11,14 @@ import type { QuestSystem } from '../systems/QuestSystem';
 import type { AutoNavHudState } from '../systems/AutoNavigationSystem';
 import type { WorldManager } from '../world/WorldManager';
 import type { NearbyLadderInfo } from '../world/ElevationSystem';
+import {
+  AUTO_GRID_COLS,
+  AUTO_GRID_MAX_ROWS,
+  AUTO_GRID_SIZE,
+  type AutoSlotEntry,
+} from '../systems/AutoSettings';
 import { getItemDef } from '../systems/Items';
 import type {
-  CompanionSetting,
   ControlModeSetting,
   GraphicsQuality,
   ResolvedControlMode,
@@ -21,7 +26,6 @@ import type {
 import {
   getScaledPassiveEffects,
   getSkillDef,
-  getSkillsForClass,
   MAX_SKILL_LEVEL,
   type PlayerClass,
 } from '../systems/SkillsSystem';
@@ -55,6 +59,15 @@ interface SkillSlotUI {
   cdText: HTMLSpanElement;
 }
 
+interface AutoGridSlotUI {
+  btn: HTMLButtonElement;
+  icon: HTMLElement;
+  plus: HTMLSpanElement;
+  qty: HTMLSpanElement;
+  pct: HTMLSpanElement;
+  cdSweep: HTMLDivElement;
+}
+
 export interface HUDCallbacks {
   onRestart: () => void;
   onToggleMute: () => boolean;
@@ -65,9 +78,11 @@ export interface HUDCallbacks {
   onHotbarJump?: () => void;
   onHotbarUseHpPotion?: () => void;
   onToggleAutoCombat?: () => void;
+  onOpenAutoSlotPicker?: (slotIndex: number) => void;
+  onClearAutoGridSlot?: (slotIndex: number) => void;
+  onSetAutoGridRowCount?: (rowCount: 1 | 2 | 3) => void;
   onOpenAutoSettings: () => void;
   onOpenSettings: () => void;
-  onCycleCompanion?: () => void;
   onOpenQuickSlotConfig: () => void;
   onToggleCharacter: () => void;
   onToggleInventory: () => void;
@@ -154,12 +169,9 @@ export class HUD {
   private readonly bossRespawnChip: HTMLDivElement;
   private readonly bossRespawnText: HTMLSpanElement;
 
-  // Top-Right Control Row (`🗺️ Hide` Minimap Toggle + `☰ Menu` Button & Collapsible Drawer)
-  private readonly mapToggleBtn: HTMLButtonElement;
-  private readonly mapToggleLabelEl: HTMLSpanElement;
+  // Top-Right Mobile `☰ Menu` Drawer & Unified Minimap
   private readonly menuWrap: HTMLDivElement;
   private readonly menuToggleBtn: HTMLButtonElement;
-  private readonly menuDotEl: HTMLSpanElement;
   private readonly menuSpBadgeEl: HTMLSpanElement;
   private readonly menuDrawerEl: HTMLDivElement;
   private readonly menuGoldValEl: HTMLSpanElement;
@@ -169,7 +181,6 @@ export class HUD {
   private readonly menuTimeValEl: HTMLSpanElement;
   private readonly menuControlValEl: HTMLSpanElement;
   private readonly menuGraphicsValEl: HTMLSpanElement;
-  private readonly menuCompanionValEl: HTMLSpanElement;
   private readonly menuFsValEl: HTMLSpanElement;
   private readonly menuMuteBtn: HTMLButtonElement;
   private menuOpen = false;
@@ -179,7 +190,7 @@ export class HUD {
   private readonly toastEl: HTMLDivElement;
   private toastTimer = 0;
 
-  // Bottom PC Combat Action Dock (Skills 1-4 | Dash + Jump | HP Pot + Auto + Companion)
+  // Bottom PC 2-Tier HUD (Top Tier: AUTO + Auto-Skill/Item Toggles | Bottom Tier: Skills 1-4 | Dash+Jump | HP Pot)
   private readonly slotBasicBtn: HTMLButtonElement;
   private readonly slotBasicIcon: HTMLElement;
   private readonly slotBasicName: HTMLSpanElement;
@@ -193,8 +204,14 @@ export class HUD {
   private readonly slotHpPotCdSweep: HTMLDivElement;
   private readonly slotHpPotCdText: HTMLSpanElement;
   private readonly slotAutoBtn: HTMLButtonElement;
-  private readonly slotCompanionBtn: HTMLButtonElement;
-  private readonly slotCompanionTag: HTMLSpanElement;
+  private readonly pcAutoDockEl: HTMLDivElement;
+  private readonly pcAutoCollapseBtn: HTMLButtonElement;
+  private readonly pcAutoRowDecBtn: HTMLButtonElement;
+  private readonly pcAutoRowIncBtn: HTMLButtonElement;
+  private readonly pcAutoRowLabel: HTMLSpanElement;
+  private readonly pcAutoRowEls: HTMLDivElement[];
+  private readonly pcAutoGridSlots: AutoGridSlotUI[];
+  private pcAutoCollapsed = false;
   private readonly pcMenuSkillBadge: HTMLSpanElement;
   private readonly pcMenuQuestBadge: HTMLSpanElement;
 
@@ -324,28 +341,43 @@ export class HUD {
           </div>
         </div>
 
-        <!-- ZONE 3: TOP-RIGHT UTILITY PAIR (QUICK BAG + ☰ MENU) & COLLAPSIBLE MINIMAP -->
+        <!-- ZONE 3: MINIMALIST TOP-RIGHT CLUSTER (PC 5-ICON BAR OR MOBILE 2-BTN + UNIFIED MINIMAP) -->
         <div class="hud-zone-right">
-          <div class="hud-top-right-controls">
+          <!-- PC ONLY: SLIM 5-ICON MICRO BAR TO THE LEFT OF MINIMAP (Bag, Skills, Character, Quests, Settings) -->
+          <div class="hud-pc-menubar kb-only" id="hud-pc-menubar" aria-label="Quick Menu Bar">
+            <button class="pc-menu-btn" id="pc-menu-bag" type="button" title="Bag (B)">
+              ${renderIconHtml('bag', 'pc-menu-icon')}
+              <span class="pc-menu-kbd">B</span>
+            </button>
+            <button class="pc-menu-btn" id="pc-menu-skills" type="button" title="Skills (K)">
+              ${renderIconHtml('arcane_focus', 'pc-menu-icon')}
+              <span class="pc-menu-badge hidden" id="pc-menu-skill-badge">0</span>
+              <span class="pc-menu-kbd">K</span>
+            </button>
+            <button class="pc-menu-btn" id="pc-menu-char" type="button" title="Character (C)">
+              ${renderIconHtml('lion_shield', 'pc-menu-icon')}
+              <span class="pc-menu-kbd">C</span>
+            </button>
+            <button class="pc-menu-btn" id="pc-menu-quests" type="button" title="Quests (J)">
+              ${renderIconHtml('quest_scroll', 'pc-menu-icon')}
+              <span class="pc-menu-badge hidden" id="pc-menu-quest-badge">0</span>
+              <span class="pc-menu-kbd">J</span>
+            </button>
+            <button class="pc-menu-btn" id="pc-menu-settings" type="button" title="Settings">
+              <span class="pc-menu-glyph" aria-hidden="true">⚙️</span>
+            </button>
+          </div>
+
+          <!-- MOBILE ONLY: STRICTLY 2 COMPACT 38×38 BUTTONS (BAG + ☰ MENU WITH UNIFIED BADGE) -->
+          <div class="hud-top-right-controls mobile-only">
             <button
-              class="hud-quick-bag-btn mobile-only"
+              class="hud-quick-bag-btn"
               id="hud-mobile-bag-btn"
               type="button"
               aria-label="Open Bag"
-              title="Open Inventory / Bag"
+              title="Bag"
             >
               ${renderIconHtml('bag', 'hud-quick-bag-icon')}
-            </button>
-
-            <button
-              class="hud-map-toggle kb-only"
-              id="hud-map-toggle"
-              type="button"
-              aria-pressed="false"
-              title="Hide or Show Minimap"
-            >
-              <span class="hud-map-toggle-icon" aria-hidden="true">🗺️</span>
-              <span class="hud-map-toggle-label" id="hud-map-toggle-label">Hide</span>
             </button>
 
             <div class="hud-menu-wrap" id="hud-menu-wrap">
@@ -355,19 +387,17 @@ export class HUD {
                 type="button"
                 aria-haspopup="true"
                 aria-expanded="false"
-                title="Open Game Menu"
+                aria-label="Open Menu"
+                title="Menu"
               >
                 <span class="hud-menu-bars" aria-hidden="true">☰</span>
-                <span class="hud-menu-label">Menu</span>
-                <span class="hud-menu-sp-badge hidden" id="hud-menu-sp-badge" aria-label="Unspent Skill Points">0</span>
-                <span class="hud-menu-dot hidden" id="hud-menu-dot" aria-label="New items or upgrades"></span>
+                <span class="hud-menu-sp-badge hidden" id="hud-menu-sp-badge" aria-label="Notifications">0</span>
               </button>
 
               <div class="hud-menu-drawer hidden" id="hud-menu-drawer" role="menu" aria-label="Game Menu">
                 <button class="hud-drawer-item" id="hud-menu-equip" type="button" role="menuitem">
                   ${renderIconHtml('lion_shield', 'hud-drawer-icon')}
-                  <span class="hud-drawer-text">Equipment &amp; Stats</span>
-                  <kbd class="hud-drawer-kbd kb-only">C</kbd>
+                  <span class="hud-drawer-text">Character &amp; Equip</span>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-bag" type="button" role="menuitem">
@@ -377,27 +407,23 @@ export class HUD {
                     ${renderIconHtml('gold', 'hud-drawer-gold-icon')}
                     <span id="hud-menu-gold-val">0</span>
                   </span>
-                  <kbd class="hud-drawer-kbd kb-only">B</kbd>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-skills" type="button" role="menuitem">
                   ${renderIconHtml('arcane_focus', 'hud-drawer-icon')}
                   <span class="hud-drawer-text">Skills &amp; Loadout</span>
                   <span class="hud-drawer-skill-badge hidden" id="hud-menu-skill-badge" aria-label="Unspent Skill Points">0</span>
-                  <kbd class="hud-drawer-kbd kb-only">K</kbd>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-quests" type="button" role="menuitem">
                   ${renderIconHtml('quest_scroll', 'hud-drawer-icon')}
                   <span class="hud-drawer-text">Quests</span>
                   <span class="hud-drawer-quest-badge hidden" id="hud-menu-quest-badge">0</span>
-                  <kbd class="hud-drawer-kbd kb-only">J</kbd>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-map" type="button" role="menuitem">
                   <span class="hud-drawer-glyph" aria-hidden="true">🗺️</span>
                   <span class="hud-drawer-text">World Map</span>
-                  <kbd class="hud-drawer-kbd kb-only">M</kbd>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-auto-settings" type="button" role="menuitem">
@@ -416,19 +442,12 @@ export class HUD {
                   <span class="hud-drawer-svg phase-day" id="hud-menu-time-icon">${TIME_PHASE_ICONS.day}</span>
                   <span class="hud-drawer-text">Time of Day</span>
                   <span class="hud-drawer-val" id="hud-menu-time-val">Day</span>
-                  <kbd class="hud-drawer-kbd kb-only">T</kbd>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-settings" type="button" role="menuitem">
                   <span class="hud-drawer-glyph" aria-hidden="true">🎛️</span>
                   <span class="hud-drawer-text">Settings &amp; Graphics</span>
                   <span class="hud-drawer-val" id="hud-menu-graphics-val">High</span>
-                </button>
-
-                <button class="hud-drawer-item" id="hud-menu-companion" type="button" role="menuitem">
-                  <span class="hud-drawer-glyph" aria-hidden="true">🛡️</span>
-                  <span class="hud-drawer-text">AI Companion</span>
-                  <span class="hud-drawer-val" id="hud-menu-companion-val">Off</span>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-control" type="button" role="menuitem">
@@ -445,42 +464,13 @@ export class HUD {
 
                 <div class="hud-drawer-footer">
                   <button class="hud-drawer-mini-btn" id="hud-menu-mute" type="button" title="Toggle Sound">🔊 Audio</button>
-                  <button class="hud-drawer-mini-btn" id="hud-menu-restart" type="button" title="Respawn Arena (R)">↻ Respawn</button>
+                  <button class="hud-drawer-mini-btn" id="hud-menu-restart" type="button" title="Respawn Arena">↻ Respawn</button>
                 </div>
               </div>
             </div>
           </div>
 
           <div class="hud-minimap-slot" id="hud-minimap-slot"></div>
-
-          <!-- PC COMPACT MENU BAR BELOW MINIMAP (Bag B, Skills K, Character C, Quests J, Map M, Settings) -->
-          <div class="hud-pc-menubar kb-only" id="hud-pc-menubar" aria-label="Quick Menu Bar">
-            <button class="pc-menu-btn" id="pc-menu-bag" type="button" title="Bag / Inventory (B / I)">
-              ${renderIconHtml('bag', 'pc-menu-icon')}
-              <span class="pc-menu-kbd">B</span>
-            </button>
-            <button class="pc-menu-btn" id="pc-menu-skills" type="button" title="Skills &amp; Loadout (K)">
-              ${renderIconHtml('arcane_focus', 'pc-menu-icon')}
-              <span class="pc-menu-badge hidden" id="pc-menu-skill-badge">0</span>
-              <span class="pc-menu-kbd">K</span>
-            </button>
-            <button class="pc-menu-btn" id="pc-menu-char" type="button" title="Character &amp; Equipment (C)">
-              ${renderIconHtml('lion_shield', 'pc-menu-icon')}
-              <span class="pc-menu-kbd">C</span>
-            </button>
-            <button class="pc-menu-btn" id="pc-menu-quests" type="button" title="Quests (J)">
-              ${renderIconHtml('quest_scroll', 'pc-menu-icon')}
-              <span class="pc-menu-badge hidden" id="pc-menu-quest-badge">0</span>
-              <span class="pc-menu-kbd">J</span>
-            </button>
-            <button class="pc-menu-btn" id="pc-menu-map" type="button" title="World Map (M)">
-              <span class="pc-menu-glyph" aria-hidden="true">🗺️</span>
-              <span class="pc-menu-kbd">M</span>
-            </button>
-            <button class="pc-menu-btn" id="pc-menu-settings" type="button" title="Settings &amp; Graphics">
-              <span class="pc-menu-glyph" aria-hidden="true">⚙️</span>
-            </button>
-          </div>
         </div>
       </header>
 
@@ -508,94 +498,125 @@ export class HUD {
         <button class="autonav-cancel-btn" id="hud-autonav-cancel" type="button" title="Cancel Auto-Navigation (Esc / WASD)">Cancel</button>
       </div>
 
-      <!-- PC MODE: FLOATING NPC PROXIMITY INTERACTION PILL ABOVE HOTBAR -->
-      <button class="hud-npc-prompt kb-only hidden" id="hud-npc-prompt" type="button">
-        <kbd class="npc-prompt-key">F</kbd>
-        <span class="npc-prompt-text">Talk to <b id="hud-npc-prompt-name">Elder Kael</b></span>
-      </button>
+      <!-- BOTTOM CENTER (PC): STRICT 4-TIER FLEXBOX STACK (TIER 4 NPC -> TIER 3 AUTO -> TIER 2 HOTBAR) -->
+      <div class="pc-bottom-stack kb-only" id="pc-bottom-stack">
+        <!-- TIER 4: ORNATE JRPG NPC / LADDER INTERACTION PROMPT (DYNAMICALLY ABOVE AUTO PANEL) -->
+        <button class="hud-npc-prompt kb-only hidden" id="hud-npc-prompt" type="button">
+          <kbd class="npc-prompt-key">F</kbd>
+          <span class="npc-prompt-text">Talk to <b id="hud-npc-prompt-name">Elder Kael</b></span>
+        </button>
 
-      <!-- BOTTOM CENTER (PC): UNIFIED HD-2D MMORPG ACTION DOCK (Skills 1–4 | Dash + Jump | Utility) -->
-      <div class="mmorpg-hotbar" id="hud-hotbar">
-        <button class="hotbar-slot slot-skill" id="slot-skill-0" title="Skill 1 (1 / Right Click)">
-          <span class="slot-mp-cost" id="slot-skill-0-mp"></span>
-          <span class="slot-skill-lvl hidden" id="slot-skill-0-lvl"></span>
-          <span class="pixel-icon slot-pixel-icon" id="slot-skill-0-icon"></span>
-          <span class="slot-label" id="slot-skill-0-name">SKILL 1</span>
-          <span class="slot-key">1</span>
-          <div class="slot-cd-radial hidden" id="slot-skill-0-cd">
-            <span class="slot-cd-text" id="slot-skill-0-cd-text"></span>
+        <!-- TIER 3: SELF-CONTAINED AUTO-BATTLE PANEL (16px CLEARANCE ABOVE MAIN HOTBAR) -->
+        <div class="pc-auto-dock" id="pc-auto-dock" aria-label="Auto-Battle Slot Grid">
+          <div class="pc-auto-anchor">
+            <div class="pc-auto-top-row">
+              <button class="pc-auto-toggle-btn" id="slot-auto" type="button" aria-pressed="false" title="Toggle Auto-Battle (Z)">
+                <span class="pc-auto-pulse-dot" aria-hidden="true"></span>
+                <span class="pc-auto-toggle-text">AUTO</span>
+                <kbd class="pc-auto-kbd">Z</kbd>
+              </button>
+              <button class="pc-auto-collapse-btn" id="pc-auto-collapse-btn" type="button" title="Collapse / Expand Auto Slots" aria-expanded="true">▾</button>
+            </div>
+            <div class="pc-auto-row-ctrl" aria-label="Auto Rows">
+              <button class="pc-row-btn" id="pc-auto-row-dec" type="button" title="Remove Auto Row">−</button>
+              <span class="pc-row-label" id="pc-auto-row-label">1/3</span>
+              <button class="pc-row-btn" id="pc-auto-row-inc" type="button" title="Add Auto Row (max 3)">+</button>
+            </div>
           </div>
-        </button>
 
-        <button class="hotbar-slot slot-skill" id="slot-skill-1" title="Skill 2 (2)">
-          <span class="slot-mp-cost" id="slot-skill-1-mp"></span>
-          <span class="slot-skill-lvl hidden" id="slot-skill-1-lvl"></span>
-          <span class="pixel-icon slot-pixel-icon" id="slot-skill-1-icon"></span>
-          <span class="slot-label" id="slot-skill-1-name">SKILL 2</span>
-          <span class="slot-key">2</span>
-          <div class="slot-cd-radial hidden" id="slot-skill-1-cd">
-            <span class="slot-cd-text" id="slot-skill-1-cd-text"></span>
+          <div class="pc-auto-divider"></div>
+
+          <div class="pc-auto-grid" id="pc-auto-grid">
+            ${Array.from({ length: AUTO_GRID_MAX_ROWS }, (_, r) => `
+              <div class="pc-auto-grid-row${r > 0 ? ' hidden' : ''}" id="pc-auto-row-${r}">
+                ${Array.from({ length: AUTO_GRID_COLS }, (_, c) => {
+                  const idx = r * AUTO_GRID_COLS + c;
+                  return `
+                    <button class="auto-grid-slot is-empty" id="pc-grid-slot-${idx}" type="button" title="Assign Auto Slot (Right-click to clear)">
+                      <span class="auto-grid-plus" id="pc-grid-slot-${idx}-plus">+</span>
+                      <span class="pixel-icon auto-grid-icon hidden" id="pc-grid-slot-${idx}-icon"></span>
+                      <span class="auto-grid-qty hidden" id="pc-grid-slot-${idx}-qty"></span>
+                      <span class="auto-grid-pct hidden" id="pc-grid-slot-${idx}-pct"></span>
+                      <div class="auto-grid-cd hidden" id="pc-grid-slot-${idx}-cd"></div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            `).join('')}
           </div>
-        </button>
+        </div>
 
-        <button class="hotbar-slot slot-skill slot-ult" id="slot-skill-2" title="Ultimate Skill (3)">
-          <span class="slot-mp-cost" id="slot-skill-2-mp"></span>
-          <span class="slot-skill-lvl hidden" id="slot-skill-2-lvl"></span>
-          <span class="pixel-icon slot-pixel-icon" id="slot-skill-2-icon"></span>
-          <span class="slot-label" id="slot-skill-2-name">ULTIMATE</span>
-          <span class="slot-key">3</span>
-          <div class="slot-cd-radial hidden" id="slot-skill-2-cd">
-            <span class="slot-cd-text" id="slot-skill-2-cd-text"></span>
-          </div>
-        </button>
+        <!-- BOTTOM TIER: MAIN ACTION & MOBILITY DOCK (Skills 1–4 | Dash + Jump | HP Potion) -->
+        <div class="mmorpg-hotbar" id="hud-hotbar">
+          <button class="hotbar-slot slot-skill" id="slot-skill-0" title="Skill 1 (1 / Right Click)">
+            <span class="slot-mp-cost" id="slot-skill-0-mp"></span>
+            <span class="slot-skill-lvl hidden" id="slot-skill-0-lvl"></span>
+            <span class="pixel-icon slot-pixel-icon" id="slot-skill-0-icon"></span>
+            <span class="slot-label" id="slot-skill-0-name">SKILL 1</span>
+            <span class="slot-key">1</span>
+            <div class="slot-cd-radial hidden" id="slot-skill-0-cd">
+              <span class="slot-cd-text" id="slot-skill-0-cd-text"></span>
+            </div>
+          </button>
 
-        <button class="hotbar-slot slot-basic" id="slot-basic" title="Weapon Strike (4 / Left Click) · Hold 0.65s = Charge Heavy · Mid-Air = Air Attack">
-          <span class="pixel-icon slot-pixel-icon" id="slot-basic-icon"></span>
-          <span class="slot-label" id="slot-basic-name">STRIKE</span>
-          <span class="slot-key">4</span>
-        </button>
+          <button class="hotbar-slot slot-skill" id="slot-skill-1" title="Skill 2 (2)">
+            <span class="slot-mp-cost" id="slot-skill-1-mp"></span>
+            <span class="slot-skill-lvl hidden" id="slot-skill-1-lvl"></span>
+            <span class="pixel-icon slot-pixel-icon" id="slot-skill-1-icon"></span>
+            <span class="slot-label" id="slot-skill-1-name">SKILL 2</span>
+            <span class="slot-key">2</span>
+            <div class="slot-cd-radial hidden" id="slot-skill-1-cd">
+              <span class="slot-cd-text" id="slot-skill-1-cd-text"></span>
+            </div>
+          </button>
 
-        <div class="hotbar-divider"></div>
+          <button class="hotbar-slot slot-skill slot-ult" id="slot-skill-2" title="Ultimate Skill (3)">
+            <span class="slot-mp-cost" id="slot-skill-2-mp"></span>
+            <span class="slot-skill-lvl hidden" id="slot-skill-2-lvl"></span>
+            <span class="pixel-icon slot-pixel-icon" id="slot-skill-2-icon"></span>
+            <span class="slot-label" id="slot-skill-2-name">ULTIMATE</span>
+            <span class="slot-key">3</span>
+            <div class="slot-cd-radial hidden" id="slot-skill-2-cd">
+              <span class="slot-cd-text" id="slot-skill-2-cd-text"></span>
+            </div>
+          </button>
 
-        <!-- MOBILITY PAIR: DASH (SPACE) + JUMP (V) -->
-        <button class="hotbar-slot slot-dash" id="slot-dash" title="Dash / Dodge (Space)">
-          ${renderIconHtml('dash', 'slot-pixel-icon')}
-          <span class="slot-label">DASH</span>
-          <span class="slot-key slot-key-wide">SPACE</span>
-          <div class="slot-cd-radial hidden" id="slot-dash-cd">
-            <span class="slot-cd-text" id="slot-dash-cd-text"></span>
-          </div>
-        </button>
+          <button class="hotbar-slot slot-basic" id="slot-basic" title="Weapon Strike (4 / Left Click) · Hold 0.65s = Charge Heavy · Mid-Air = Air Attack">
+            <span class="pixel-icon slot-pixel-icon" id="slot-basic-icon"></span>
+            <span class="slot-label" id="slot-basic-name">STRIKE</span>
+            <span class="slot-key">4</span>
+          </button>
 
-        <button class="hotbar-slot slot-jump" id="slot-jump" title="Jump (V) · Press Attack mid-air for Air Attack">
-          <span class="slot-glyph-icon" aria-hidden="true">⤴</span>
-          <span class="slot-label">JUMP</span>
-          <span class="slot-key">V</span>
-        </button>
+          <div class="hotbar-divider"></div>
 
-        <div class="hotbar-divider"></div>
+          <!-- MOBILITY PAIR: DASH (SPACE) + JUMP (V) -->
+          <button class="hotbar-slot slot-dash" id="slot-dash" title="Dash / Dodge (Space)">
+            ${renderIconHtml('dash', 'slot-pixel-icon')}
+            <span class="slot-label">DASH</span>
+            <span class="slot-key slot-key-wide">SPACE</span>
+            <div class="slot-cd-radial hidden" id="slot-dash-cd">
+              <span class="slot-cd-text" id="slot-dash-cd-text"></span>
+            </div>
+          </button>
 
-        <!-- COMBAT UTILITY SLOTS (42×42): HP POTION, AUTO-BATTLE, COMPANION -->
-        <button class="hotbar-slot hotbar-util-slot slot-hp-pot" id="slot-hp-pot" title="Drink HP Potion (5 / H)">
-          ${renderIconHtml('potion_hp', 'slot-pixel-icon')}
-          <span class="slot-stack-count" id="slot-hp-pot-count">0</span>
-          <span class="slot-key">5</span>
-          <div class="slot-cd-radial hidden" id="slot-hp-pot-cd">
-            <span class="slot-cd-text" id="slot-hp-pot-cd-text"></span>
-          </div>
-        </button>
+          <button class="hotbar-slot slot-jump" id="slot-jump" title="Jump (V) · Press Attack mid-air for Air Attack">
+            <span class="slot-glyph-icon" aria-hidden="true">⤴</span>
+            <span class="slot-label">JUMP</span>
+            <span class="slot-key">V</span>
+          </button>
 
-        <button class="hotbar-slot hotbar-util-slot slot-auto" id="slot-auto" type="button" title="Toggle Auto-Battle (Z)">
-          <span class="slot-glyph-icon" aria-hidden="true">⚔️</span>
-          <span class="slot-label">AUTO</span>
-          <span class="slot-key">Z</span>
-        </button>
+          <div class="hotbar-divider"></div>
 
-        <button class="hotbar-slot hotbar-util-slot slot-companion" id="slot-companion" type="button" title="Toggle AI Companion (G)">
-          <span class="slot-glyph-icon" aria-hidden="true">🛡️</span>
-          <span class="slot-label" id="slot-companion-tag">ALLY</span>
-          <span class="slot-key">G</span>
-        </button>
+          <!-- QUICK-USE HP POTION (5) -->
+          <button class="hotbar-slot hotbar-pot-slot slot-hp-pot" id="slot-hp-pot" title="Drink HP Potion (5 / H)">
+            ${renderIconHtml('potion_hp', 'slot-pixel-icon')}
+            <span class="slot-stack-count" id="slot-hp-pot-count">0</span>
+            <span class="slot-key">5</span>
+            <div class="slot-cd-radial hidden" id="slot-hp-pot-cd">
+              <span class="slot-cd-text" id="slot-hp-pot-cd-text"></span>
+            </div>
+          </button>
+        </div>
       </div>
 
       <!-- FULL-WIDTH BOTTOM EXP PROGRESS BAR -->
@@ -628,9 +649,6 @@ export class HUD {
     this.recallFillEl = this.root.querySelector('#hud-recall-fill')!;
     this.recallTextEl = this.root.querySelector('#hud-recall-text')!;
 
-    this.mapToggleBtn = this.root.querySelector('#hud-map-toggle')!;
-    this.mapToggleLabelEl = this.root.querySelector('#hud-map-toggle-label')!;
-
     const minimapSlot = this.root.querySelector<HTMLElement>('#hud-minimap-slot')!;
     this.minimap = new Minimap(
       minimapSlot,
@@ -641,17 +659,7 @@ export class HUD {
       () => {
         callbacks.onResetCamera();
       },
-      (hidden) => {
-        this.syncMapToggleButton(hidden);
-      },
     );
-    this.syncMapToggleButton(this.minimap.isHidden());
-
-    this.mapToggleBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.closeMenu();
-      this.minimap.toggleHidden();
-    });
 
     this.playerFrame = this.root.querySelector('#hud-player-frame')!;
     this.avatarCanvas = this.root.querySelector('#hud-player-avatar')!;
@@ -689,7 +697,6 @@ export class HUD {
 
     this.menuWrap = this.root.querySelector('#hud-menu-wrap')!;
     this.menuToggleBtn = this.root.querySelector('#hud-menu-toggle')!;
-    this.menuDotEl = this.root.querySelector('#hud-menu-dot')!;
     this.menuSpBadgeEl = this.root.querySelector('#hud-menu-sp-badge')!;
     this.menuDrawerEl = this.root.querySelector('#hud-menu-drawer')!;
     this.menuGoldValEl = this.root.querySelector('#hud-menu-gold-val')!;
@@ -699,7 +706,6 @@ export class HUD {
     this.menuTimeValEl = this.root.querySelector('#hud-menu-time-val')!;
     this.menuControlValEl = this.root.querySelector('#hud-menu-control-val')!;
     this.menuGraphicsValEl = this.root.querySelector('#hud-menu-graphics-val')!;
-    this.menuCompanionValEl = this.root.querySelector('#hud-menu-companion-val')!;
     this.menuFsValEl = this.root.querySelector('#hud-menu-fs-val')!;
     this.menuMuteBtn = this.root.querySelector('#hud-menu-mute')!;
 
@@ -727,8 +733,22 @@ export class HUD {
     this.slotHpPotCdSweep = this.root.querySelector('#slot-hp-pot-cd')!;
     this.slotHpPotCdText = this.root.querySelector('#slot-hp-pot-cd-text')!;
     this.slotAutoBtn = this.root.querySelector('#slot-auto')!;
-    this.slotCompanionBtn = this.root.querySelector('#slot-companion')!;
-    this.slotCompanionTag = this.root.querySelector('#slot-companion-tag')!;
+    this.pcAutoDockEl = this.root.querySelector('#pc-auto-dock')!;
+    this.pcAutoCollapseBtn = this.root.querySelector('#pc-auto-collapse-btn')!;
+    this.pcAutoRowDecBtn = this.root.querySelector('#pc-auto-row-dec')!;
+    this.pcAutoRowIncBtn = this.root.querySelector('#pc-auto-row-inc')!;
+    this.pcAutoRowLabel = this.root.querySelector('#pc-auto-row-label')!;
+    this.pcAutoRowEls = Array.from({ length: AUTO_GRID_MAX_ROWS }, (_, r) =>
+      this.root.querySelector<HTMLDivElement>(`#pc-auto-row-${r}`)!,
+    );
+    this.pcAutoGridSlots = Array.from({ length: AUTO_GRID_SIZE }, (_, idx) => ({
+      btn: this.root.querySelector<HTMLButtonElement>(`#pc-grid-slot-${idx}`)!,
+      icon: this.root.querySelector<HTMLElement>(`#pc-grid-slot-${idx}-icon`)!,
+      plus: this.root.querySelector<HTMLSpanElement>(`#pc-grid-slot-${idx}-plus`)!,
+      qty: this.root.querySelector<HTMLSpanElement>(`#pc-grid-slot-${idx}-qty`)!,
+      pct: this.root.querySelector<HTMLSpanElement>(`#pc-grid-slot-${idx}-pct`)!,
+      cdSweep: this.root.querySelector<HTMLDivElement>(`#pc-grid-slot-${idx}-cd`)!,
+    }));
     this.pcMenuSkillBadge = this.root.querySelector('#pc-menu-skill-badge')!;
     this.pcMenuQuestBadge = this.root.querySelector('#pc-menu-quest-badge')!;
 
@@ -846,11 +866,6 @@ export class HUD {
       callbacks.onOpenSettings();
     });
 
-    this.root.querySelector('#hud-menu-companion')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      callbacks.onCycleCompanion?.();
-    });
-
     this.root.querySelector('#hud-menu-control')!.addEventListener('click', (e) => {
       e.stopPropagation();
       const idx = CONTROL_MODE_CYCLE.indexOf(this.currentControlSetting);
@@ -886,7 +901,35 @@ export class HUD {
     this.slotJumpBtn.addEventListener('click', () => callbacks.onHotbarJump?.());
     this.slotHpPotBtn.addEventListener('click', () => callbacks.onHotbarUseHpPotion?.());
     this.slotAutoBtn.addEventListener('click', () => callbacks.onToggleAutoCombat?.());
-    this.slotCompanionBtn.addEventListener('click', () => callbacks.onCycleCompanion?.());
+    this.pcAutoCollapseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.pcAutoCollapsed = !this.pcAutoCollapsed;
+      this.pcAutoDockEl.classList.toggle('is-collapsed', this.pcAutoCollapsed);
+      this.pcAutoCollapseBtn.textContent = this.pcAutoCollapsed ? '▴' : '▾';
+      this.pcAutoCollapseBtn.setAttribute('aria-expanded', this.pcAutoCollapsed ? 'false' : 'true');
+    });
+    this.pcAutoRowDecBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cur = Number(this.pcAutoRowLabel.dataset.rows ?? '1');
+      if (cur > 1) callbacks.onSetAutoGridRowCount?.((cur - 1) as 1 | 2 | 3);
+    });
+    this.pcAutoRowIncBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cur = Number(this.pcAutoRowLabel.dataset.rows ?? '1');
+      if (cur < AUTO_GRID_MAX_ROWS) callbacks.onSetAutoGridRowCount?.((cur + 1) as 1 | 2 | 3);
+    });
+    for (let idx = 0; idx < AUTO_GRID_SIZE; idx++) {
+      const slotBtn = this.pcAutoGridSlots[idx].btn;
+      slotBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onOpenAutoSlotPicker?.(idx);
+      });
+      slotBtn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        callbacks.onClearAutoGridSlot?.(idx);
+      });
+    }
 
     // Mobile quick Bag icon & PC compact menu bar
     this.root.querySelector('#hud-mobile-bag-btn')?.addEventListener('click', (e) => {
@@ -924,13 +967,6 @@ export class HUD {
       this.closeMenu();
       callbacks.onOpenSettings();
     });
-  }
-
-  private syncMapToggleButton(hidden: boolean): void {
-    this.mapToggleBtn.classList.toggle('is-map-hidden', hidden);
-    this.mapToggleBtn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
-    this.mapToggleBtn.title = hidden ? 'Show Minimap' : 'Hide Minimap';
-    this.mapToggleLabelEl.textContent = hidden ? 'Show' : 'Hide';
   }
 
   get isMenuOpen(): boolean {
@@ -974,16 +1010,6 @@ export class HUD {
   updateGraphicsQuality(quality: GraphicsQuality): void {
     this.menuGraphicsValEl.textContent =
       quality === 'high' ? 'High' : quality === 'medium' ? 'Med' : 'Low';
-  }
-
-  updateCompanionMode(mode: CompanionSetting): void {
-    this.menuCompanionValEl.textContent =
-      mode === 'cleric' ? 'Cleric' : mode === 'knight' ? 'Knight' : 'Off';
-    const active = mode !== 'off';
-    this.slotCompanionBtn.classList.toggle('is-active', active);
-    this.slotCompanionTag.textContent =
-      mode === 'cleric' ? 'CLERIC' : mode === 'knight' ? 'KNIGHT' : 'ALLY';
-    this.slotCompanionBtn.title = `AI Companion: ${mode === 'cleric' ? 'Cleric Lyra' : mode === 'knight' ? 'Vanguard Cedric' : 'Off'} (G)`;
   }
 
   updateAutoCombatState(active: boolean): void {
@@ -1231,46 +1257,31 @@ export class HUD {
         }
       }
 
-      // Notification dot on `☰ Menu` if player has an equippable upgrade in bag, unslotted skill, or claimable quest
-      const hasGearUpgrade = progression.inventory.some((s) =>
-        progression.isUpgradeForCurrentHero(s.itemId, s.enhanceLevel ?? 0),
-      );
+      // Unified notification counts (unspent SP + claimable quests)
       const readyQuests = quests ? quests.getReadyQuestCount() : 0;
+      const ch = progression.character;
+      const unspentSkillPoints = ch ? ch.skillPoints : 0;
+      const totalMobileAlerts = unspentSkillPoints + readyQuests;
+
       if (readyQuests > 0) {
-        this.menuQuestBadgeEl.textContent = `${readyQuests}`;
+        this.menuQuestBadgeEl.textContent = readyQuests > 9 ? '9+' : `${readyQuests}`;
         this.menuQuestBadgeEl.classList.remove('hidden');
       } else {
         this.menuQuestBadgeEl.classList.add('hidden');
       }
-      const ch = progression.character;
-      const unspentSkillPoints = ch ? ch.skillPoints : 0;
       if (unspentSkillPoints > 0) {
-        this.menuSkillBadgeEl.textContent = `${unspentSkillPoints}`;
+        this.menuSkillBadgeEl.textContent = unspentSkillPoints > 9 ? '9+' : `${unspentSkillPoints}`;
         this.menuSkillBadgeEl.classList.remove('hidden');
-        this.menuSpBadgeEl.textContent = `${unspentSkillPoints}`;
-        this.menuSpBadgeEl.classList.remove('hidden');
       } else {
         this.menuSkillBadgeEl.classList.add('hidden');
+      }
+      if (totalMobileAlerts > 0) {
+        this.menuSpBadgeEl.textContent = totalMobileAlerts > 9 ? '9+' : `${totalMobileAlerts}`;
+        this.menuSpBadgeEl.classList.remove('hidden');
+      } else {
         this.menuSpBadgeEl.classList.add('hidden');
       }
 
-      let hasUnslottedSkill = false;
-      if (ch) {
-        const learned = getSkillsForClass(ch.role).filter(
-          (s) => ch.level >= s.unlockLevel && progression.getSkillLevel(s.id) >= 1,
-        );
-        const hasOpenActive =
-          ch.activeSlots.includes(null) &&
-          learned.some((s) => s.kind === 'active' && !ch.activeSlots.includes(s.id));
-        const hasOpenPassive =
-          ch.passiveSlots.includes(null) &&
-          learned.some((s) => s.kind === 'passive' && !ch.passiveSlots.includes(s.id));
-        hasUnslottedSkill = hasOpenActive || hasOpenPassive;
-      }
-      this.menuDotEl.classList.toggle(
-        'hidden',
-        unspentSkillPoints > 0 || !(hasGearUpgrade || hasUnslottedSkill || readyQuests > 0),
-      );
       this.pcMenuSkillBadge.textContent = unspentSkillPoints > 9 ? '9+' : `${unspentSkillPoints}`;
       this.pcMenuSkillBadge.classList.toggle('hidden', unspentSkillPoints <= 0);
       this.pcMenuQuestBadge.textContent = readyQuests > 9 ? '9+' : `${readyQuests}`;
@@ -1409,6 +1420,91 @@ export class HUD {
         this.slotHpPotCdText.textContent = `${player.hpPotionCooldown.toFixed(1)}`;
       } else {
         this.slotHpPotCdSweep.classList.add('hidden');
+      }
+
+      // Sync Top-Tier PC 5×(1..3) Auto-Slot Grid
+      const grid = progression.getAutoSettings().autoGrid;
+      this.pcAutoRowLabel.textContent = `${grid.rowCount}/${AUTO_GRID_MAX_ROWS}`;
+      this.pcAutoRowLabel.dataset.rows = `${grid.rowCount}`;
+      this.pcAutoRowDecBtn.disabled = grid.rowCount <= 1;
+      this.pcAutoRowIncBtn.disabled = grid.rowCount >= AUTO_GRID_MAX_ROWS;
+      for (let r = 0; r < AUTO_GRID_MAX_ROWS; r++) {
+        this.pcAutoRowEls[r].classList.toggle('hidden', r >= grid.rowCount);
+      }
+
+      const qtyByItem = new Map<string, number>();
+      for (const stack of progression.inventory) {
+        qtyByItem.set(stack.itemId, (qtyByItem.get(stack.itemId) ?? 0) + stack.quantity);
+      }
+      const basicIconId = equippedWeapon?.iconId ?? `basic_${player.role}`;
+      const visibleCount = grid.rowCount * AUTO_GRID_COLS;
+      for (let idx = 0; idx < visibleCount; idx++) {
+        const ui = this.pcAutoGridSlots[idx];
+        const entry: AutoSlotEntry | null = grid.slots[idx] ?? null;
+        if (!entry) {
+          ui.btn.className = 'auto-grid-slot is-empty';
+          ui.btn.title = 'Assign Auto Slot';
+          ui.plus.classList.remove('hidden');
+          ui.icon.classList.add('hidden');
+          ui.qty.classList.add('hidden');
+          ui.pct.classList.add('hidden');
+          ui.cdSweep.classList.add('hidden');
+          continue;
+        }
+        ui.plus.classList.add('hidden');
+        ui.icon.classList.remove('hidden');
+
+        if (entry.type === 'basic_attack') {
+          ui.btn.className = 'auto-grid-slot is-basic';
+          ui.btn.title = 'Basic Attack (Click to edit · Right-click to clear)';
+          applyIconToElement(ui.icon, basicIconId);
+          ui.qty.classList.add('hidden');
+          ui.pct.textContent = 'ATK';
+          ui.pct.className = 'auto-grid-pct pct-basic';
+          ui.cdSweep.classList.add('hidden');
+        } else if (entry.type === 'skill') {
+          const sk = getSkillDef(entry.skillId);
+          const learned = sk ? player.isSkillLearned(sk.id) : false;
+          const activeSlotIdx = sk ? player.activeSlots.indexOf(sk.id) : -1;
+          const cdRemain = activeSlotIdx >= 0 ? player.skillCooldowns[activeSlotIdx] : 0;
+          const cdMax = activeSlotIdx >= 0 ? Math.max(0.1, player.skillMaxCooldowns[activeSlotIdx]) : 1;
+          const noMp = sk ? player.mp < sk.mpCost : false;
+          ui.btn.className = `auto-grid-slot is-skill${!learned ? ' is-locked' : ''}${noMp ? ' is-no-mp' : ''}`;
+          ui.btn.title = `${sk?.name ?? 'Skill'} (Click to edit · Right-click to clear)`;
+          if (sk) applyIconToElement(ui.icon, sk.iconId);
+          ui.qty.classList.add('hidden');
+          ui.pct.classList.add('hidden');
+          if (cdRemain > 0) {
+            const deg = Math.min(360, (cdRemain / cdMax) * 360);
+            ui.cdSweep.classList.remove('hidden');
+            ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.8) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          } else {
+            ui.cdSweep.classList.add('hidden');
+          }
+        } else {
+          const def = getItemDef(entry.itemId);
+          const qty = qtyByItem.get(entry.itemId) ?? 0;
+          const isFp = entry.resourceType === 'fp';
+          const cdRemain = isFp ? player.mpPotionCooldown : player.hpPotionCooldown;
+          ui.btn.className = `auto-grid-slot is-item${qty <= 0 ? ' is-zero-qty' : ''}`;
+          ui.btn.title = `${def?.name ?? 'Item'}${entry.thresholdPct ? ` (≤${entry.thresholdPct}%)` : ''} · Click to edit · Right-click to clear`;
+          if (def) applyIconToElement(ui.icon, def.iconId);
+          ui.qty.textContent = `×${qty}`;
+          ui.qty.classList.remove('hidden');
+          if (entry.resourceType && entry.thresholdPct) {
+            ui.pct.textContent = `${entry.thresholdPct}%`;
+            ui.pct.className = `auto-grid-pct ${isFp ? 'pct-fp' : 'pct-hp'}`;
+          } else {
+            ui.pct.classList.add('hidden');
+          }
+          if (cdRemain > 0) {
+            const deg = Math.min(360, (cdRemain / 4.5) * 360);
+            ui.cdSweep.classList.remove('hidden');
+            ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.8) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          } else {
+            ui.cdSweep.classList.add('hidden');
+          }
+        }
       }
 
       // Menu Gold Counter
@@ -1700,11 +1796,12 @@ export class HUD {
     const tracked = quests.getTrackedQuest();
     const elderState = quests.getElderMarkerState();
 
+    const isMobile = this.root.classList.contains('mode-mobile');
     const sig = tracked
-      ? `${tracked.def.id}|${tracked.state.status}|${tracked.def.objectives
+      ? `${isMobile ? 'm' : 'p'}|${tracked.def.id}|${tracked.state.status}|${tracked.def.objectives
           .map((o) => `${o.id}:${tracked.state.progress[o.id] ?? 0}`)
           .join(',')}`
-      : `none|${elderState}`;
+      : `${isMobile ? 'm' : 'p'}|none|${elderState}`;
 
     if (sig === this.lastQuestTrackerSig) return;
     this.lastQuestTrackerSig = sig;
@@ -1749,9 +1846,12 @@ export class HUD {
         .map((obj) => {
           const cur = state.progress[obj.id] ?? 0;
           const done = cur >= obj.target;
+          const labelText = isMobile
+            ? obj.label.replace(/\s*\[[A-Z0-9]+\]/g, '')
+            : obj.label;
           return `
             <div class="hud-qt-obj ${done ? 'is-done' : ''}">
-              <span class="hud-qt-obj-name">${done ? '✓ ' : '· '}${obj.label}</span>
+              <span class="hud-qt-obj-name">${done ? '✓ ' : '· '}${labelText}</span>
               <span class="hud-qt-obj-val">${cur}/${obj.target}</span>
             </div>
           `;

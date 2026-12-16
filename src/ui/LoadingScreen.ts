@@ -1,5 +1,5 @@
 const GAMEPLAY_TIPS: readonly string[] = [
-  'Tip: Press [V] anytime to customize your 3 Active Skills and 2 Passive Skills!',
+  'Tip: Press [K] anytime to customize your 3 Active Skills and 2 Passive Skills!',
   'Tip: Defeat the Horned Orc Boss for rare weapons and Orc Horn Plate drops.',
   'Tip: Break an enemy guard gauge to unleash a free FINISH! execution with [K].',
   'Tip: Open your Bag [I] or Character [C] to equip gear and boost ATK and DEF.',

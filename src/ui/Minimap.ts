@@ -26,9 +26,8 @@ export interface MinimapBossInfo {
  */
 export class Minimap {
   public readonly root: HTMLDivElement;
-  private readonly expandedWrap: HTMLDivElement;
-  private readonly collapsedPill: HTMLButtonElement;
-  private readonly collapsedZoneEl: HTMLSpanElement;
+  private readonly frameEl: HTMLDivElement;
+  private readonly collapseBtn: HTMLButtonElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly zoneNameEl: HTMLSpanElement;
@@ -50,66 +49,71 @@ export class Minimap {
     this.root.className = 'hud-minimap-wrap';
     this.root.id = 'hud-minimap';
     this.root.innerHTML = `
-      <div class="hud-minimap-expanded" id="hud-minimap-expanded">
-        <div
-          class="hud-minimap-frame"
-          id="hud-minimap-btn"
-          role="button"
-          tabindex="0"
-          title="Open Full World Map (M)"
-          aria-label="Open Full World Map (M)"
-        >
-          <canvas class="hud-minimap-canvas" id="hud-minimap-canvas" width="144" height="144"></canvas>
-          <button
-            class="hud-cam-reset-btn"
-            id="hud-cam-reset-btn"
-            type="button"
-            title="Reset 360° Camera View"
-            aria-label="Reset Camera View"
-          >↺</button>
-          <span class="minimap-compass-n" aria-hidden="true">N</span>
-          <span class="minimap-expand-icon" aria-hidden="true">⤢</span>
-        </div>
-        <div class="hud-minimap-meta" title="Current Zone">
+      <div class="minimap-card-header" id="minimap-card-header">
+        <div class="minimap-header-meta" title="Current Zone">
           <span class="minimap-zone-name" id="minimap-zone-name">Aetheria Town</span>
-          <span class="minimap-zone-sep" aria-hidden="true">·</span>
-          <span class="minimap-zone-lvl" id="minimap-zone-lvl">Safe Zone</span>
+          <span class="minimap-zone-lvl" id="minimap-zone-lvl">Safe</span>
         </div>
+        <button
+          class="minimap-collapse-btn"
+          id="minimap-collapse-btn"
+          type="button"
+          title="Collapse Minimap"
+          aria-label="Collapse or Expand Minimap"
+        >−</button>
       </div>
-      <button
-        class="hud-minimap-collapsed-pill"
-        id="hud-minimap-collapsed-pill"
-        type="button"
-        title="Show Minimap"
-        aria-label="Show Minimap"
+      <div
+        class="hud-minimap-frame"
+        id="hud-minimap-btn"
+        role="button"
+        tabindex="0"
+        title="World Map (M)"
+        aria-label="Open Full World Map (M)"
       >
-        <span class="minimap-pill-icon" aria-hidden="true">🗺️</span>
-        <span class="minimap-pill-name" id="minimap-pill-name">Aetheria Town</span>
-        <span class="minimap-pill-caret" aria-hidden="true">▸</span>
-      </button>
+        <canvas class="hud-minimap-canvas" id="hud-minimap-canvas" width="172" height="154"></canvas>
+        <button
+          class="hud-cam-reset-btn"
+          id="hud-cam-reset-btn"
+          type="button"
+          title="Reset Camera"
+          aria-label="Reset Camera View"
+        >↺</button>
+        <span class="minimap-compass-n" aria-hidden="true">N</span>
+        <button
+          class="minimap-expand-icon"
+          id="minimap-expand-btn"
+          type="button"
+          title="World Map (M)"
+          aria-label="Open World Map"
+        >⤢</button>
+      </div>
     `;
 
     parent.appendChild(this.root);
 
-    this.expandedWrap = this.root.querySelector('#hud-minimap-expanded')!;
-    this.collapsedPill = this.root.querySelector('#hud-minimap-collapsed-pill')!;
-    this.collapsedZoneEl = this.root.querySelector('#minimap-pill-name')!;
+    this.frameEl = this.root.querySelector('#hud-minimap-btn')!;
+    this.collapseBtn = this.root.querySelector('#minimap-collapse-btn')!;
     this.canvas = this.root.querySelector('#hud-minimap-canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
     this.zoneNameEl = this.root.querySelector('#minimap-zone-name')!;
     this.zoneLvlEl = this.root.querySelector('#minimap-zone-lvl')!;
 
-    const frameEl = this.root.querySelector<HTMLElement>('#hud-minimap-btn')!;
-    frameEl.addEventListener('click', (e) => {
+    this.frameEl.addEventListener('click', (e) => {
       e.stopPropagation();
       onExpandClick();
     });
-    frameEl.addEventListener('keydown', (e) => {
+    this.frameEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
         onExpandClick();
       }
+    });
+
+    const expandBtn = this.root.querySelector<HTMLButtonElement>('#minimap-expand-btn')!;
+    expandBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onExpandClick();
     });
 
     const resetBtn = this.root.querySelector<HTMLButtonElement>('#hud-cam-reset-btn')!;
@@ -122,9 +126,9 @@ export class Minimap {
       resetBtn.classList.add('hidden');
     }
 
-    this.collapsedPill.addEventListener('click', (e) => {
+    this.collapseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.setHidden(false);
+      this.toggleHidden();
     });
 
     this.applyHiddenState(false);
@@ -148,8 +152,9 @@ export class Minimap {
 
   private applyHiddenState(notify: boolean): void {
     this.root.classList.toggle('is-collapsed', this.hiddenState);
-    this.expandedWrap.setAttribute('aria-hidden', this.hiddenState ? 'true' : 'false');
-    this.collapsedPill.setAttribute('aria-hidden', this.hiddenState ? 'false' : 'true');
+    this.frameEl.setAttribute('aria-hidden', this.hiddenState ? 'true' : 'false');
+    this.collapseBtn.textContent = this.hiddenState ? '+' : '−';
+    this.collapseBtn.title = this.hiddenState ? 'Expand Minimap' : 'Collapse Minimap';
     if (notify) {
       this.onHiddenChange?.(this.hiddenState);
     }
@@ -185,8 +190,10 @@ export class Minimap {
     if (this.lastZoneKey !== zone.key) {
       this.lastZoneKey = zone.key;
       this.zoneNameEl.textContent = zone.name;
-      this.collapsedZoneEl.textContent = zone.name;
-      this.zoneLvlEl.textContent = zone.levelRange;
+      const compactLvl = zone.isSafeZone
+        ? 'Safe'
+        : zone.levelRange.replace(/^Lv\.?\s*/i, '');
+      this.zoneLvlEl.textContent = compactLvl;
       this.zoneLvlEl.className = `minimap-zone-lvl ${
         zone.isSafeZone ? 'lvl-safe' : zone.hasBoss ? 'lvl-boss' : 'lvl-hunt'
       }`;

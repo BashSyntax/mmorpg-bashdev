@@ -266,11 +266,6 @@ export class InputManager {
     return this.wasPressed('Digit5') || this.wasPressed('KeyH');
   }
 
-  /** Companion Toggle shortcut: G */
-  consumeCompanionToggle(): boolean {
-    return this.wasPressed('KeyG');
-  }
-
   triggerVirtualDash(): void {
     this.virtualDashPressed = true;
   }

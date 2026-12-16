@@ -9,7 +9,11 @@ import {
   type NavPoint2D,
 } from './AutoNavigationSystem';
 import type { LootSystem } from './LootSystem';
-import type { AutoSettingsConfig } from './AutoSettings';
+import {
+  getActiveAutoSlots,
+  type AutoSettingsConfig,
+  type AutoSlotEntry,
+} from './AutoSettings';
 import { getSkillDef } from './SkillsSystem';
 import { ZONE_ROSTERS } from './SpawnerSystem';
 
@@ -281,6 +285,18 @@ export class AutoCombatSystem {
     const allowSkills = autoSettings?.autoUseSkills ?? true;
     const allowLoot = autoSettings?.autoLoot ?? true;
     const allowRetaliate = autoSettings?.autoRetaliate ?? true;
+    const activeAutoSlots: ReadonlyArray<AutoSlotEntry | null> = autoSettings?.autoGrid
+      ? getActiveAutoSlots(autoSettings.autoGrid)
+      : [{ type: 'basic_attack' }];
+
+    const hasBasicAttackSlotted = activeAutoSlots.some((s) => s?.type === 'basic_attack');
+    const slottedSkillIds: string[] = [];
+    for (const s of activeAutoSlots) {
+      if (s?.type === 'skill') slottedSkillIds.push(s.skillId);
+    }
+    const hasAnySlottedLearnedSkill =
+      allowSkills && slottedSkillIds.some((id) => player.isSkillLearned(id));
+    const hasAnyCombatAction = hasBasicAttackSlotted || hasAnySlottedLearnedSkill;
 
     this.pruneDeadAttackers(enemies);
 
@@ -297,8 +313,13 @@ export class AutoCombatSystem {
       }
     }
 
-    // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60% (works during combat & looting)
-    if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
+    // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60% ONLY if slotted in Auto Grid
+    if (
+      allowSkills &&
+      player.role === 'support' &&
+      player.hp / Math.max(1, player.maxHp) < 0.6 &&
+      slottedSkillIds.includes('sacred_heal')
+    ) {
       const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
       if (healSlot !== null) {
         return {
@@ -309,6 +330,14 @@ export class AutoCombatSystem {
           triggerSkillSlot: healSlot,
         };
       }
+    }
+
+    // Edge Case: Only potions/items slotted (zero Basic Attack & zero learned skills) → never charge into monsters!
+    if (!hasAnyCombatAction) {
+      this.currentTarget = null;
+      this.hasAttackedCurrentTarget = false;
+      this.clearPath();
+      return IDLE_RESULT;
     }
 
     // Release target lock if currentTarget died or left active zone
@@ -403,37 +432,45 @@ export class AutoCombatSystem {
 
     const aimDir = dist > 0.001 ? this.outAim.set(dx / dist, 0, dz / dist) : this.outAim.set(0, 0, 1);
 
-    // 1. Trigger FINISH! on Slot 0 if locked target is BREAK! and Skill 1 is learned (Lv. 1+)
-    if (allowSkills && target.isBroken && player.isSkillLearned(player.activeSlots[0])) {
-      return {
-        moveDir: null,
-        aimDir,
-        lockedTarget: target,
-        triggerBasicAttack: false,
-        triggerSkillSlot: 0,
-        toastMessage: lootToast,
-      };
+    // Priority 2: Slotted Skills (Row 1 -> Row 3, Left -> Right strictly in Auto Grid order)
+    if (allowSkills && player.attackCooldown <= 0.05) {
+      // Trigger FINISH! on Slot 0 if locked target is BREAK! and Slot 0's skill is slotted in Auto Grid
+      const slot0Id = player.activeSlots[0];
+      if (
+        target.isBroken &&
+        slot0Id &&
+        slottedSkillIds.includes(slot0Id) &&
+        player.isSkillLearned(slot0Id)
+      ) {
+        return {
+          moveDir: null,
+          aimDir,
+          lockedTarget: target,
+          triggerBasicAttack: false,
+          triggerSkillSlot: 0,
+          toastMessage: lootToast,
+        };
+      }
+
+      const readySkill = this.pickFirstReadySlottedSkill(player, slottedSkillIds, dist, target.radius);
+      if (readySkill !== null) {
+        return {
+          moveDir: null,
+          aimDir,
+          lockedTarget: target,
+          triggerBasicAttack: false,
+          triggerSkillSlot: readySkill,
+          toastMessage: lootToast,
+        };
+      }
     }
 
-    // 2. Smartly weave unlocked/equipped offensive Active Skills when off cooldown & MP sufficient
-    const readySkill = allowSkills ? this.pickBestOffensiveSkillSlot(player, dist, target.radius) : null;
-    if (readySkill !== null && player.attackCooldown <= 0.05) {
-      return {
-        moveDir: null,
-        aimDir,
-        lockedTarget: target,
-        triggerBasicAttack: false,
-        triggerSkillSlot: readySkill,
-        toastMessage: lootToast,
-      };
-    }
-
-    // 3. Continuous Basic Attacks
+    // Priority 3: Strict Basic Attack Opt-In Rule — NEVER fire Basic Attack unless Basic Attack is slotted!
     return {
       moveDir: null,
       aimDir,
       lockedTarget: target,
-      triggerBasicAttack: player.attackCooldown <= 0,
+      triggerBasicAttack: hasBasicAttackSlotted && player.attackCooldown <= 0,
       triggerSkillSlot: null,
       toastMessage: lootToast,
     };
@@ -479,8 +516,13 @@ export class AutoCombatSystem {
     }
   }
 
-  private findReadySkillSlotById(player: Player, skillId: string): 0 | 1 | 2 | null {
+  private findReadySkillSlotById(
+    player: Player,
+    skillId: string,
+    autoSkillSlots: readonly boolean[] = [true, true, true, true],
+  ): 0 | 1 | 2 | null {
     for (const idx of [0, 1, 2] as const) {
+      if (!autoSkillSlots[idx]) continue;
       if (player.activeSlots[idx] !== skillId) continue;
       if (!player.isSkillLearned(skillId)) continue;
       const sk = getSkillDef(skillId);
@@ -492,24 +534,25 @@ export class AutoCombatSystem {
     return null;
   }
 
-  private pickBestOffensiveSkillSlot(
+  private pickFirstReadySlottedSkill(
     player: Player,
+    slottedSkillIds: readonly string[],
     distToTarget: number,
     targetRadius: number,
   ): 0 | 1 | 2 | null {
-    // Prefer Ultimate (slot 2) -> Skill 2 (slot 1) -> Skill 1 (slot 0) when learned (Lv.1+), off CD & MP available
-    for (const idx of [2, 1, 0] as const) {
-      const skillId = player.activeSlots[idx];
+    for (const skillId of slottedSkillIds) {
       if (!skillId || skillId === 'sacred_heal') continue;
       if (!player.isSkillLearned(skillId)) continue;
+      const slotIdx = player.activeSlots.indexOf(skillId);
+      if (slotIdx < 0 || slotIdx > 2) continue;
       const sk = getSkillDef(skillId);
       if (!sk) continue;
-      if (player.skillCooldowns[idx] > 0 || player.mp < sk.mpCost) continue;
+      if (player.skillCooldowns[slotIdx] > 0 || player.mp < sk.mpCost) continue;
       // Avoid casting close-range Frost Nova when kiting far away
       if (skillId === 'frost_nova' && distToTarget > (4.6 + targetRadius) * player.attackRangeMult) {
         continue;
       }
-      return idx;
+      return slotIdx as 0 | 1 | 2;
     }
     return null;
   }

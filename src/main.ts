@@ -7,7 +7,6 @@ import { AudioSynth } from './core/AudioSynth';
 import { WorldManager, type PortalDirection, type ZoneDefinition } from './world/WorldManager';
 import { modelLoader } from './world/ModelLoader';
 import { Player } from './entities/Player';
-import { Companion } from './entities/Companion';
 import type { Enemy } from './entities/Enemy';
 import { createSanctuaryNPCs, syncNPCsForZone, type WorldNPC } from './entities/NPC';
 import { CombatSystem } from './combat/CombatSystem';
@@ -25,6 +24,7 @@ import { TouchControls } from './ui/TouchControls';
 import { QuickSlotBar } from './ui/QuickSlotBar';
 import { QuickSlotConfigModal } from './ui/QuickSlotConfigModal';
 import { AutoSettingsModal } from './ui/AutoSettingsModal';
+import { AutoSlotPickerPopover } from './ui/AutoSlotPickerPopover';
 import { SettingsModal } from './ui/SettingsModal';
 import { LoadingScreen } from './ui/LoadingScreen';
 import {
@@ -46,7 +46,13 @@ import {
 import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
 import { SettingsManager } from './systems/Settings';
-import { POTION_COOLDOWN_SECONDS, type QuickSlotEntry } from './systems/AutoSettings';
+import {
+  getActiveAutoSlots,
+  inferItemResourceType,
+  POTION_COOLDOWN_SECONDS,
+  type AutoSlotEntry,
+  type QuickSlotEntry,
+} from './systems/AutoSettings';
 import { getItemDef, type EquipSlot } from './systems/Items';
 import { getSkillDef, type PlayerClass } from './systems/SkillsSystem';
 
@@ -78,7 +84,6 @@ class HD2DActionRPG {
   private readonly spawner: SpawnerSystem;
 
   private player: Player | null = null;
-  private readonly companion: Companion;
   private enemies: Enemy[] = [];
   private readonly npcs: WorldNPC[] = [];
 
@@ -97,6 +102,7 @@ class HD2DActionRPG {
   private readonly charSelect: CharacterSelectScreen;
   private readonly quickSlotBar: QuickSlotBar;
   private readonly touchControls: TouchControls;
+  private readonly autoSlotPicker: AutoSlotPickerPopover;
   private readonly mobileGate: MobileFullscreenGate;
 
   private playerDefeated = false;
@@ -128,7 +134,6 @@ class HD2DActionRPG {
     this.engine.scene.add(this.world.group);
     this.npcs = createSanctuaryNPCs(this.engine.scene, this.assets);
     syncNPCsForZone(this.npcs, this.world);
-    this.companion = new Companion(this.engine.scene, this.assets);
     this.engine.applyDayNight(this.dayNight.state);
     this.world.applyDayNight(this.dayNight.state);
 
@@ -168,19 +173,11 @@ class HD2DActionRPG {
       },
       onHotbarUseHpPotion: () => this.handleUseBestHpPotion(),
       onToggleAutoCombat: () => this.handleToggleAutoCombat(),
+      onOpenAutoSlotPicker: (slotIdx) => this.handleOpenAutoSlotPicker(slotIdx),
+      onClearAutoGridSlot: (slotIdx) => this.handleSetAutoGridSlot(slotIdx, null),
+      onSetAutoGridRowCount: (rows) => this.handleSetAutoGridRowCount(rows),
       onOpenAutoSettings: () => this.openAutoSettingsModal(),
       onOpenSettings: () => this.openSettingsModal(),
-      onCycleCompanion: () => {
-        const next = this.settings.cycleCompanionMode();
-        this.audio.playSwitch();
-        const msg =
-          next === 'cleric'
-            ? 'Companion Joined: Cleric Lyra (Healer)'
-            : next === 'knight'
-              ? 'Companion Joined: Vanguard Cedric (Knight)'
-              : 'Companion Dismissed (Solo Mode)';
-        this.hud.showBannerToast(msg, 'info', 2.2);
-      },
       onOpenQuickSlotConfig: () => this.openQuickSlotConfigModal(),
       onToggleCharacter: () => this.toggleEquipmentModal(),
       onToggleInventory: () => this.toggleInventoryModal(),
@@ -227,19 +224,18 @@ class HD2DActionRPG {
     this.touchControls = new TouchControls(hudRoot, this.input, {
       onTalkNPC: () => this.handleTalkToNearbyNPC(),
       onClimbLadder: () => this.handleClimbNearbyLadder(),
-      onUseHpPotion: () => this.handleUseBestHpPotion(),
       onToggleAutoCombat: () => this.handleToggleAutoCombat(),
-      onCycleCompanion: () => {
-        const next = this.settings.cycleCompanionMode();
+      onOpenAutoSlotPicker: (slotIdx) => this.handleOpenAutoSlotPicker(slotIdx),
+      onSetAutoGridRowCount: (rows) => this.handleSetAutoGridRowCount(rows),
+      onSaveAutoGrid: () => {
+        this.progression.save();
         this.audio.playSwitch();
-        const msg =
-          next === 'cleric'
-            ? 'Companion Joined: Cleric Lyra (Healer)'
-            : next === 'knight'
-              ? 'Companion Joined: Vanguard Cedric (Knight)'
-              : 'Companion Dismissed (Solo Mode)';
-        this.hud.showBannerToast(msg, 'info', 2.2);
+        this.hud.showBannerToast('Auto Setup saved!', 'info', 1.6);
       },
+    });
+
+    this.autoSlotPicker = new AutoSlotPickerPopover(hudRoot, {
+      onUpdateSlot: (slotIdx, entry) => this.handleSetAutoGridSlot(slotIdx, entry),
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -608,8 +604,6 @@ class HD2DActionRPG {
     this.settings.onChange(() => this.applyControlMode());
     this.applyGraphicsQuality();
     this.settings.onGraphicsChange(() => this.applyGraphicsQuality());
-    this.applyCompanionMode();
-    this.settings.onCompanionChange(() => this.applyCompanionMode());
 
     // Combat System with single-player kill & Auto-Combat hit hooks
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
@@ -703,7 +697,6 @@ class HD2DActionRPG {
         world: this.world,
         loot: this.loot,
         spawner: this.spawner,
-        companion: this.companion,
         quickSlotBar: this.quickSlotBar,
         touchControls: this.touchControls,
         input: this.input,
@@ -895,10 +888,33 @@ class HD2DActionRPG {
     this.settingsModal.render();
   }
 
-  private applyCompanionMode(): void {
-    const mode = this.settings.companionMode;
-    this.companion.setMode(mode, this.player?.position, this.world);
-    this.hud.updateCompanionMode(mode);
+  private handleOpenAutoSlotPicker(slotIdx: number): void {
+    if (!this.player || this.isAnyModalOpen()) return;
+    this.autoSlotPicker.open(slotIdx, this.player, this.progression);
+  }
+
+  private handleSetAutoGridRowCount(rowCount: 1 | 2 | 3): void {
+    const cur = this.progression.getAutoSettings().autoGrid;
+    this.progression.updateAutoSettings({
+      autoGrid: {
+        rowCount,
+        slots: [...cur.slots],
+      },
+    });
+    this.audio.playSwitch();
+  }
+
+  private handleSetAutoGridSlot(slotIdx: number, entry: AutoSlotEntry | null): void {
+    const cur = this.progression.getAutoSettings().autoGrid;
+    const nextSlots = [...cur.slots];
+    nextSlots[slotIdx] = entry;
+    this.progression.updateAutoSettings({
+      autoGrid: {
+        rowCount: cur.rowCount,
+        slots: nextSlots,
+      },
+    });
+    this.audio.playSwitch();
   }
 
   private syncTouchControlsVisibility(): void {
@@ -1143,8 +1159,9 @@ class HD2DActionRPG {
   }
 
   /**
-   * Automatic HP/MP Potion consumption driven by AutoSettingsConfig.
-   * Runs whenever Auto-Combat or Auto-Hunt is active (or during Manual play if enabled).
+   * Priority 1: Automatic HP/FP(MP) Potion & Consumable triggers driven strictly by the
+   * active rows of AutoSlotGridConfig (`0 .. rowCount * 5 - 1`).
+   * Runs every tick while Auto-Battle or Auto-Hunt is active (even if no enemy is nearby).
    */
   private processAutoPotions(): void {
     if (!this.player || !this.player.alive || !this.progression.character) return;
@@ -1155,16 +1172,22 @@ class HD2DActionRPG {
       cfg.useAutoPotionInManual;
     if (!autoActive) return;
 
-    // 1. Auto-HP Potion check
-    if (
-      cfg.autoHpEnabled &&
-      this.player.hpPotionCooldown <= 0 &&
-      this.player.hp < this.player.maxHp
-    ) {
-      const hpPct = (this.player.hp / Math.max(1, this.player.maxHp)) * 100;
-      if (hpPct <= cfg.hpThresholdPct) {
+    const activeSlots = getActiveAutoSlots(cfg.autoGrid);
+    const hpPct = (this.player.hp / Math.max(1, this.player.maxHp)) * 100;
+    const mpPct = (this.player.mp / Math.max(1, this.player.maxMp)) * 100;
+
+    for (const slot of activeSlots) {
+      if (!slot || slot.type !== 'item') continue;
+      const def = getItemDef(slot.itemId);
+      if (!def || def.category !== 'consumable') continue;
+      const resType = slot.resourceType ?? inferItemResourceType(slot.itemId);
+
+      if (resType === 'hp') {
+        const thresh = slot.thresholdPct ?? 60;
+        if (this.player.hpPotionCooldown > 0 || this.player.hp >= this.player.maxHp) continue;
+        if (hpPct > thresh) continue;
         this.syncVitalsToProgression();
-        const res = this.progression.consumeAutoHealthPotion();
+        const res = this.progression.consumeItemById(slot.itemId);
         if (res.ok) {
           this.player.hpPotionCooldown = POTION_COOLDOWN_SECONDS;
           this.syncStatsFromProgression(true);
@@ -1176,19 +1199,12 @@ class HD2DActionRPG {
             style: 'heal-hp',
           });
         }
-      }
-    }
-
-    // 2. Auto-MP Potion check
-    if (
-      cfg.autoMpEnabled &&
-      this.player.mpPotionCooldown <= 0 &&
-      this.player.mp < this.player.maxMp
-    ) {
-      const mpPct = (this.player.mp / Math.max(1, this.player.maxMp)) * 100;
-      if (mpPct <= cfg.mpThresholdPct) {
+      } else if (resType === 'fp') {
+        const thresh = slot.thresholdPct ?? 40;
+        if (this.player.mpPotionCooldown > 0 || this.player.mp >= this.player.maxMp) continue;
+        if (mpPct > thresh) continue;
         this.syncVitalsToProgression();
-        const res = this.progression.consumeAutoManaPotion();
+        const res = this.progression.consumeItemById(slot.itemId);
         if (res.ok) {
           this.player.mpPotionCooldown = POTION_COOLDOWN_SECONDS;
           this.syncStatsFromProgression(true);
@@ -1199,6 +1215,16 @@ class HD2DActionRPG {
             text: res.message,
             style: 'heal-mp',
           });
+        }
+      } else {
+        if (this.player.hpPotionCooldown > 0) continue;
+        this.syncVitalsToProgression();
+        const res = this.progression.consumeItemById(slot.itemId);
+        if (res.ok) {
+          this.player.hpPotionCooldown = POTION_COOLDOWN_SECONDS;
+          this.syncStatsFromProgression(true);
+          this.audio.playPotion(false);
+          this.combat.spawnPotionVFX(this.player.position, false);
         }
       }
     }
@@ -1442,9 +1468,6 @@ class HD2DActionRPG {
     syncNPCsForZone(this.npcs, this.world);
     this.player?.cancelLadderClimb();
     this.spawner.loadZone(zone, this.enemies, (x, z) => this.world.getTerrainHeight(x, z));
-    if (this.player) {
-      this.companion.snapNearPlayer(this.player.position, this.world);
-    }
     this.progression.setCurrentZone(zone.gridX, zone.gridY);
     this.progression.save();
 
@@ -1794,17 +1817,6 @@ class HD2DActionRPG {
       if (this.input.consumeHpPotion()) this.handleUseBestHpPotion();
       if (this.input.consumeInteract()) this.handleInteract();
       if (this.input.consumeAutoCombatToggle()) this.handleToggleAutoCombat();
-      if (this.input.consumeCompanionToggle()) {
-        const next = this.settings.cycleCompanionMode();
-        this.audio.playSwitch();
-        const msg =
-          next === 'cleric'
-            ? 'Companion Joined: Cleric Lyra (Healer)'
-            : next === 'knight'
-              ? 'Companion Joined: Vanguard Cedric (Knight)'
-              : 'Companion Dismissed (Solo Mode)';
-        this.hud.showBannerToast(msg, 'info', 2.2);
-      }
     }
 
     const dayNightState = this.dayNight.update(rawDt);
@@ -1913,16 +1925,8 @@ class HD2DActionRPG {
         }
         this.combat.processEntityStatusTicks(this.player, simDt, this.engine.camera);
 
-        // 3. Update Combat VFX, AI Companion, Loot Drops & Auto-Respawn Spawner
+        // 3. Update Combat VFX, Loot Drops & Auto-Respawn Spawner
         this.combat.update(simDt, this.enemies, this.player);
-        this.companion.update(
-          simDt,
-          this.player,
-          this.enemies,
-          this.world,
-          this.combat,
-          this.engine.cameraController.currentYaw,
-        );
         this.loot.update(simDt, this.player, this.engine.camera, this.world);
         this.spawner.update(simDt, this.enemies, this.engine.camera);
 
@@ -1989,7 +1993,6 @@ class HD2DActionRPG {
     for (const enemy of this.enemies) {
       enemy.syncCameraYaw(syncedCamYaw);
     }
-    this.companion.syncCameraYaw(syncedCamYaw);
     this.combat.syncCameraYaw(syncedCamYaw);
     this.world.syncCameraYaw(syncedCamYaw);
     this.syncZoneBgmAndAmbience();
@@ -2032,7 +2035,6 @@ class HD2DActionRPG {
       nearbyNpc,
       nearbyLadder,
       this.autoCombat.isEnabled,
-      this.settings.companionMode,
     );
     this.engine.render(rawDt);
 

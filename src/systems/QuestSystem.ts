@@ -146,11 +146,11 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
     description:
       'Every skill has its own Skill Level (Lv. 0/10 – 10/10) and must be upgraded to at least Skill Lv. 1 before it can be used. Stronger Active & Passive skills also have Character Level requirements before you can learn them. Open the Skills menu and spend your Skill Point to learn your first skill!',
     dialoguePrompt:
-      '"Open your Skills menu [V] and spend your starting Skill Point to raise your first Active Skill from Skill Lv. 0 to Skill Lv. 1!"',
+      '"Open your Skills menu [K] and spend your starting Skill Point to raise your first Active Skill from Skill Lv. 0 to Skill Lv. 1!"',
     objectives: [
       {
         id: 'learn_first_skill',
-        label: 'Open Skills [V] & upgrade Skill 1 (Skill Lv. 0 → Lv. 1)',
+        label: 'Open Skills [K] & upgrade Skill 1 (Skill Lv. 0 → Lv. 1)',
         kind: 'upgrade_skill',
         target: 1,
         mapZoneKey: '0,0',
@@ -183,7 +183,7 @@ export const QUEST_CATALOG: readonly QuestDefinition[] = [
       },
       {
         id: 'spend_3_sp',
-        label: 'Spend 3 total Skill Points in Skills [V]',
+        label: 'Spend 3 total Skill Points in Skills [K]',
         kind: 'upgrade_skill',
         target: 3,
         mapZoneKey: '0,0',

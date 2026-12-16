@@ -1207,6 +1207,7 @@ export class AutoNavigationSystem {
     }
 
     const allowSkills = autoSettings?.autoUseSkills ?? true;
+    const autoSkillSlots = autoSettings?.autoSkillSlots ?? [true, true, true, true];
     const allowLoot = (autoSettings?.autoLoot ?? true) || this.activeObjectiveKind === 'collect';
 
     // 0. Post-Kill LOOTING Phase during Auto-Hunt (always collects drops from the final blow BEFORE completing/switching!)
@@ -1217,7 +1218,7 @@ export class AutoNavigationSystem {
     if (allowLoot && this.mode === 'hunt' && this.inHuntEngagement && this.lootCtrl.isLooting) {
       // Support Smart Auto-Heal still protects the hero while looting
       if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
-        const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
+        const healSlot = this.findReadySkillSlotById(player, 'sacred_heal', autoSkillSlots);
         if (healSlot !== null) {
           return { moveDir: null, triggerSkillSlot: healSlot };
         }
@@ -1279,7 +1280,7 @@ export class AutoNavigationSystem {
     // 4. Inside target zone — Case B: Smart Class-Aware AUTO_HUNT
     if (this.mode === 'hunt') {
       this.inHuntEngagement = true;
-      const huntRes = this.stepAutoHunt(dt, player, world, enemies, loot, allowSkills);
+      const huntRes = this.stepAutoHunt(dt, player, world, enemies, loot, allowSkills, autoSkillSlots);
       if (lootToast && !huntRes.toastMessage) {
         huntRes.toastMessage = lootToast;
       }
@@ -1358,10 +1359,11 @@ export class AutoNavigationSystem {
     enemies: readonly Enemy[],
     loot: LootSystem | null,
     allowSkills = true,
+    autoSkillSlots: readonly boolean[] = [true, true, true, true],
   ): AutoNavStepResult {
     // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60%
     if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
-      const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
+      const healSlot = this.findReadySkillSlotById(player, 'sacred_heal', autoSkillSlots);
       if (healSlot !== null) {
         return { moveDir: null, triggerSkillSlot: healSlot };
       }
@@ -1478,13 +1480,13 @@ export class AutoNavigationSystem {
     this.waypoints = [];
     const aimDir = dist > 0.001 ? this.outAim.set(dx / dist, 0, dz / dist) : this.outAim.set(0, 0, 1);
 
-    // 1. Trigger FINISH! on Slot 0 if target is BREAK! and Skill 1 is learned (Lv. 1+)
-    if (allowSkills && target.isBroken && player.isSkillLearned(player.activeSlots[0])) {
+    // 1. Trigger FINISH! on Slot 0 if target is BREAK! and Skill 1 is learned (Lv. 1+) & enabled for Auto
+    if (allowSkills && autoSkillSlots[0] && target.isBroken && player.isSkillLearned(player.activeSlots[0])) {
       return { moveDir: null, aimDir, triggerSkillSlot: 0 };
     }
 
-    // 2. Cast unlocked/equipped offensive Active Skills when off cooldown & MP sufficient
-    const readySkill = allowSkills ? this.pickBestOffensiveSkillSlot(player) : null;
+    // 2. Cast unlocked/equipped offensive Active Skills when off cooldown, MP sufficient & enabled for Auto
+    const readySkill = allowSkills ? this.pickBestOffensiveSkillSlot(player, autoSkillSlots) : null;
     if (readySkill !== null && player.attackCooldown <= 0.05) {
       return { moveDir: null, aimDir, triggerSkillSlot: readySkill };
     }
@@ -1493,7 +1495,7 @@ export class AutoNavigationSystem {
     return {
       moveDir: null,
       aimDir,
-      triggerBasicAttack: player.attackCooldown <= 0,
+      triggerBasicAttack: autoSkillSlots[3] && player.attackCooldown <= 0,
     };
   }
 
@@ -1527,8 +1529,13 @@ export class AutoNavigationSystem {
     return best;
   }
 
-  private findReadySkillSlotById(player: Player, skillId: string): 0 | 1 | 2 | null {
+  private findReadySkillSlotById(
+    player: Player,
+    skillId: string,
+    autoSkillSlots: readonly boolean[] = [true, true, true, true],
+  ): 0 | 1 | 2 | null {
     for (const idx of [0, 1, 2] as const) {
+      if (!autoSkillSlots[idx]) continue;
       if (player.activeSlots[idx] !== skillId) continue;
       if (!player.isSkillLearned(skillId)) continue;
       const sk = getSkillDef(skillId);
@@ -1540,9 +1547,13 @@ export class AutoNavigationSystem {
     return null;
   }
 
-  private pickBestOffensiveSkillSlot(player: Player): 0 | 1 | 2 | null {
-    // Prefer Ultimate (slot 2) -> Skill 2 (slot 1) -> Skill 1 (slot 0) when learned (Lv.1+), off CD & MP available
+  private pickBestOffensiveSkillSlot(
+    player: Player,
+    autoSkillSlots: readonly boolean[] = [true, true, true, true],
+  ): 0 | 1 | 2 | null {
+    // Prefer Ultimate (slot 2) -> Skill 2 (slot 1) -> Skill 1 (slot 0) when learned (Lv.1+), enabled for Auto, off CD & MP available
     for (const idx of [2, 1, 0] as const) {
+      if (!autoSkillSlots[idx]) continue;
       const skillId = player.activeSlots[idx];
       if (!skillId || skillId === 'sacred_heal') continue;
       if (!player.isSkillLearned(skillId)) continue;

@@ -13,6 +13,29 @@ export type MpPotionPreference =
   | 'mana_potion'
   | 'greater_mana_potion';
 
+export type AutoSlotEntry =
+  | { type: 'basic_attack' }
+  | { type: 'skill'; skillId: string }
+  | {
+      type: 'item';
+      itemId: string;
+      resourceType?: 'hp' | 'fp';
+      thresholdPct?: number;
+    };
+
+export interface AutoSlotGridConfig {
+  rowCount: 1 | 2 | 3;
+  /** Fixed length 15: Row 1 = 0..4, Row 2 = 5..9, Row 3 = 10..14 */
+  slots: Array<AutoSlotEntry | null>;
+}
+
+export const AUTO_GRID_COLS = 5;
+export const AUTO_GRID_MAX_ROWS = 3;
+export const AUTO_GRID_SIZE = AUTO_GRID_COLS * AUTO_GRID_MAX_ROWS; // 15
+export const AUTO_POTION_MIN_PCT = 10;
+export const AUTO_POTION_MAX_PCT = 95;
+export const AUTO_POTION_STEP_PCT = 5;
+
 export interface AutoSettingsConfig {
   autoHpEnabled: boolean;
   hpPotionId: HpPotionPreference;
@@ -23,6 +46,10 @@ export interface AutoSettingsConfig {
   /** 10..90 in 5% steps (default 30) */
   mpThresholdPct: number;
   autoUseSkills: boolean;
+  /** Per-slot toggles for Skills 1-3 + Weapon Strike (Slot 4) in Auto-Battle */
+  autoSkillSlots: [boolean, boolean, boolean, boolean];
+  /** Customizable 5×(1..3) Auto-Battle Slot Grid */
+  autoGrid: AutoSlotGridConfig;
   autoLoot: boolean;
   autoRetaliate: boolean;
   useAutoPotionInManual: boolean;
@@ -60,6 +87,95 @@ export const MP_POTION_OPTIONS: ReadonlyArray<{ value: MpPotionPreference; label
   { value: 'greater_mana_potion', label: 'Greater Mana Potion', itemId: 'greater_mana_potion' },
 ];
 
+export function clampAutoPotionPct(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  const clamped = Math.max(AUTO_POTION_MIN_PCT, Math.min(AUTO_POTION_MAX_PCT, value));
+  return Math.round(clamped / AUTO_POTION_STEP_PCT) * AUTO_POTION_STEP_PCT;
+}
+
+export function inferItemResourceType(itemId: string): 'hp' | 'fp' | undefined {
+  const def = getItemDef(itemId);
+  if (!def || def.category !== 'consumable') return undefined;
+  const healsHp = Boolean(def.healHp || def.healHpPct);
+  const healsMp = Boolean(def.healMp || def.healMpPct);
+  if (healsHp && !healsMp) return 'hp';
+  if (healsMp && !healsHp) return 'fp';
+  if (healsHp) return 'hp';
+  return undefined;
+}
+
+export function createDefaultAutoSlotGrid(): AutoSlotGridConfig {
+  const slots: Array<AutoSlotEntry | null> = new Array(AUTO_GRID_SIZE).fill(null);
+  // Sensible Row 1 defaults: Slot 1 = Basic Attack, Slot 5 = HP Potion (60%)
+  slots[0] = { type: 'basic_attack' };
+  slots[4] = {
+    type: 'item',
+    itemId: 'health_potion',
+    resourceType: 'hp',
+    thresholdPct: 60,
+  };
+  return {
+    rowCount: 1,
+    slots,
+  };
+}
+
+export function sanitizeAutoSlotGrid(raw: unknown): AutoSlotGridConfig {
+  const defaults = createDefaultAutoSlotGrid();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const obj = raw as Partial<AutoSlotGridConfig>;
+  const rawRows = obj.rowCount;
+  const rowCount: 1 | 2 | 3 = rawRows === 3 ? 3 : rawRows === 2 ? 2 : 1;
+
+  const slots: Array<AutoSlotEntry | null> = new Array(AUTO_GRID_SIZE).fill(null);
+  if (Array.isArray(obj.slots)) {
+    for (let i = 0; i < AUTO_GRID_SIZE; i++) {
+      const entry = obj.slots[i];
+      if (!entry || typeof entry !== 'object') {
+        slots[i] = null;
+        continue;
+      }
+      const typed = entry as Record<string, unknown>;
+      if (typed.type === 'basic_attack') {
+        slots[i] = { type: 'basic_attack' };
+      } else if (typed.type === 'skill' && typeof typed.skillId === 'string') {
+        const sk = getSkillDef(typed.skillId);
+        if (sk && sk.kind === 'active') {
+          slots[i] = { type: 'skill', skillId: sk.id };
+        }
+      } else if (typed.type === 'item' && typeof typed.itemId === 'string') {
+        const def = getItemDef(typed.itemId);
+        if (def && def.category === 'consumable') {
+          const inferred = inferItemResourceType(def.id);
+          const resourceType: 'hp' | 'fp' | undefined =
+            typed.resourceType === 'hp' || typed.resourceType === 'fp'
+              ? typed.resourceType
+              : inferred;
+          const defaultPct = resourceType === 'fp' ? 40 : 60;
+          slots[i] = {
+            type: 'item',
+            itemId: def.id,
+            ...(resourceType
+              ? {
+                  resourceType,
+                  thresholdPct: clampAutoPotionPct(typed.thresholdPct, defaultPct),
+                }
+              : {}),
+          };
+        }
+      }
+    }
+  } else {
+    return defaults;
+  }
+
+  return { rowCount, slots };
+}
+
+export function getActiveAutoSlots(grid: AutoSlotGridConfig): ReadonlyArray<AutoSlotEntry | null> {
+  return grid.slots.slice(0, grid.rowCount * AUTO_GRID_COLS);
+}
+
 export function createDefaultAutoSettings(): AutoSettingsConfig {
   return {
     autoHpEnabled: true,
@@ -69,6 +185,8 @@ export function createDefaultAutoSettings(): AutoSettingsConfig {
     mpPotionId: 'auto_lowest',
     mpThresholdPct: 30,
     autoUseSkills: true,
+    autoSkillSlots: [true, true, true, true],
+    autoGrid: createDefaultAutoSlotGrid(),
     autoLoot: true,
     autoRetaliate: true,
     useAutoPotionInManual: false,
@@ -111,6 +229,16 @@ export function sanitizeAutoSettings(raw: unknown): AutoSettingsConfig {
     mpPotionId: isMpPotionPreference(obj.mpPotionId) ? obj.mpPotionId : defaults.mpPotionId,
     mpThresholdPct: clampAutoThreshold(obj.mpThresholdPct, defaults.mpThresholdPct),
     autoUseSkills: typeof obj.autoUseSkills === 'boolean' ? obj.autoUseSkills : defaults.autoUseSkills,
+    autoSkillSlots:
+      Array.isArray(obj.autoSkillSlots) && obj.autoSkillSlots.length >= 4
+        ? [
+            Boolean(obj.autoSkillSlots[0]),
+            Boolean(obj.autoSkillSlots[1]),
+            Boolean(obj.autoSkillSlots[2]),
+            Boolean(obj.autoSkillSlots[3]),
+          ]
+        : [...defaults.autoSkillSlots],
+    autoGrid: sanitizeAutoSlotGrid(obj.autoGrid),
     autoLoot: typeof obj.autoLoot === 'boolean' ? obj.autoLoot : defaults.autoLoot,
     autoRetaliate: typeof obj.autoRetaliate === 'boolean' ? obj.autoRetaliate : defaults.autoRetaliate,
     useAutoPotionInManual:

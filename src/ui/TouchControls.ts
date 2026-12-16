@@ -1,6 +1,13 @@
 import type { InputManager } from '../core/Input';
 import type { WorldNPC } from '../entities/NPC';
 import type { Player } from '../entities/Player';
+import {
+  AUTO_GRID_COLS,
+  AUTO_GRID_MAX_ROWS,
+  AUTO_GRID_SIZE,
+  getActiveAutoSlots,
+  type AutoSlotEntry,
+} from '../systems/AutoSettings';
 import { getItemDef } from '../systems/Items';
 import type { ProgressionSystem } from '../systems/ProgressionSystem';
 import { getSkillDef, getSkillsForClass } from '../systems/SkillsSystem';
@@ -10,9 +17,19 @@ import { applyIconToElement, renderIconHtml } from './IconMapper';
 export interface TouchControlsCallbacks {
   onTalkNPC: () => void;
   onClimbLadder?: () => void;
-  onUseHpPotion?: () => void;
   onToggleAutoCombat?: () => void;
-  onCycleCompanion?: () => void;
+  onOpenAutoSlotPicker?: (slotIndex: number) => void;
+  onSetAutoGridRowCount?: (rowCount: 1 | 2 | 3) => void;
+  onSaveAutoGrid?: () => void;
+}
+
+interface MobileAutoSlotUI {
+  btn: HTMLButtonElement;
+  icon: HTMLElement;
+  plus: HTMLSpanElement;
+  qty: HTMLSpanElement;
+  pct: HTMLSpanElement;
+  cdSweep: HTMLDivElement;
 }
 
 interface TouchSkillUI {
@@ -53,13 +70,17 @@ export class TouchControls {
   private readonly talkBtn: HTMLButtonElement;
   private readonly talkIconEl: HTMLSpanElement;
   private readonly talkLabelEl: HTMLSpanElement;
-  private readonly utilHpBtn: HTMLButtonElement;
-  private readonly utilHpCount: HTMLSpanElement;
-  private readonly utilHpCdSweep: HTMLDivElement;
-  private readonly utilHpCdText: HTMLSpanElement;
   private readonly utilAutoBtn: HTMLButtonElement;
-  private readonly utilCompanionBtn: HTMLButtonElement;
-  private readonly utilCompanionTag: HTMLSpanElement;
+  private readonly autoSetupPanelEl: HTMLDivElement;
+  private readonly autoSettingsToggleBtn: HTMLButtonElement;
+  private readonly autoToggleCountEl: HTMLSpanElement;
+  private readonly mAutoRowDecBtn: HTMLButtonElement;
+  private readonly mAutoRowIncBtn: HTMLButtonElement;
+  private readonly mAutoRowLabelEl: HTMLSpanElement;
+  private readonly mAutoSaveBtn: HTMLButtonElement;
+  private readonly mAutoRowEls: HTMLDivElement[];
+  private readonly mAutoGridSlots: MobileAutoSlotUI[];
+  private isAutoSettingsOpen = false;
   private activeContextAction: 'npc' | 'ladder' | null = null;
 
   private visible = false;
@@ -88,30 +109,56 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- ZONE D: CONTEXTUAL INTERACT / CLIMB PILL (CENTERED ABOVE UTILITY PILL, ONLY WHEN IN RANGE) -->
+      <!-- ZONE D: CONTEXTUAL INTERACT / CLIMB PILL (CENTERED ABOVE AUTO STRIP, ONLY WHEN IN RANGE) -->
       <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Interact">
         <span class="touch-talk-icon" id="touch-talk-icon" aria-hidden="true">💬</span>
         <span class="touch-talk-label" id="touch-talk-label">Talk</span>
       </button>
 
-      <!-- ZONE C: BOTTOM-CENTER LOW-RISK UTILITY PILL (HP POTION · AUTO-BATTLE · COMPANION) -->
-      <div class="touch-util-pill" id="touch-util-pill" aria-label="Utility Controls">
-        <button class="touch-util-btn touch-util-hp" id="touch-util-hp" type="button" aria-label="Drink HP Potion">
-          ${renderIconHtml('potion_hp', 'touch-util-art')}
-          <span class="touch-util-count" id="touch-util-hp-count">0</span>
-          <div class="touch-cd-radial hidden" id="touch-util-hp-cd">
-            <span class="touch-cd-text" id="touch-util-hp-cd-text"></span>
+      <!-- ZONE C (EXPANDABLE PANEL — HIDDEN BY DEFAULT, 16px GAP ABOVE 2-BUTTON PILL) -->
+      <div class="touch-auto-setup-panel hidden" id="touch-auto-setup-panel" aria-label="Auto Setup Panel">
+        <div class="touch-auto-setup-head">
+          <span class="touch-auto-setup-title">Auto Setup</span>
+          <div class="touch-auto-row-stepper" aria-label="Auto Rows">
+            <button class="touch-row-step-btn" id="m-auto-row-dec" type="button" aria-label="Remove Auto Row">−</button>
+            <span class="touch-row-step-lbl" id="m-auto-row-lbl">1/3</span>
+            <button class="touch-row-step-btn" id="m-auto-row-inc" type="button" aria-label="Add Auto Row">+</button>
           </div>
-        </button>
+          <button class="touch-auto-save-btn" id="m-auto-save-btn" type="button">Save</button>
+        </div>
 
+        <div class="touch-auto-grid-rows" id="touch-auto-grid-rows">
+          ${Array.from({ length: AUTO_GRID_MAX_ROWS }, (_, r) => `
+            <div class="touch-auto-grid-row${r > 0 ? ' hidden' : ''}" id="m-auto-row-${r}">
+              ${Array.from({ length: AUTO_GRID_COLS }, (_, c) => {
+                const idx = r * AUTO_GRID_COLS + c;
+                return `
+                  <button class="auto-grid-slot touch-grid-slot is-empty" id="m-grid-slot-${idx}" type="button" aria-label="Auto Slot ${idx + 1}">
+                    <span class="auto-grid-plus" id="m-grid-slot-${idx}-plus">+</span>
+                    <span class="pixel-icon auto-grid-icon hidden" id="m-grid-slot-${idx}-icon"></span>
+                    <span class="auto-grid-qty hidden" id="m-grid-slot-${idx}-qty"></span>
+                    <span class="auto-grid-pct hidden" id="m-grid-slot-${idx}-pct"></span>
+                    <div class="auto-grid-cd hidden" id="m-grid-slot-${idx}-cd"></div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- ZONE C (DEFAULT BOTTOM-CENTER PILL — STRICTLY 2 CLEAN BUTTONS: AUTO + ⚙ SETTING) -->
+      <div class="touch-util-pill" id="touch-util-pill" aria-label="Auto Controls">
         <button class="touch-util-btn touch-util-auto" id="touch-util-auto" type="button" aria-label="Toggle Auto-Battle" aria-pressed="false">
+          <span class="touch-util-pulse-dot" aria-hidden="true"></span>
           <span class="touch-util-glyph" aria-hidden="true">⚔️</span>
           <span class="touch-util-lbl">AUTO</span>
         </button>
 
-        <button class="touch-util-btn touch-util-companion" id="touch-util-companion" type="button" aria-label="Toggle AI Companion">
-          <span class="touch-util-glyph" aria-hidden="true">🛡️</span>
-          <span class="touch-util-lbl" id="touch-util-companion-tag">ALLY</span>
+        <button class="touch-util-btn touch-util-settings" id="touch-auto-strip-toggle" type="button" aria-label="Auto Setup" aria-expanded="false">
+          <span class="touch-util-glyph" aria-hidden="true">⚙</span>
+          <span class="touch-util-lbl">SETUP</span>
+          <span class="touch-settings-badge" id="touch-slots-count">2</span>
         </button>
       </div>
 
@@ -198,13 +245,25 @@ export class TouchControls {
     this.talkBtn = this.root.querySelector('#touch-btn-talk')!;
     this.talkIconEl = this.root.querySelector('#touch-talk-icon')!;
     this.talkLabelEl = this.root.querySelector('#touch-talk-label')!;
-    this.utilHpBtn = this.root.querySelector('#touch-util-hp')!;
-    this.utilHpCount = this.root.querySelector('#touch-util-hp-count')!;
-    this.utilHpCdSweep = this.root.querySelector('#touch-util-hp-cd')!;
-    this.utilHpCdText = this.root.querySelector('#touch-util-hp-cd-text')!;
     this.utilAutoBtn = this.root.querySelector('#touch-util-auto')!;
-    this.utilCompanionBtn = this.root.querySelector('#touch-util-companion')!;
-    this.utilCompanionTag = this.root.querySelector('#touch-util-companion-tag')!;
+    this.autoSetupPanelEl = this.root.querySelector('#touch-auto-setup-panel')!;
+    this.autoSettingsToggleBtn = this.root.querySelector('#touch-auto-strip-toggle')!;
+    this.autoToggleCountEl = this.root.querySelector('#touch-slots-count')!;
+    this.mAutoRowDecBtn = this.root.querySelector('#m-auto-row-dec')!;
+    this.mAutoRowIncBtn = this.root.querySelector('#m-auto-row-inc')!;
+    this.mAutoRowLabelEl = this.root.querySelector('#m-auto-row-lbl')!;
+    this.mAutoSaveBtn = this.root.querySelector('#m-auto-save-btn')!;
+    this.mAutoRowEls = Array.from({ length: AUTO_GRID_MAX_ROWS }, (_, r) =>
+      this.root.querySelector<HTMLDivElement>(`#m-auto-row-${r}`)!,
+    );
+    this.mAutoGridSlots = Array.from({ length: AUTO_GRID_SIZE }, (_, idx) => ({
+      btn: this.root.querySelector<HTMLButtonElement>(`#m-grid-slot-${idx}`)!,
+      icon: this.root.querySelector<HTMLElement>(`#m-grid-slot-${idx}-icon`)!,
+      plus: this.root.querySelector<HTMLSpanElement>(`#m-grid-slot-${idx}-plus`)!,
+      qty: this.root.querySelector<HTMLSpanElement>(`#m-grid-slot-${idx}-qty`)!,
+      pct: this.root.querySelector<HTMLSpanElement>(`#m-grid-slot-${idx}-pct`)!,
+      cdSweep: this.root.querySelector<HTMLDivElement>(`#m-grid-slot-${idx}-cd`)!,
+    }));
 
     this.bindJoystick();
     this.bindButtons();
@@ -352,10 +411,26 @@ export class TouchControls {
     bindIsolatedTap(this.dashBtn, () => this.input.triggerVirtualDash());
     bindIsolatedTap(this.jumpBtn, () => this.input.triggerVirtualJump());
 
-    // Zone C Bottom-Center Utility Pill (HP Potion, Auto-Battle, Companion)
-    bindIsolatedTap(this.utilHpBtn, () => this.callbacks.onUseHpPotion?.());
+    // Zone C Bottom-Center 2-Button Pill & Expandable Auto Setup Panel
     bindIsolatedTap(this.utilAutoBtn, () => this.callbacks.onToggleAutoCombat?.());
-    bindIsolatedTap(this.utilCompanionBtn, () => this.callbacks.onCycleCompanion?.());
+    bindIsolatedTap(this.autoSettingsToggleBtn, () => {
+      this.setAutoSettingsOpen(!this.isAutoSettingsOpen);
+    });
+    bindIsolatedTap(this.mAutoSaveBtn, () => {
+      this.callbacks.onSaveAutoGrid?.();
+      this.setAutoSettingsOpen(false);
+    });
+    bindIsolatedTap(this.mAutoRowDecBtn, () => {
+      const cur = Number(this.mAutoRowLabelEl.dataset.rows ?? '1');
+      if (cur > 1) this.callbacks.onSetAutoGridRowCount?.((cur - 1) as 1 | 2 | 3);
+    });
+    bindIsolatedTap(this.mAutoRowIncBtn, () => {
+      const cur = Number(this.mAutoRowLabelEl.dataset.rows ?? '1');
+      if (cur < AUTO_GRID_MAX_ROWS) this.callbacks.onSetAutoGridRowCount?.((cur + 1) as 1 | 2 | 3);
+    });
+    for (let idx = 0; idx < AUTO_GRID_SIZE; idx++) {
+      bindIsolatedTap(this.mAutoGridSlots[idx].btn, () => this.callbacks.onOpenAutoSlotPicker?.(idx));
+    }
 
     // Contextual NPC Talk Button (safely above bottom-center Quick-Slot Dock)
     bindIsolatedTap(this.talkBtn, () => {
@@ -367,11 +442,19 @@ export class TouchControls {
     });
   }
 
+  private setAutoSettingsOpen(open: boolean): void {
+    this.isAutoSettingsOpen = open;
+    this.autoSetupPanelEl.classList.toggle('hidden', !open);
+    this.autoSettingsToggleBtn.classList.toggle('is-open', open);
+    this.autoSettingsToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
   setVisible(visible: boolean): void {
     if (this.visible === visible) return;
     this.visible = visible;
     this.root.classList.toggle('hidden', !visible);
     if (!visible) {
+      this.setAutoSettingsOpen(false);
       this.resetJoystick();
       this.attackPointerId = null;
       this.attackBtn.classList.remove('is-pressed', 'is-charging', 'is-charge-ready');
@@ -388,12 +471,13 @@ export class TouchControls {
     nearbyNpc: WorldNPC | null = null,
     nearbyLadder: NearbyLadderInfo | null = null,
     autoCombatActive = false,
-    companionMode: 'off' | 'cleric' | 'knight' = 'off',
   ): void {
     if (!this.visible || !player) return;
 
-    // 0. Contextual NPC Talk or Ladder Climb Button (above-left of Skill Arc, only when in range)
-    if (nearbyNpc) {
+    // 0. Contextual NPC Talk or Ladder Climb Button (hidden while editing Auto Setup)
+    if (this.isAutoSettingsOpen) {
+      this.talkBtn.classList.add('hidden');
+    } else if (nearbyNpc) {
       this.activeContextAction = 'npc';
       this.talkBtn.classList.remove('hidden');
       this.talkIconEl.textContent = '💬';
@@ -524,31 +608,94 @@ export class TouchControls {
       this.dashCdText.textContent = '';
     }
 
-    // 4. Zone C Bottom-Center Utility Pill (HP Potion, Auto-Battle, Companion)
-    let totalHpPots = 0;
-    for (const stack of progression.inventory) {
-      const def = getItemDef(stack.itemId);
-      if (def && def.category === 'consumable' && (def.healHp || def.healHpPct)) {
-        totalHpPots += stack.quantity;
-      }
-    }
-    this.utilHpCount.textContent = `${totalHpPots}`;
-    this.utilHpBtn.classList.toggle('is-empty', totalHpPots <= 0);
-    if (player.hpPotionCooldown > 0) {
-      const deg = Math.min(360, (player.hpPotionCooldown / 3.0) * 360);
-      this.utilHpCdSweep.classList.remove('hidden');
-      this.utilHpCdSweep.style.background = `conic-gradient(rgba(12, 7, 4, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
-      this.utilHpCdText.textContent = `${player.hpPotionCooldown.toFixed(1)}`;
-    } else {
-      this.utilHpCdSweep.classList.add('hidden');
-      this.utilHpCdText.textContent = '';
-    }
-
+    // 4. Zone C Bottom-Center 2-Button Pill & Expandable Auto Setup Panel
     this.utilAutoBtn.classList.toggle('is-active', autoCombatActive);
     this.utilAutoBtn.setAttribute('aria-pressed', autoCombatActive ? 'true' : 'false');
-    this.utilCompanionBtn.classList.toggle('is-active', companionMode !== 'off');
-    this.utilCompanionTag.textContent =
-      companionMode === 'cleric' ? 'CLERIC' : companionMode === 'knight' ? 'KNIGHT' : 'ALLY';
+
+    const grid = progression.getAutoSettings().autoGrid;
+    const activeSlots = getActiveAutoSlots(grid);
+    const filledCount = activeSlots.filter((s) => s !== null).length;
+    this.autoToggleCountEl.textContent = `${filledCount}`;
+    this.autoToggleCountEl.classList.toggle('hidden', filledCount <= 0);
+    this.mAutoRowLabelEl.textContent = `${grid.rowCount}/${AUTO_GRID_MAX_ROWS}`;
+    this.mAutoRowLabelEl.dataset.rows = `${grid.rowCount}`;
+    this.mAutoRowDecBtn.disabled = grid.rowCount <= 1;
+    this.mAutoRowIncBtn.disabled = grid.rowCount >= AUTO_GRID_MAX_ROWS;
+    for (let r = 0; r < AUTO_GRID_MAX_ROWS; r++) {
+      this.mAutoRowEls[r].classList.toggle('hidden', r >= grid.rowCount);
+    }
+
+    if (this.isAutoSettingsOpen) {
+      const qtyByItem = new Map<string, number>();
+      for (const stack of progression.inventory) {
+        qtyByItem.set(stack.itemId, (qtyByItem.get(stack.itemId) ?? 0) + stack.quantity);
+      }
+      const visibleCount = grid.rowCount * AUTO_GRID_COLS;
+      for (let idx = 0; idx < visibleCount; idx++) {
+        const ui = this.mAutoGridSlots[idx];
+        const entry: AutoSlotEntry | null = grid.slots[idx] ?? null;
+        if (!entry) {
+          ui.btn.className = 'auto-grid-slot touch-grid-slot is-empty';
+          ui.plus.classList.remove('hidden');
+          ui.icon.classList.add('hidden');
+          ui.qty.classList.add('hidden');
+          ui.pct.classList.add('hidden');
+          ui.cdSweep.classList.add('hidden');
+          continue;
+        }
+        ui.plus.classList.add('hidden');
+        ui.icon.classList.remove('hidden');
+
+        if (entry.type === 'basic_attack') {
+          ui.btn.className = 'auto-grid-slot touch-grid-slot is-basic';
+          applyIconToElement(ui.icon, attackIconId);
+          ui.qty.classList.add('hidden');
+          ui.pct.textContent = 'ATK';
+          ui.pct.className = 'auto-grid-pct pct-basic';
+          ui.cdSweep.classList.add('hidden');
+        } else if (entry.type === 'skill') {
+          const sk = getSkillDef(entry.skillId);
+          const learned = sk ? player.isSkillLearned(sk.id) : false;
+          const activeSlotIdx = sk ? player.activeSlots.indexOf(sk.id) : -1;
+          const cdRemain = activeSlotIdx >= 0 ? player.skillCooldowns[activeSlotIdx] : 0;
+          const cdMax = activeSlotIdx >= 0 ? Math.max(0.1, player.skillMaxCooldowns[activeSlotIdx]) : 1;
+          const noMp = sk ? player.mp < sk.mpCost : false;
+          ui.btn.className = `auto-grid-slot touch-grid-slot is-skill${!learned ? ' is-locked' : ''}${noMp ? ' is-no-mp' : ''}`;
+          if (sk) applyIconToElement(ui.icon, sk.iconId);
+          ui.qty.classList.add('hidden');
+          ui.pct.classList.add('hidden');
+          if (cdRemain > 0) {
+            const deg = Math.min(360, (cdRemain / cdMax) * 360);
+            ui.cdSweep.classList.remove('hidden');
+            ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.8) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          } else {
+            ui.cdSweep.classList.add('hidden');
+          }
+        } else {
+          const def = getItemDef(entry.itemId);
+          const qty = qtyByItem.get(entry.itemId) ?? 0;
+          const isFp = entry.resourceType === 'fp';
+          const cdRemain = isFp ? player.mpPotionCooldown : player.hpPotionCooldown;
+          ui.btn.className = `auto-grid-slot touch-grid-slot is-item${qty <= 0 ? ' is-zero-qty' : ''}`;
+          if (def) applyIconToElement(ui.icon, def.iconId);
+          ui.qty.textContent = `×${qty}`;
+          ui.qty.classList.remove('hidden');
+          if (entry.resourceType && entry.thresholdPct) {
+            ui.pct.textContent = `${entry.thresholdPct}%`;
+            ui.pct.className = `auto-grid-pct ${isFp ? 'pct-fp' : 'pct-hp'}`;
+          } else {
+            ui.pct.classList.add('hidden');
+          }
+          if (cdRemain > 0) {
+            const deg = Math.min(360, (cdRemain / 4.5) * 360);
+            ui.cdSweep.classList.remove('hidden');
+            ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.8) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          } else {
+            ui.cdSweep.classList.add('hidden');
+          }
+        }
+      }
+    }
   }
 
   dispose(): void {
