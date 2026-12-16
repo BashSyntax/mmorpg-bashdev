@@ -430,21 +430,30 @@ export function buildAetheriaTownSplatGround(assets: GameAssets): SplatGroundRes
 
   const grassTex = resolveGroundTexture(assets, 'meadow-grass', assets.env.grassTileset.map);
   const dirtTex = resolveGroundTexture(assets, 'dirt-path', assets.env.dirtArenaTileset.map);
-  const cobbleTex = resolveGroundTexture(assets, 'town-cobble', assets.env.cobbleTileset.map);
+
+  // Seamless warm-ivory travertine courtyard slabs (4×4 slabs per 6.4m repeat => 1.6m × 1.6m per slab)
+  const ivorySlabTex = new THREE.TextureLoader().load('/textures/plaza_ivory_slabs.png');
+  ivorySlabTex.wrapS = THREE.RepeatWrapping;
+  ivorySlabTex.wrapT = THREE.RepeatWrapping;
+  ivorySlabTex.colorSpace = THREE.SRGBColorSpace;
+  ivorySlabTex.minFilter = THREE.LinearMipmapLinearFilter;
+  ivorySlabTex.magFilter = THREE.LinearFilter;
+  ivorySlabTex.generateMipmaps = true;
+  ivorySlabTex.anisotropy = 8;
 
   const mat = createSplatGroundMaterial({
     splatTexture,
     grassTex,
     dirtTex,
-    cobbleTex,
+    cobbleTex: ivorySlabTex,
     worldSize,
     grassTileSize: 6.2,
     dirtTileSize: 5.4,
     cobbleTileSize: 6.4,
-    grassTint: new THREE.Color('#c8d4bc'),
-    dirtTint: new THREE.Color('#c8ba9f'),
-    cobbleTint: new THREE.Color('#e2ddd4'),
-    mossTint: new THREE.Color('#86a476'),
+    grassTint: new THREE.Color('#b6d48a'),
+    dirtTint: new THREE.Color('#dcd0b8'),
+    cobbleTint: new THREE.Color('#f7f1e5'),
+    mossTint: new THREE.Color('#8cb86a'),
   });
 
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);

@@ -481,16 +481,16 @@ export class Player extends Entity {
     this.facingDir.set(0, 0, -1);
     this.direction8 = Direction8.N;
 
-    // Glowing player ground selection ring
-    const ringSize = spec.radius * 3.15;
+    // Subtle, refined warm-gold hero ground ring (calm HD-2D morning palette)
+    const ringSize = spec.radius * 3.05;
     const ringGeo = new THREE.PlaneGeometry(ringSize, ringSize);
     const ringMat = new THREE.MeshBasicMaterial({
       map: assets.vfx.selectionRing,
-      color: spec.ringColor,
+      color: 0xe6c888,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.4,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     });
     this.selectionRing = new THREE.Mesh(ringGeo, ringMat);

@@ -36,6 +36,7 @@ import {
   type GroundSplatMask,
 } from './SplatGroundBuilder';
 import { buildGrandAetheriaTown, createWoodenSignpostMesh } from './TownBuilder';
+import { AmbientBirdSystem } from './AmbientBirdSystem';
 import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
 import type { TownFountain } from './TownFountain';
 import { pixelTextureFactory } from './PixelTextureFactory';
@@ -488,6 +489,7 @@ export class WorldManager {
   private pillarRuneMats: THREE.MeshBasicMaterial[] = [];
   private fountainWaterMat: THREE.MeshBasicMaterial | null = null;
   private townFountain: TownFountain | null = null;
+  private ambientBirds: AmbientBirdSystem | null = null;
   private arcaneRingMat: THREE.MeshBasicMaterial | null = null;
   private animParticles: AnimatedParticleGroup[] = [];
   private dustParticles: THREE.Points | null = null;
@@ -511,6 +513,7 @@ export class WorldManager {
     this.graphicsQuality = quality;
     this.foliageSystem?.setQuality(quality);
     this.waterSystem?.setQuality(quality);
+    this.ambientBirds?.setGraphicsQuality(quality);
   }
 
   /**
@@ -641,6 +644,8 @@ export class WorldManager {
         addLanternPost: (g, lx, lz, idx, warm) => this.addLanternPost(g, lx, lz, idx, warm),
         addAmbientPixelFx: (g, id, opts) => this.addAmbientPixelFx(g, id, opts),
       });
+      this.ambientBirds = new AmbientBirdSystem(this.graphicsQuality);
+      zg.add(this.ambientBirds.group);
     } else if (zone.theme === 'meadow') {
       this.buildEmeraldMeadow(zg);
     } else if (zone.theme === 'woods') {
@@ -2701,7 +2706,13 @@ export class WorldManager {
     }
   }
 
-  update(dt: number, camera: THREE.Camera, dayNight: DayNightState, cameraYaw?: number): void {
+  update(
+    dt: number,
+    camera: THREE.Camera,
+    dayNight: DayNightState,
+    cameraYaw?: number,
+    playerPos?: THREE.Vector3 | null,
+  ): void {
     this.elapsed += dt;
 
     let camYaw: number;
@@ -2737,6 +2748,9 @@ export class WorldManager {
 
     if (this.townFountain) {
       this.townFountain.update(dt);
+    }
+    if (this.ambientBirds) {
+      this.ambientBirds.update(dt, camYaw, playerPos);
     }
 
     if (this.fountainWaterMat) {
@@ -2834,6 +2848,10 @@ export class WorldManager {
     if (this.townFountain) {
       this.townFountain.dispose();
       this.townFountain = null;
+    }
+    if (this.ambientBirds) {
+      this.ambientBirds.dispose();
+      this.ambientBirds = null;
     }
 
     for (const b of this.braziers) {

@@ -125,30 +125,84 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const wroughtIronMat = makePixelMat(ptf.getWroughtIron(), { roughness: 0.42, metalness: 0.65 });
   const goldTrimMat = new THREE.MeshStandardMaterial({ color: '#e6b84c', roughness: 0.35, metalness: 0.72 });
 
-  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0) ARCANE RING
-  const arcaneRingMat = new THREE.MeshBasicMaterial({
-    map: assets.vfx.arcaneCircle,
-    color: '#e8d294',
+  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0) FLUSH CONCENTRIC SANDSTONE BANDS
+  // Two clean, anti-aliased warm-sandstone / antique-gold circular rings encircling the fountain
+  // (replaces the old neon arcane star mosaic cleanly).
+  const concentricTex = createConcentricPlazaTrimTexture();
+  const concentricMat = new THREE.MeshBasicMaterial({
+    map: concentricTex,
     transparent: true,
-    opacity: 0.14,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.82,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -5,
-    polygonOffsetUnits: -5,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
-  ctx.setArcaneRingMat(arcaneRingMat);
-  const plazaRing = new THREE.Mesh(new THREE.PlaneGeometry(17.2, 17.2), arcaneRingMat);
+  const plazaRing = new THREE.Mesh(new THREE.PlaneGeometry(19.6, 19.6), concentricMat);
   plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.y = 0.03;
-  plazaRing.renderOrder = 5;
+  plazaRing.position.y = 0.024;
+  plazaRing.renderOrder = 3;
   zg.add(plazaRing);
+
+  // Soft dappled morning tree-leaf canopy shadows along the 4 outer corners of the ivory plaza
+  const canopyShadowTex = createDappledCanopyShadowTexture();
+  const canopyShadowMat = new THREE.MeshBasicMaterial({
+    map: canopyShadowTex,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const canopyCorners: ReadonlyArray<[number, number, number]> = [
+    [-13.5, -13.5, 0.2],
+    [13.5, -13.5, 1.4],
+    [-13.5, 13.5, 2.7],
+    [13.5, 13.5, 4.1],
+  ];
+  for (const [cx, cz, rot] of canopyCorners) {
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 12.5), canopyShadowMat);
+    decal.rotation.x = -Math.PI / 2;
+    decal.rotation.z = rot;
+    decal.position.set(cx, 0.022, cz);
+    decal.renderOrder = 2;
+    zg.add(decal);
+  }
+
+  // Smooth pale-limestone curved curbs framing the 4 sunlit spring grass corners of the plaza
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: '#dfd5c3',
+    roughness: 0.86,
+    metalness: 0.03,
+  });
+  const curbArcs: ReadonlyArray<[number, number, number]> = [
+    [-15.8, -15.8, 0],
+    [15.8, -15.8, Math.PI * 0.5],
+    [15.8, 15.8, Math.PI],
+    [-15.8, 15.8, Math.PI * 1.5],
+  ];
+  const curbGeo = new THREE.TorusGeometry(4.4, 0.22, 6, 16, Math.PI * 0.5);
+  for (const [qx, qz, rot] of curbArcs) {
+    const curb = new THREE.Mesh(curbGeo, curbMat);
+    curb.rotation.x = Math.PI / 2;
+    curb.rotation.z = rot;
+    curb.position.set(qx, 0.09, qz);
+    curb.receiveShadow = true;
+    curb.castShadow = true;
+    zg.add(curb);
+  }
+
+  // Subtle static fallen white & pastel-pink petals resting softly on the ivory courtyard slabs
+  const fallenPetals = createStaticFallenPetals();
+  zg.add(fallenPetals);
 
   // ============================================================================
   // HERO CENTERPIECE: SCULPTED 3D HD-2D MEDIEVAL PLAZA FOUNTAIN AT (0, 0)
   // ============================================================================
   const townFountain = new TownFountain();
   zg.add(townFountain.group);
+  zg.add(envManual.createGroundShadow(0, 0, 4.15, 0.3, 0.014));
   ctx.setTownFountain(townFountain);
   obstacles.push({ x: 0, z: 0, radius: 3.55 });
 
@@ -178,13 +232,13 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   });
 
   // ============================================================================
-  // 4 CARVED STONE PLANTER FLOWERBEDS AROUND THE GRAND PLAZA
+  // 4 CARVED STONE PLANTER FLOWERBEDS AROUND THE GRAND PLAZA (DELICATE MORNING PASTELS)
   // ============================================================================
   const flowerPalettes: ReadonlyArray<[string, string]> = [
-    ['#ff6b8b', '#ffd859'],
-    ['#ffd859', '#fff4c2'],
-    ['#68cfff', '#d9f6ff'],
-    ['#ff9459', '#ffe06b'],
+    ['#f5bfd0', '#fff6e4'],
+    ['#fff4d8', '#f6c8d6'],
+    ['#f4d8e6', '#fff9ec'],
+    ['#f7d0bc', '#fff4dc'],
   ];
   const flowerAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
   flowerAngles.forEach((ang, idx) => {
@@ -195,6 +249,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     planter.position.set(fx, 0.015, fz);
     planter.rotation.y = ang;
     zg.add(planter);
+    zg.add(envManual.createGroundShadow(fx, fz, 2.35, 0.28, 0.014));
     obstacles.push({ x: fx, z: fz, radius: 1.95 });
   });
 
@@ -1428,4 +1483,143 @@ function addTownHouse(
     color: cfg.minimapColor,
     label: cfg.label,
   });
+}
+
+/**
+ * Generates a crisp, anti-aliased 1024×1024 CanvasTexture with 2 flush concentric
+ * warm-sandstone / antique-gold (#D5C09A) circular plaza trim bands encircling the fountain.
+ */
+function createConcentricPlazaTrimTexture(): THREE.CanvasTexture {
+  const size = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const drawBand = (radius: number, width: number, fill: string, edge: string) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = width;
+    ctx.stroke();
+
+    // Subtle warm-taupe stone joint outlines on inner & outer circumference
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius - width * 0.5, 0, Math.PI * 2);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + width * 0.5, 0, Math.PI * 2);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Faint radial slab joints along the band
+    const segs = Math.round(radius / 18);
+    ctx.strokeStyle = 'rgba(165, 145, 114, 0.34)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (radius - width * 0.5), cy + Math.sin(a) * (radius - width * 0.5));
+      ctx.lineTo(cx + Math.cos(a) * (radius + width * 0.5), cy + Math.sin(a) * (radius + width * 0.5));
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  // Outer refined warm-sandstone ring + inner subtle antique-gold trim ring
+  drawBand(456, 32, 'rgba(213, 192, 154, 0.78)', 'rgba(176, 156, 124, 0.52)');
+  drawBand(350, 14, 'rgba(218, 198, 160, 0.52)', 'rgba(178, 158, 126, 0.38)');
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Generates a soft-edged dappled morning tree-leaf canopy shadow texture for plaza corners.
+ */
+function createDappledCanopyShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const blobs: ReadonlyArray<[number, number, number]> = [
+    [68, 72, 42],
+    [118, 62, 36],
+    [156, 98, 38],
+    [94, 128, 44],
+    [144, 152, 34],
+    [54, 134, 30],
+    [182, 68, 28],
+    [112, 178, 32],
+    [168, 184, 26],
+    [76, 182, 24],
+  ];
+  for (const [bx, by, br] of blobs) {
+    const grad = ctx.createRadialGradient(bx, by, br * 0.15, bx, by, br);
+    grad.addColorStop(0, 'rgba(38, 48, 36, 0.62)');
+    grad.addColorStop(0.55, 'rgba(42, 54, 40, 0.28)');
+    grad.addColorStop(1, 'rgba(42, 54, 40, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+/**
+ * Scatters subtle static white & pastel-pink flower petals resting softly on the ivory plaza slabs.
+ */
+function createStaticFallenPetals(): THREE.InstancedMesh {
+  const count = 42;
+  const geo = new THREE.PlaneGeometry(0.14, 0.09);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  mesh.renderOrder = 4;
+
+  const palette = [
+    new THREE.Color('#fbd6e2'),
+    new THREE.Color('#fff7ec'),
+    new THREE.Color('#f7c4d4'),
+    new THREE.Color('#fef0dc'),
+  ];
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    const angle = (i * 2.399963) % (Math.PI * 2);
+    const radius = 4.6 + ((i * 7.13) % 11.2);
+    dummy.position.set(Math.cos(angle) * radius, 0.029, Math.sin(angle) * radius);
+    dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
+    const sc = 0.75 + ((i * 13) % 10) * 0.05;
+    dummy.scale.set(sc, 1, sc);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    mesh.setColorAt(i, palette[i % palette.length]);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  return mesh;
 }

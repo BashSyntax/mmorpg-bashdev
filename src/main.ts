@@ -2075,6 +2075,7 @@ class HD2DActionRPG {
         this.engine.camera,
         dayNightState,
         this.engine.cameraController.currentYaw,
+        this.player?.position,
       );
       for (const npc of this.npcs) {
         npc.update(simDt, this.engine.camera, this.engine.cameraController.currentYaw, this.player?.position);
