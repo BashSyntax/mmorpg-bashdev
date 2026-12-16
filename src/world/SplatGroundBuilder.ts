@@ -327,34 +327,33 @@ function createSplatGroundMaterial(opts: {
 
           vec4 splat = texture2D(uSplatMap, splatUv);
 
-          // Organic multi-scale noise to break up road borders & eliminate tile grid repetition
+          // Organic multi-scale low-frequency noise to eliminate grid seams & rectangular patches
           float edgeNoise = splatFbm(worldXZ * 0.34);
-          float macroVar = splatFbm(worldXZ * 0.085);
+          float macroVar = splatFbm(worldXZ * 0.055 + vec2(3.1, 7.4));
+          float microVar = splatFbm(worldXZ * 0.14 - vec2(5.2, 2.8));
 
           // Sample tiled ground textures (grass, dirt, cobble)
           vec3 grassCol = texture2D(map, vMapUv * uGrassScale).rgb * uGrassTint;
           vec3 dirtCol = texture2D(uDirtMap, vMapUv * uDirtScale).rgb * uDirtTint;
           vec3 cobbleCol = texture2D(uCobbleMap, vMapUv * uCobbleScale).rgb * uCobbleTint;
 
-          // Soft organic macro shading on grass + mossy edge tinting
-          float mossNoise = smoothstep(0.32, 0.78, splat.b * 0.85 + (macroVar - 0.35) * 0.55);
-          vec3 lushGrass = mix(grassCol, grassCol * uMossTint, mossNoise * 0.42);
-          lushGrass *= mix(0.92, 1.06, macroVar);
+          // Smooth organic sunlight & meadow warmth across grass (zero boxy/dark patch seams)
+          float organicWave = macroVar * 0.65 + microVar * 0.35;
+          float mossNoise = smoothstep(0.28, 0.82, splat.b * 0.55 + (organicWave - 0.35) * 0.45);
+          vec3 lushGrass = mix(grassCol, grassCol * uMossTint, mossNoise * 0.24);
+          lushGrass *= mix(0.95, 1.05, organicWave);
 
-          // Organic noise-perturbed dirt road mask (soft earthy shoulder, zero straight seams)
-          float dirtW = smoothstep(0.18, 0.68, splat.r + (edgeNoise - 0.5) * 0.28);
-          // Slight mossy/damp darkening right along the grass-to-dirt transition band
-          float shoulderBand = smoothstep(0.08, 0.36, dirtW) * (1.0 - smoothstep(0.45, 0.88, dirtW));
-          vec3 blended = mix(lushGrass, dirtCol * mix(0.95, 1.04, edgeNoise), dirtW);
-          blended = mix(blended, blended * vec3(0.84, 0.88, 0.78), shoulderBand * 0.24);
+          // Soft feathered dirt trail blending (zero harsh dark trenches)
+          float dirtW = smoothstep(0.18, 0.72, splat.r + (edgeNoise - 0.5) * 0.26);
+          vec3 blended = mix(lushGrass, dirtCol * mix(0.97, 1.03, edgeNoise), dirtW);
 
-          // Organic noise-perturbed cobblestone plaza mask
-          float cobbleW = smoothstep(0.24, 0.72, splat.g + (edgeNoise - 0.5) * 0.22);
+          // Soft feathered stone walkway & circular plaza blending
+          float cobbleW = smoothstep(0.22, 0.74, splat.g + (edgeNoise - 0.5) * 0.2);
           blended = mix(blended, cobbleCol, cobbleW);
 
           // Gently mute extreme ground contrast so 32-bit sprites & red Boss telegraphs stay 100% readable
           float gLum = dot(blended, vec3(0.299, 0.587, 0.114));
-          blended = mix(vec3(gLum), blended, 0.88);
+          blended = mix(vec3(gLum), blended, 0.9);
 
           diffuseColor *= vec4(blended, 1.0);
         #endif
@@ -377,83 +376,108 @@ export function buildAetheriaTownSplatGround(assets: GameAssets): SplatGroundRes
   const cobble = createChannelLayer(worldSize);
   const moss = createChannelLayer(worldSize);
 
-  // --- DIRT ROAD SHOULDERS & FOOTPATHS ---
-  drawSoftRect(dirt, 0, -24, 10.6, 81.5, 0, 2.2, 1.0);
-  drawSoftRect(dirt, 0, 52, 10.6, 25.0, 0, 2.2, 1.0);
-  drawSoftRect(dirt, 0, 0, 129.0, 10.6, 0, 2.2, 1.0);
-  drawSoftRect(dirt, -14, -10, 7.6, 36.5, Math.atan2(-26, -18), 2.1, 1.0);
-  drawSoftRect(dirt, 14, -10, 7.6, 36.5, Math.atan2(26, -18), 2.1, 1.0);
+  // --- COMPLETE STONE WALKWAY NETWORK (INTUITIVE MMORPG WAYFINDING) ---
+  // Subtle warm-sandstone edge feathering underneath walkways (zero dark dirt trenches)
+  drawSoftDisc(dirt, 0, 0, 8.9, 1.4, 0.55);
 
-  // Bypass dirt shoulders around Guild Courtyard
-  drawSoftRect(dirt, -11.5, 33, 5.8, 31.5, 0, 1.9, 0.95);
-  drawSoftRect(dirt, 11.5, 33, 5.8, 31.5, 0, 1.9, 0.95);
-  drawSoftRect(dirt, 0, 45.5, 29.0, 5.8, 0, 1.9, 0.95);
+  // 1. Central Circular Flagstone Plaza around Fountain (0, 0)
+  drawSoftDisc(cobble, 0, 0, 8.2, 0.9, 1.0);
 
-  // Side dirt footpaths
-  drawSoftRect(dirt, -21.5, 22, 19.5, 4.2, 0, 1.8, 0.95);
-  drawSoftRect(dirt, 21.5, 22, 19.5, 4.2, 0, 1.8, 0.95);
-  drawSoftRect(dirt, -35, -31, 4.0, 15.0, 0, 1.8, 0.95);
-  drawSoftRect(dirt, 35, -31, 4.0, 15.0, 0, 1.8, 0.95);
+  // 2. Dedicated Flagstone Walkway to Elder Kael & Guild Hall (0, +24)
+  drawSoftRect(cobble, 0, 16.8, 2.8, 18.6, 0, 0.85, 1.0);
+  drawSoftDisc(cobble, 0, 24.5, 3.6, 1.0, 0.96);
 
-  // District courtyard dirt aprons
-  drawSoftDisc(dirt, -26, -20, 13.8, 2.4, 1.0);
-  drawSoftDisc(dirt, 26, -20, 13.8, 2.4, 1.0);
-  drawSoftRect(dirt, 0, 22, 25.0, 19.0, 0, 2.4, 1.0);
-  drawSoftDisc(dirt, 0, 0, 19.2, 2.5, 1.0);
+  // 3. Dedicated Main Flagstone Walkways to ALL 4 Map Exits / Portals (widening at portal thresholds)
+  // North Portal (Emerald Meadow, 0, -61)
+  drawSoftRect(cobble, 0, -34.0, 3.1, 52.5, 0, 0.95, 1.0);
+  drawSoftDisc(cobble, 0, -59.0, 4.8, 1.2, 1.0);
+  // West Portal (-61, 0)
+  drawSoftRect(cobble, -34.0, 0, 52.5, 3.1, 0, 0.95, 1.0);
+  drawSoftDisc(cobble, -59.0, 0, 4.8, 1.2, 1.0);
+  // East Portal (+61, 0)
+  drawSoftRect(cobble, 34.0, 0, 52.5, 3.1, 0, 0.95, 1.0);
+  drawSoftDisc(cobble, 59.0, 0, 4.8, 1.2, 1.0);
+  // South Portal (0, +61) — clean bypass arms around Guild Hall joining onto South Portal walkway
+  drawSoftRect(cobble, -11.5, 34.0, 2.5, 25.0, 0, 0.85, 0.96);
+  drawSoftRect(cobble, 11.5, 34.0, 2.5, 25.0, 0, 0.85, 0.96);
+  drawSoftRect(cobble, 0, 22.5, 23.0, 2.5, 0, 0.85, 0.96);
+  drawSoftRect(cobble, 0, 45.5, 25.5, 2.5, 0, 0.85, 0.96);
+  drawSoftRect(cobble, 0, 52.5, 3.1, 15.5, 0, 0.95, 1.0);
+  drawSoftDisc(cobble, 0, 59.0, 4.8, 1.2, 1.0);
 
-  // --- COBBLESTONE AVENUES & PLAZAS ---
-  drawSoftRect(cobble, 0, -24, 7.4, 78.0, 0, 1.5, 1.0);
-  drawSoftRect(cobble, 0, 52, 7.4, 22.0, 0, 1.5, 1.0);
-  drawSoftRect(cobble, 0, 0, 126.0, 7.4, 0, 1.5, 1.0);
-  drawSoftRect(cobble, -14, -10, 5.0, 34.0, Math.atan2(-26, -18), 1.4, 1.0);
-  drawSoftRect(cobble, 14, -10, 5.0, 34.0, Math.atan2(26, -18), 1.4, 1.0);
+  // 4. Branching Market & NPC Walkways to Merchant Mira (-26, -20) & Blacksmith Doran (+26, -20)
+  drawSoftCurveRoad(
+    cobble,
+    [
+      [-6.0, -4.8],
+      [-12.5, -9.8],
+      [-19.0, -14.8],
+      [-25.5, -19.5],
+    ],
+    2.4,
+    0.95,
+    0.98,
+  );
+  drawSoftDisc(cobble, -26, -20, 4.6, 1.1, 0.96);
 
-  drawSoftRect(cobble, -11.5, 33, 4.2, 30.0, 0, 1.3, 1.0);
-  drawSoftRect(cobble, 11.5, 33, 4.2, 30.0, 0, 1.3, 1.0);
-  drawSoftRect(cobble, 0, 45.5, 27.2, 4.2, 0, 1.3, 1.0);
+  drawSoftCurveRoad(
+    cobble,
+    [
+      [6.0, -4.8],
+      [12.5, -9.8],
+      [19.0, -14.8],
+      [25.5, -19.5],
+    ],
+    2.4,
+    0.95,
+    0.98,
+  );
+  drawSoftDisc(cobble, 26, -20, 4.6, 1.1, 0.96);
 
-  drawSoftDisc(cobble, -26, -20, 11.8, 1.6, 1.0);
-  drawSoftDisc(cobble, 26, -20, 11.8, 1.6, 1.0);
-  drawSoftRect(cobble, 0, 22, 21.8, 15.8, 0, 1.6, 1.0);
-  drawSoftDisc(cobble, 0, 0, 17.2, 1.7, 1.0);
-
-  // --- MOSSY / LUSH ORGANIC EDGES ---
-  drawSoftDisc(moss, 0, 0, 24.0, 4.5, 0.7);
-  drawSoftDisc(moss, -26, -20, 18.0, 4.0, 0.65);
-  drawSoftDisc(moss, 26, -20, 18.0, 4.0, 0.65);
-  drawSoftDisc(moss, -42, 24, 16.0, 6.0, 0.75);
-  drawSoftDisc(moss, 42, 24, 16.0, 6.0, 0.75);
-  drawSoftDisc(moss, -44, -40, 18.0, 6.5, 0.8);
-  drawSoftDisc(moss, 44, -40, 18.0, 6.5, 0.8);
+  // --- SUBTLE ORGANIC MEADOW WARMTH (ZERO BOXY DARK PATCHES) ---
+  drawSoftDisc(moss, 0, 0, 28.0, 12.0, 0.35);
+  drawSoftDisc(moss, -36, -28, 22.0, 10.0, 0.35);
+  drawSoftDisc(moss, 36, -28, 22.0, 10.0, 0.35);
+  drawSoftDisc(moss, -36, 28, 22.0, 10.0, 0.35);
+  drawSoftDisc(moss, 36, 28, 22.0, 10.0, 0.35);
 
   const { texture: splatTexture, mask } = packChannelsToSplat(worldSize, dirt, cobble, moss);
 
-  const grassTex = resolveGroundTexture(assets, 'meadow-grass', assets.env.grassTileset.map);
+  // Lush living town meadow grass with clovers & tiny daisies/buttercups
+  const livingGrassTex = new THREE.TextureLoader().load('/textures/town_grass_living.png');
+  livingGrassTex.wrapS = THREE.RepeatWrapping;
+  livingGrassTex.wrapT = THREE.RepeatWrapping;
+  livingGrassTex.colorSpace = THREE.SRGBColorSpace;
+  livingGrassTex.minFilter = THREE.LinearMipmapLinearFilter;
+  livingGrassTex.magFilter = THREE.LinearFilter;
+  livingGrassTex.generateMipmaps = true;
+  livingGrassTex.anisotropy = 8;
+
   const dirtTex = resolveGroundTexture(assets, 'dirt-path', assets.env.dirtArenaTileset.map);
 
-  // Seamless warm-ivory travertine courtyard slabs (4×4 slabs per 6.4m repeat => 1.6m × 1.6m per slab)
-  const ivorySlabTex = new THREE.TextureLoader().load('/textures/plaza_ivory_slabs.png');
-  ivorySlabTex.wrapS = THREE.RepeatWrapping;
-  ivorySlabTex.wrapT = THREE.RepeatWrapping;
-  ivorySlabTex.colorSpace = THREE.SRGBColorSpace;
-  ivorySlabTex.minFilter = THREE.LinearMipmapLinearFilter;
-  ivorySlabTex.magFilter = THREE.LinearFilter;
-  ivorySlabTex.generateMipmaps = true;
-  ivorySlabTex.anisotropy = 8;
+  // Weathered warm-cream & pale-tan sandstone flagstone paving
+  const flagstoneTex = new THREE.TextureLoader().load('/textures/plaza_flagstone_warm.png');
+  flagstoneTex.wrapS = THREE.RepeatWrapping;
+  flagstoneTex.wrapT = THREE.RepeatWrapping;
+  flagstoneTex.colorSpace = THREE.SRGBColorSpace;
+  flagstoneTex.minFilter = THREE.LinearMipmapLinearFilter;
+  flagstoneTex.magFilter = THREE.LinearFilter;
+  flagstoneTex.generateMipmaps = true;
+  flagstoneTex.anisotropy = 8;
 
   const mat = createSplatGroundMaterial({
     splatTexture,
-    grassTex,
+    grassTex: livingGrassTex,
     dirtTex,
-    cobbleTex: ivorySlabTex,
+    cobbleTex: flagstoneTex,
     worldSize,
-    grassTileSize: 6.2,
+    grassTileSize: 7.4,
     dirtTileSize: 5.4,
-    cobbleTileSize: 6.4,
-    grassTint: new THREE.Color('#b6d48a'),
-    dirtTint: new THREE.Color('#dcd0b8'),
-    cobbleTint: new THREE.Color('#f7f1e5'),
-    mossTint: new THREE.Color('#8cb86a'),
+    cobbleTileSize: 4.8,
+    grassTint: new THREE.Color('#eef7df'),
+    dirtTint: new THREE.Color('#d9c4a1'),
+    cobbleTint: new THREE.Color('#f7f0e2'),
+    mossTint: new THREE.Color('#86b458'),
   });
 
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSize, worldSize), mat);

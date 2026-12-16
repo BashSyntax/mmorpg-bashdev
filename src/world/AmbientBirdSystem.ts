@@ -57,15 +57,15 @@ const SCATTER_RADIUS = 2.25;
 const TOTAL_BIRDS = 12;
 const MAX_DRIFT_PETALS = 24;
 
-// Precomputed scenic prop perch points along Aetheria Town's fountain stone rim & 8 wooden benches
+// Precomputed scenic prop perch points along Aetheria Town's fountain stone rim & 6 circular-plaza benches
 const PROP_PERCH_SPOTS: readonly PerchSpot[] = [
   { x: Math.cos(0.45) * 3.1, y: 0.88, z: Math.sin(0.45) * 3.1, kind: 'fountain' },
   { x: Math.cos(2.35) * 3.1, y: 0.88, z: Math.sin(2.35) * 3.1, kind: 'fountain' },
   { x: Math.cos(4.15) * 3.1, y: 0.88, z: Math.sin(4.15) * 3.1, kind: 'fountain' },
-  { x: Math.cos(Math.PI * 0.18) * 9.8, y: 0.86, z: Math.sin(Math.PI * 0.18) * 9.8, kind: 'bench' },
-  { x: Math.cos(Math.PI * 0.82) * 9.8, y: 0.86, z: Math.sin(Math.PI * 0.82) * 9.8, kind: 'bench' },
-  { x: Math.cos(Math.PI * 1.32) * 9.8, y: 0.86, z: Math.sin(Math.PI * 1.32) * 9.8, kind: 'bench' },
-  { x: Math.cos(Math.PI * 1.68) * 9.8, y: 0.86, z: Math.sin(Math.PI * 1.68) * 9.8, kind: 'bench' },
+  { x: Math.cos(Math.PI * 0.14) * 7.1, y: 0.86, z: Math.sin(Math.PI * 0.14) * 7.1, kind: 'bench' },
+  { x: Math.cos(Math.PI * 0.86) * 7.1, y: 0.86, z: Math.sin(Math.PI * 0.86) * 7.1, kind: 'bench' },
+  { x: Math.cos(Math.PI * 1.38) * 7.1, y: 0.86, z: Math.sin(Math.PI * 1.38) * 7.1, kind: 'bench' },
+  { x: Math.cos(Math.PI * 1.62) * 7.1, y: 0.86, z: Math.sin(Math.PI * 1.62) * 7.1, kind: 'bench' },
 ];
 
 function createSoftOvalShadowTexture(): THREE.CanvasTexture {
@@ -137,11 +137,11 @@ export class AmbientBirdSystem {
 
   private spawnBirds(): void {
     const groundSeeds: ReadonlyArray<[number, number]> = [
-      [-4.8, 3.6],
-      [4.9, 2.8],
-      [-5.6, -3.2],
-      [5.2, -4.1],
-      [-2.2, 6.4],
+      [-4.6, 2.8],
+      [4.7, 2.2],
+      [-5.1, -2.6],
+      [0.6, 11.4],
+      [-0.7, 15.2],
     ];
 
     for (let i = 0; i < TOTAL_BIRDS; i++) {
@@ -281,17 +281,19 @@ export class AmbientBirdSystem {
   }
 
   private pickOpenGroundSpot(): THREE.Vector3 {
+    // 35% chance to land on Elder Kael's dedicated flagstone walkway, 65% on the 8.2m circular plaza
+    if (Math.random() < 0.35) {
+      return new THREE.Vector3((Math.random() - 0.5) * 2.1, 0.02, 9.2 + Math.random() * 10.5);
+    }
     for (let attempt = 0; attempt < 8; attempt++) {
       const a = Math.random() * Math.PI * 2;
-      const r = 4.6 + Math.random() * 7.6;
+      const r = 4.3 + Math.random() * 3.1;
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
-      // Keep clear of benches ring (r ≈ 9.8) and signpost (6.2, 6.2)
-      if (Math.abs(r - 9.8) < 1.1) continue;
-      if (Math.hypot(x - 6.2, z - 6.2) < 1.4) continue;
+      if (Math.hypot(x - 5.4, z - 5.4) < 1.3) continue;
       return new THREE.Vector3(x, 0.02, z);
     }
-    return new THREE.Vector3(-5.0, 0.02, 4.0);
+    return new THREE.Vector3(-4.8, 0.02, 2.8);
   }
 
   private triggerTakeoff(bird: AmbientBird, awayFromX?: number, awayFromZ?: number): void {

@@ -124,6 +124,9 @@ function createWindFoliageMaterial(
 ): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     map,
+    color: new THREE.Color('#e6f2cf'),
+    emissive: new THREE.Color('#354a24'),
+    emissiveIntensity: 0.26,
     alphaTest: 0.45,
     side: THREE.DoubleSide,
     roughness: 0.92,

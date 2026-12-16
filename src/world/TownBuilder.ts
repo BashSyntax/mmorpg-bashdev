@@ -125,44 +125,64 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const wroughtIronMat = makePixelMat(ptf.getWroughtIron(), { roughness: 0.42, metalness: 0.65 });
   const goldTrimMat = new THREE.MeshStandardMaterial({ color: '#e6b84c', roughness: 0.35, metalness: 0.72 });
 
-  // 3. CENTRAL GRAND PLAZA (ALUN-ALUN — 0, 0) FLUSH CONCENTRIC SANDSTONE BANDS
-  // Two clean, anti-aliased warm-sandstone / antique-gold circular rings encircling the fountain
-  // (replaces the old neon arcane star mosaic cleanly).
+  // 3. PURPOSEFUL CIRCULAR FLAGSTONE PLAZA (r = 8.2m) + WORN PALE-STONE CURB
+  // Concentric weathered sandstone flagstone masonry around the fountain, surrounded by lush Town Green grass.
   const concentricTex = createConcentricPlazaTrimTexture();
-  const concentricMat = new THREE.MeshBasicMaterial({
+  const concentricMat = new THREE.MeshStandardMaterial({
     map: concentricTex,
+    roughness: 0.9,
+    metalness: 0.02,
     transparent: true,
-    opacity: 0.82,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
-  const plazaRing = new THREE.Mesh(new THREE.PlaneGeometry(19.6, 19.6), concentricMat);
-  plazaRing.rotation.x = -Math.PI / 2;
-  plazaRing.position.y = 0.024;
-  plazaRing.renderOrder = 3;
-  zg.add(plazaRing);
+  const plazaDisc = new THREE.Mesh(new THREE.CircleGeometry(8.25, 64), concentricMat);
+  plazaDisc.rotation.x = -Math.PI / 2;
+  plazaDisc.position.y = 0.024;
+  plazaDisc.receiveShadow = true;
+  plazaDisc.renderOrder = 3;
+  zg.add(plazaDisc);
 
-  // Soft dappled morning tree-leaf canopy shadows along the 4 outer corners of the ivory plaza
+  // Subtle worn pale-stone circular curb broken cleanly into 4 quadrant arcs for N/S/E/W walkways
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: '#dcd2c0',
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const curbGap = 0.22; // clean 3.5m opening at each cardinal walkway (N, S, E, W)
+  const quadrantArcLen = Math.PI * 0.5 - curbGap * 2;
+  const curbArcGeo = new THREE.TorusGeometry(8.25, 0.13, 6, 18, quadrantArcLen);
+  for (let q = 0; q < 4; q++) {
+    const arc = new THREE.Mesh(curbArcGeo, curbMat);
+    arc.rotation.x = Math.PI / 2;
+    arc.rotation.z = q * (Math.PI * 0.5) + curbGap;
+    arc.position.set(0, 0.045, 0);
+    arc.receiveShadow = true;
+    arc.castShadow = true;
+    zg.add(arc);
+  }
+
+  // Soft dappled morning tree-leaf canopy shadows resting naturally on the green meadow & plaza verge
   const canopyShadowTex = createDappledCanopyShadowTexture();
   const canopyShadowMat = new THREE.MeshBasicMaterial({
     map: canopyShadowTex,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.2,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
-  const canopyCorners: ReadonlyArray<[number, number, number]> = [
-    [-13.5, -13.5, 0.2],
-    [13.5, -13.5, 1.4],
-    [-13.5, 13.5, 2.7],
-    [13.5, 13.5, 4.1],
+  const canopySpots: ReadonlyArray<[number, number, number]> = [
+    [-12.5, -10.5, 0.3],
+    [12.5, -10.5, 1.5],
+    [-12.0, 12.0, 2.6],
+    [12.0, 12.0, 4.0],
   ];
-  for (const [cx, cz, rot] of canopyCorners) {
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 12.5), canopyShadowMat);
+  for (const [cx, cz, rot] of canopySpots) {
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(11.0, 11.0), canopyShadowMat);
     decal.rotation.x = -Math.PI / 2;
     decal.rotation.z = rot;
     decal.position.set(cx, 0.022, cz);
@@ -170,30 +190,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     zg.add(decal);
   }
 
-  // Smooth pale-limestone curved curbs framing the 4 sunlit spring grass corners of the plaza
-  const curbMat = new THREE.MeshStandardMaterial({
-    color: '#dfd5c3',
-    roughness: 0.86,
-    metalness: 0.03,
-  });
-  const curbArcs: ReadonlyArray<[number, number, number]> = [
-    [-15.8, -15.8, 0],
-    [15.8, -15.8, Math.PI * 0.5],
-    [15.8, 15.8, Math.PI],
-    [-15.8, 15.8, Math.PI * 1.5],
-  ];
-  const curbGeo = new THREE.TorusGeometry(4.4, 0.22, 6, 16, Math.PI * 0.5);
-  for (const [qx, qz, rot] of curbArcs) {
-    const curb = new THREE.Mesh(curbGeo, curbMat);
-    curb.rotation.x = Math.PI / 2;
-    curb.rotation.z = rot;
-    curb.position.set(qx, 0.09, qz);
-    curb.receiveShadow = true;
-    curb.castShadow = true;
-    zg.add(curb);
-  }
-
-  // Subtle static fallen white & pastel-pink petals resting softly on the ivory courtyard slabs
+  // Subtle static fallen white & pastel-pink petals resting softly on the circular plaza
   const fallenPetals = createStaticFallenPetals();
   zg.add(fallenPetals);
 
@@ -207,32 +204,30 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   obstacles.push({ x: 0, z: 0, radius: 3.55 });
 
   // ============================================================================
-  // 8 MEDIEVAL WROUGHT-IRON & OAK PARK BENCHES RINGING THE GRAND PLAZA
+  // 6 MEDIEVAL WROUGHT-IRON & OAK PARK BENCHES NEATLY RINGING THE 8.2m CIRCULAR PLAZA
   // ============================================================================
   const benchAngles = [
-    Math.PI * 0.18,
-    Math.PI * 0.32,
-    Math.PI * 0.68,
-    Math.PI * 0.82,
-    Math.PI * 1.18,
-    Math.PI * 1.32,
-    Math.PI * 1.68,
-    Math.PI * 1.82,
+    Math.PI * 0.14,
+    Math.PI * 0.86,
+    Math.PI * 1.12,
+    Math.PI * 1.38,
+    Math.PI * 1.62,
+    Math.PI * 1.88,
   ];
   benchAngles.forEach((ang) => {
-    const bx = Math.cos(ang) * 9.8;
-    const bz = Math.sin(ang) * 9.8;
+    const bx = Math.cos(ang) * 7.1;
+    const bz = Math.sin(ang) * 7.1;
     const facingInwardYaw = Math.atan2(-Math.cos(ang), -Math.sin(ang));
     const bench = createMedievalWoodenBench(oakWarmMat, oakDarkMat, wroughtIronMat);
     bench.position.set(bx, 0.015, bz);
     bench.rotation.y = facingInwardYaw;
     zg.add(bench);
-    zg.add(envManual.createGroundShadow(bx, bz, 1.15, 0.28, 0.015));
+    zg.add(envManual.createGroundShadow(bx, bz, 1.1, 0.28, 0.015));
     obstacles.push({ x: bx, z: bz, radius: 0.85 });
   });
 
   // ============================================================================
-  // 4 CARVED STONE PLANTER FLOWERBEDS AROUND THE GRAND PLAZA (DELICATE MORNING PASTELS)
+  // 4 CARVED STONE PLANTER FLOWERBEDS NESTLED IN THE LIVING GRASS OUTSIDE THE CURB
   // ============================================================================
   const flowerPalettes: ReadonlyArray<[string, string]> = [
     ['#f5bfd0', '#fff6e4'],
@@ -240,26 +235,26 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     ['#f4d8e6', '#fff9ec'],
     ['#f7d0bc', '#fff4dc'],
   ];
-  const flowerAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+  const flowerAngles = [Math.PI * 0.26, Math.PI * 0.74, Math.PI * 1.25, Math.PI * 1.75];
   flowerAngles.forEach((ang, idx) => {
-    const fx = Math.cos(ang) * 13.4;
-    const fz = Math.sin(ang) * 13.4;
+    const fx = Math.cos(ang) * 10.6;
+    const fz = Math.sin(ang) * 10.6;
     const [pA, pB] = flowerPalettes[idx % flowerPalettes.length];
     const planter = createStoneFlowerbed(carvedStoneLightMat, carvedStoneDarkMat, pA, pB);
     planter.position.set(fx, 0.015, fz);
     planter.rotation.y = ang;
     zg.add(planter);
-    zg.add(envManual.createGroundShadow(fx, fz, 2.35, 0.28, 0.014));
+    zg.add(envManual.createGroundShadow(fx, fz, 2.3, 0.28, 0.014));
     obstacles.push({ x: fx, z: fz, radius: 1.95 });
   });
 
-  // Crisp 3D Wooden Wayfinding Signpost near Grand Plaza edge
+  // Crisp 3D Wooden Wayfinding Signpost right on the circular plaza rim
   const plazaSign = createWoodenSignpostMesh(carvedStoneDarkMat, oakWarmMat, oakDarkMat, wroughtIronMat);
-  plazaSign.position.set(6.2, 0.015, 6.2);
+  plazaSign.position.set(5.4, 0.015, 5.4);
   plazaSign.rotation.y = -Math.PI * 0.25;
   zg.add(plazaSign);
-  zg.add(envManual.createGroundShadow(6.2, 6.2, 0.55, 0.25, 0.015));
-  obstacles.push({ x: 6.2, z: 6.2, radius: 0.45 });
+  zg.add(envManual.createGroundShadow(5.4, 5.4, 0.55, 0.25, 0.015));
+  obstacles.push({ x: 5.4, z: 5.4, radius: 0.45 });
 
   // Warm Wrought-Iron Streetlamps framing the Grand Plaza & Main Avenues
   const lampCoords: Array<[number, number]> = [
@@ -1486,8 +1481,8 @@ function addTownHouse(
 }
 
 /**
- * Generates a crisp, anti-aliased 1024×1024 CanvasTexture with 2 flush concentric
- * warm-sandstone / antique-gold (#D5C09A) circular plaza trim bands encircling the fountain.
+ * Generates a crisp 1024×1024 concentric weathered warm-cream & pale-tan sandstone flagstone
+ * masonry disc texture for the 8.2m circular fountain plaza (soft warm-taupe joints).
  */
 function createConcentricPlazaTrimTexture(): THREE.CanvasTexture {
   const size = 1024;
@@ -1498,44 +1493,45 @@ function createConcentricPlazaTrimTexture(): THREE.CanvasTexture {
   const cx = size * 0.5;
   const cy = size * 0.5;
 
-  const drawBand = (radius: number, width: number, fill: string, edge: string) => {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = width;
-    ctx.stroke();
+  // Base warm-cream sandstone fill inside circular plaza
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 496, 0, Math.PI * 2);
+  ctx.fillStyle = '#e7dcc8';
+  ctx.fill();
+  ctx.clip();
 
-    // Subtle warm-taupe stone joint outlines on inner & outer circumference
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius - width * 0.5, 0, Math.PI * 2);
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+  // Draw concentric courses of individual weathered sandstone blocks with subtle tonal variation
+  const stoneTones = ['#ece3d1', '#e4d8c2', '#ded1b9', '#eadfcd', '#e1d4bd'];
+  const ringRadii = [190, 250, 312, 374, 436, 496];
+  for (let rIdx = 0; rIdx < ringRadii.length; rIdx++) {
+    const rOuter = ringRadii[rIdx];
+    const rInner = rIdx === 0 ? 130 : ringRadii[rIdx - 1];
+    const segCount = Math.round((rOuter * 2 * Math.PI) / 64);
+    const angleOffset = (rIdx % 2) * (Math.PI / segCount);
 
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius + width * 0.5, 0, Math.PI * 2);
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    // Faint radial slab joints along the band
-    const segs = Math.round(radius / 18);
-    ctx.strokeStyle = 'rgba(165, 145, 114, 0.34)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < segs; i++) {
-      const a = (i / segs) * Math.PI * 2;
+    for (let s = 0; s < segCount; s++) {
+      const a0 = angleOffset + (s / segCount) * Math.PI * 2;
+      const a1 = angleOffset + ((s + 1) / segCount) * Math.PI * 2;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * (radius - width * 0.5), cy + Math.sin(a) * (radius - width * 0.5));
-      ctx.lineTo(cx + Math.cos(a) * (radius + width * 0.5), cy + Math.sin(a) * (radius + width * 0.5));
+      ctx.arc(cx, cy, rOuter, a0, a1);
+      ctx.arc(cx, cy, rInner, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = stoneTones[(rIdx * 7 + s * 3) % stoneTones.length];
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(176, 158, 132, 0.58)';
+      ctx.lineWidth = 3;
       ctx.stroke();
     }
-    ctx.restore();
-  };
+  }
 
-  // Outer refined warm-sandstone ring + inner subtle antique-gold trim ring
-  drawBand(456, 32, 'rgba(213, 192, 154, 0.78)', 'rgba(176, 156, 124, 0.52)');
-  drawBand(350, 14, 'rgba(218, 198, 160, 0.52)', 'rgba(178, 158, 126, 0.38)');
+  // Subtle worn outer border band
+  ctx.beginPath();
+  ctx.arc(cx, cy, 486, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(196, 178, 148, 0.65)';
+  ctx.lineWidth = 18;
+  ctx.stroke();
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

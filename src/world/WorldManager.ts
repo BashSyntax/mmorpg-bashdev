@@ -664,22 +664,63 @@ export class WorldManager {
     if (this.currentSplatMask) {
       const portalPositions = this.portals.map((p) => ({ x: p.position.x, z: p.position.z }));
       if (zone.theme === 'town') {
+        // Strict edge-anchored town landscaping ONLY (along fences, building/stall foundations, and tree bases)
+        // Zero mid-lawn dark weed scatter, with >= 0.6m exclusion buffer around all stone walkways & NPC hubs.
+        const boxes = this.boxObstacles;
+        const circles = this.obstacles;
+        const splatMask = this.currentSplatMask;
         this.foliageSystem = new FoliageSystem(
           this.assets,
           {
             biome: 'meadow',
             spread: 59,
-            grassCount: 820,
-            flowerCount: 240,
+            grassCount: 240,
+            flowerCount: 95,
             seed: 4401,
-            splatMask: this.currentSplatMask,
-            boxObstacles: this.boxObstacles,
-            circleObstacles: this.obstacles,
+            splatMask,
+            boxObstacles: boxes,
+            circleObstacles: circles,
             portalPositions,
-            extraExclude: (x, z) =>
-              Math.hypot(x, z) < 20 || (Math.abs(x) < 6 && z > 2 && z < 12),
-            grassScale: 0.64,
-            flowerScale: 0.62,
+            extraExclude: (x, z) => {
+              // Strict path/plaza exclusion with >= 0.6m buffer padding
+              const buf = 0.65;
+              if (
+                !splatMask.isGrassArea(x, z, 0.14) ||
+                !splatMask.isGrassArea(x + buf, z, 0.14) ||
+                !splatMask.isGrassArea(x - buf, z, 0.14) ||
+                !splatMask.isGrassArea(x, z + buf, 0.14) ||
+                !splatMask.isGrassArea(x, z - buf, 0.14)
+              ) {
+                return true;
+              }
+              // Exclude central plaza & NPC standing zones
+              if (Math.hypot(x, z) < 10.5) return true;
+              if (Math.hypot(x, z - 24) < 4.5) return true;
+              if (Math.hypot(x + 26, z + 20) < 5.5) return true;
+              if (Math.hypot(x - 26, z + 20) < 5.5) return true;
+
+              // Allow ONLY near architectural anchors:
+              // 1) Perimeter fences (|x| >= 53 or |z| >= 53)
+              if (Math.abs(x) >= 53 || Math.abs(z) >= 53) return false;
+              // 2) Beside/behind buildings & market stalls (within 2.4m of any boxObstacle)
+              for (let i = 0; i < boxes.length; i++) {
+                const b = boxes[i];
+                const dx = Math.max(b.minX - x, 0, x - b.maxX);
+                const dz = Math.max(b.minZ - z, 0, z - b.maxZ);
+                const d = Math.hypot(dx, dz);
+                if (d >= 0.45 && d <= 2.4) return false;
+              }
+              // 3) Clustered lightly around tree trunks & streetlamp bases
+              for (let i = 0; i < circles.length; i++) {
+                const c = circles[i];
+                const d = Math.hypot(x - c.x, z - c.z) - c.radius;
+                if (d >= 0.35 && d <= 1.75) return false;
+              }
+              // Reject all open mid-lawn spots
+              return true;
+            },
+            grassScale: 0.56,
+            flowerScale: 0.54,
           },
           this.graphicsQuality,
         );
