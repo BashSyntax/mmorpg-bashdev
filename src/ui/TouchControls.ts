@@ -23,12 +23,13 @@ interface TouchSkillUI {
 /**
  * Multi-touch Virtual Controller Overlay for Single-Character Mobile Mode.
  * - Left side: Refined 116×116 Virtual Analog Joystick (46px thumb knob) with safe-area padding
- * - Bottom-center: Unified Utility Pill Dock (`[ HP ] [ MP ] | [ AUTO ]`, 42×42 circular buttons)
- * - Right side Honor of Kings Thumb Arc:
- *     Basic Attack (70×70, lifted & inset from bottom-right corner, hold-to-combo),
- *     3 Active Skills (52×52 each) on a true 90° quarter-circle arc (180° left, 135° diagonal, 90° top)
- *     at uniform radius R around Basic Attack center,
- *     and Dash (46×46) in the outer-left Battle Spell ("Flicker") slot.
+ * - Bottom-center: Unified Utility Pill Dock (`[ HP ] [ MP ] | [ AUTO ]`, 38–42px buttons)
+ * - Right side Ergonomic Right-Thumb Combat Cluster:
+ *     Basic Attack (64×64, bottom-right anchor, tap = combo / hold 0.65s = Charge Attack with radial ring),
+ *     Dash / Dodge (48×48, 8 o'clock directly left of Attack, boot/wind icon + radial cooldown sweep),
+ *     Jump (44×44, 1 o'clock above-right of Attack for smooth Jump → Attack Air Attack swipe),
+ *     3 Active Skills (44×44 each, 9:30 to 11:30 curved arc along upper-left perimeter),
+ *     Contextual Interact / Climb button (above-left of Skill Arc, only visible when in range).
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
@@ -38,12 +39,14 @@ export class TouchControls {
 
   private readonly attackBtn: HTMLButtonElement;
   private readonly attackIcon: HTMLElement;
+  private readonly attackChargeRing: HTMLDivElement;
   private readonly skillBtns: [TouchSkillUI, TouchSkillUI, TouchSkillUI];
   private readonly dashBtn: HTMLButtonElement;
   private readonly dashCdSweep: HTMLDivElement;
   private readonly dashCdText: HTMLSpanElement;
   private readonly jumpBtn: HTMLButtonElement;
   private readonly talkBtn: HTMLButtonElement;
+  private readonly talkIconEl: HTMLSpanElement;
   private readonly talkLabelEl: HTMLSpanElement;
   private activeContextAction: 'npc' | 'ladder' | null = null;
 
@@ -73,15 +76,15 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- BOTTOM-CENTER: CONTEXTUAL NPC TALK BUTTON ABOVE QUICK-SLOT DOCK (ZERO OVERLAP) -->
-      <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Talk to NPC">
-        <span class="touch-talk-icon" aria-hidden="true">💬</span>
+      <!-- CONTEXTUAL INTERACT / CLIMB BUTTON (ABOVE-LEFT OF SKILL ARC, ONLY WHEN IN RANGE) -->
+      <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Interact">
+        <span class="touch-talk-icon" id="touch-talk-icon" aria-hidden="true">💬</span>
         <span class="touch-talk-label" id="touch-talk-label">Talk</span>
       </button>
 
-      <!-- RIGHT SIDE: HONOR OF KINGS 90° QUARTER-CIRCLE THUMB ARC + FLICKER DASH -->
+      <!-- RIGHT SIDE: ERGONOMIC RIGHT-THUMB COMBAT CLUSTER -->
       <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
-        <!-- Skill 1 (9 o'clock — 180°, directly left of Basic Attack) -->
+        <!-- Skill 1 (9:30 along upper-left perimeter of Basic Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
           <span class="pixel-icon touch-skill-art" id="touch-skill-0-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-0-mp"></span>
@@ -90,7 +93,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 2 (10:30 — 135°, upper-left diagonal midpoint) -->
+        <!-- Skill 2 (10:30 along upper-left perimeter of Basic Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-1" id="touch-skill-1" type="button" aria-label="Skill 2">
           <span class="pixel-icon touch-skill-art" id="touch-skill-1-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-1-mp"></span>
@@ -99,7 +102,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 3 / Ultimate (12 o'clock — 90°, directly above Basic Attack) -->
+        <!-- Skill 3 / Ultimate (11:30 along upper-left perimeter of Basic Attack) -->
         <button class="touch-btn touch-btn-skill touch-skill-2" id="touch-skill-2" type="button" aria-label="Ultimate Skill">
           <span class="pixel-icon touch-skill-art" id="touch-skill-2-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-2-mp"></span>
@@ -108,7 +111,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Dash / Battle Spell ("Flicker" — outer-left of Skill 1) -->
+        <!-- Dash / Dodge (48×48 — 8 o'clock, directly left of Basic Attack) -->
         <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
           ${renderIconHtml('dash', 'touch-skill-art')}
           <div class="touch-cd-radial hidden" id="touch-dash-cd">
@@ -116,14 +119,15 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Compact Thumb-Friendly Jump Button beside Right-Thumb Combat Arc -->
+        <!-- Jump (44×44 — 1 o'clock, directly above-right of Basic Attack for Jump → Attack swipe) -->
         <button class="touch-btn touch-btn-jump" id="touch-btn-jump" type="button" aria-label="Jump">
-          <span class="touch-jump-glyph" aria-hidden="true">⬆</span>
+          <span class="touch-jump-glyph" aria-hidden="true">⤴</span>
           <span class="touch-jump-lbl">JUMP</span>
         </button>
 
-        <!-- Basic Attack (Primary Anchor, Lifted & Inset Thumb Rest, Hold-to-Combo) -->
+        <!-- Basic Attack (64×64 Primary Anchor, Tap = Combo / Hold 0.65s = Charge Heavy) -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
+          <div class="touch-charge-ring hidden" id="touch-attack-charge-ring" aria-hidden="true"></div>
           <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
         </button>
       </div>
@@ -137,6 +141,7 @@ export class TouchControls {
 
     this.attackBtn = this.root.querySelector('#touch-btn-attack')!;
     this.attackIcon = this.root.querySelector('#touch-attack-icon')!;
+    this.attackChargeRing = this.root.querySelector('#touch-attack-charge-ring')!;
     this.skillBtns = ([0, 1, 2] as const).map((i) => ({
       btn: this.root.querySelector<HTMLButtonElement>(`#touch-skill-${i}`)!,
       icon: this.root.querySelector<HTMLElement>(`#touch-skill-${i}-icon`)!,
@@ -150,6 +155,7 @@ export class TouchControls {
     this.dashCdText = this.root.querySelector('#touch-dash-cd-text')!;
     this.jumpBtn = this.root.querySelector('#touch-btn-jump')!;
     this.talkBtn = this.root.querySelector('#touch-btn-talk')!;
+    this.talkIconEl = this.root.querySelector('#touch-talk-icon')!;
     this.talkLabelEl = this.root.querySelector('#touch-talk-label')!;
 
     this.bindJoystick();
@@ -314,7 +320,9 @@ export class TouchControls {
     if (!visible) {
       this.resetJoystick();
       this.attackPointerId = null;
-      this.attackBtn.classList.remove('is-pressed');
+      this.attackBtn.classList.remove('is-pressed', 'is-charging', 'is-charge-ready');
+      this.attackChargeRing.classList.add('hidden');
+      this.attackChargeRing.classList.remove('is-charge-full');
       this.input.clearTouchState();
     }
   }
@@ -328,27 +336,45 @@ export class TouchControls {
   ): void {
     if (!this.visible || !player) return;
 
-    // 0. Contextual NPC Talk or Ladder Climb Button above Potion Dock
+    // 0. Contextual NPC Talk or Ladder Climb Button (above-left of Skill Arc, only when in range)
     if (nearbyNpc) {
       this.activeContextAction = 'npc';
       this.talkBtn.classList.remove('hidden');
+      this.talkIconEl.textContent = '💬';
       this.talkLabelEl.textContent = `Talk · ${nearbyNpc.shortName}`;
     } else if (nearbyLadder && !player.isClimbing) {
       this.activeContextAction = 'ladder';
       this.talkBtn.classList.remove('hidden');
-      this.talkLabelEl.textContent = `🪜 ${nearbyLadder.promptText}`;
+      this.talkIconEl.textContent = '🪜';
+      this.talkLabelEl.textContent = nearbyLadder.promptText;
     } else {
       this.activeContextAction = null;
       this.talkBtn.classList.add('hidden');
     }
 
-    // 1. Basic Attack icon: show currently equipped weapon from equip.png, or class signature weapon
+    // 1. Basic Attack icon + circular radial Charge Attack progress ring
     const equippedWeaponId = progression.character?.equipment.weapon ?? null;
     const equippedWeapon = equippedWeaponId ? getItemDef(equippedWeaponId) : null;
     const attackIconId = equippedWeapon?.iconId ?? `basic_${player.role}`;
     if (attackIconId !== this.lastAttackIconId) {
       this.lastAttackIconId = attackIconId;
       applyIconToElement(this.attackIcon, attackIconId);
+    }
+
+    const charge = player.chargeProgress;
+    if (charge > 0.01) {
+      const deg = Math.min(360, charge * 360);
+      const isFull = charge >= 0.999;
+      const ringColor = isFull ? '#fff29c' : '#ffb84d';
+      this.attackChargeRing.classList.remove('hidden');
+      this.attackChargeRing.classList.toggle('is-charge-full', isFull);
+      this.attackChargeRing.style.background = `conic-gradient(${ringColor} ${deg.toFixed(1)}deg, rgba(255, 255, 255, 0.14) 0deg)`;
+      this.attackBtn.classList.add('is-charging');
+      this.attackBtn.classList.toggle('is-charge-ready', isFull);
+    } else {
+      this.attackChargeRing.classList.add('hidden');
+      this.attackChargeRing.classList.remove('is-charge-full');
+      this.attackBtn.classList.remove('is-charging', 'is-charge-ready');
     }
 
     // 2. Active Skill Slots (dynamically reflect equipped SkillModal loadout & class)

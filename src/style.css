@@ -4717,22 +4717,21 @@ body,
   pointer-events: none;
 }
 
-/* Right Side: Honor of Kings 90° Quarter-Circle Thumb Arc + Outer-Left Flicker Dash
- * Anchor box matches Basic Attack (70×70), lifted & inset generously from bottom-right corner.
- * Every surrounding button is positioned mathematically from Basic Attack center (--hok-cx, --hok-cy). */
+/* Right Side: Ergonomic Right-Thumb Combat Cluster (Android Landscape 844×390 & compact 667×375)
+ * Anchor box matches Basic Attack (64×64) at bottom-right with safe-area padding.
+ * Every surrounding button is positioned mathematically from Basic Attack center (--hok-cx, --hok-cy)
+ * with guaranteed >= 12px edge-to-edge clearance and zero overlap. */
 .touch-action-cluster {
-  --hok-atk: 70px;
-  --hok-skill: 52px;
-  --hok-dash: 46px;
-  --hok-r: clamp(80px, 21dvh, 94px);
-  --hok-dash-dx: calc(var(--hok-r) + 62px);
-  --hok-dash-dy: 6px;
+  --hok-atk: 64px;
+  --hok-dash: 48px;
+  --hok-jump: 44px;
+  --hok-skill: 44px;
   --hok-cx: calc(var(--hok-atk) * 0.5);
   --hok-cy: calc(var(--hok-atk) * 0.5);
 
   position: fixed;
-  right: calc(clamp(34px, 5vw, 52px) + env(safe-area-inset-right, 0px));
-  bottom: calc(clamp(28px, 7.8dvh, 40px) + env(safe-area-inset-bottom, 0px));
+  right: calc(22px + env(safe-area-inset-right, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   width: var(--hok-atk);
   height: var(--hok-atk);
   overflow: visible;
@@ -4760,6 +4759,7 @@ body,
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: pointer;
   transition: transform 0.08s ease, box-shadow 0.12s ease, border-color 0.12s ease, filter 0.1s ease;
 }
@@ -4767,7 +4767,11 @@ body,
 .touch-btn.is-pressed,
 .touch-btn:active:not(:disabled) {
   transform: scale(0.92);
-  filter: brightness(1.16);
+  filter: brightness(1.18);
+  box-shadow:
+    0 0 0 1.5px rgba(16, 9, 5, 0.9),
+    0 0 16px rgba(255, 214, 110, 0.55),
+    0 3px 10px rgba(0, 0, 0, 0.72);
 }
 
 /* Circular skill art cropped cleanly inside the gold bezel */
@@ -4789,12 +4793,13 @@ body,
   pointer-events: none;
 }
 
-/* 1. Basic Attack (Primary Honor of Kings Thumb Rest Anchor: 70×70, Gold Double-Ring) */
+/* 1. Basic Attack (Primary Anchor — 64×64, Tap = Combo / Hold 0.65s = Charge Attack) */
 .touch-btn-attack {
   right: 0;
   bottom: 0;
   width: var(--hok-atk);
   height: var(--hok-atk);
+  overflow: visible;
   border: 3px solid #f0be62;
   background: radial-gradient(circle at 35% 28%, rgba(126, 44, 26, 0.95), rgba(44, 16, 11, 0.97));
   box-shadow:
@@ -4814,29 +4819,74 @@ body,
   z-index: 1;
 }
 
-/* 2. Three Active Skills in True Honor of Kings 90° Quarter-Circle Arc (52×52 uniform, Radius R) */
+.touch-btn-attack.is-charging {
+  border-color: #ffd269;
+  box-shadow:
+    0 0 0 2px rgba(16, 9, 5, 0.92),
+    0 0 18px rgba(255, 190, 68, 0.55),
+    0 7px 18px rgba(0, 0, 0, 0.74);
+}
+
+.touch-btn-attack.is-charge-ready {
+  border-color: #fff6b8;
+  box-shadow:
+    0 0 0 2px rgba(16, 9, 5, 0.92),
+    0 0 26px rgba(255, 232, 118, 0.92),
+    0 7px 20px rgba(0, 0, 0, 0.76);
+}
+
+/* Circular Radial Charge Progress Ring around Basic Attack border */
+.touch-charge-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  padding: 4px;
+  pointer-events: none;
+  z-index: 4;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4.5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4.5px), #000 calc(100% - 4px));
+  filter: drop-shadow(0 0 6px rgba(255, 200, 76, 0.85));
+}
+
+.touch-charge-ring.is-charge-full {
+  filter: drop-shadow(0 0 10px rgba(255, 242, 150, 0.98));
+  animation: touchChargePulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes touchChargePulse {
+  from {
+    transform: scale(1);
+    opacity: 0.92;
+  }
+  to {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+/* 2. Active Skill Arc (44×44 each — 9:30 to 11:30 along upper-left perimeter of Basic Attack) */
 .touch-btn-skill {
   width: var(--hok-skill);
   height: var(--hok-skill);
   border-color: #d8a956;
 }
 
-/* Skill 1: 9 o'clock (180°, dx = -R, dy = 0) directly left of Basic Attack */
+/* Skill 1: 9:30 (dx = -104px, dy = +46px from Attack center) */
 .touch-skill-0 {
-  right: calc(var(--hok-cx) + var(--hok-r) - var(--hok-skill) * 0.5);
-  bottom: calc(var(--hok-cy) - var(--hok-skill) * 0.5);
+  right: calc(var(--hok-cx) + 104px - var(--hok-skill) * 0.5);
+  bottom: calc(var(--hok-cy) + 46px - var(--hok-skill) * 0.5);
 }
 
-/* Skill 2: 10:30 (135°, dx = -0.7071*R, dy = -0.7071*R) upper-left diagonal */
+/* Skill 2: 10:30 (dx = -74px, dy = +96px from Attack center) */
 .touch-skill-1 {
-  right: calc(var(--hok-cx) + var(--hok-r) * 0.7071 - var(--hok-skill) * 0.5);
-  bottom: calc(var(--hok-cy) + var(--hok-r) * 0.7071 - var(--hok-skill) * 0.5);
+  right: calc(var(--hok-cx) + 74px - var(--hok-skill) * 0.5);
+  bottom: calc(var(--hok-cy) + 96px - var(--hok-skill) * 0.5);
 }
 
-/* Skill 3 / Ultimate: 12 o'clock (90°, dx = 0, dy = -R) directly above Basic Attack */
+/* Skill 3 / Ultimate: 11:30 (dx = -24px, dy = +122px from Attack center) */
 .touch-skill-2 {
-  right: calc(var(--hok-cx) - var(--hok-skill) * 0.5);
-  bottom: calc(var(--hok-cy) + var(--hok-r) - var(--hok-skill) * 0.5);
+  right: calc(var(--hok-cx) + 24px - var(--hok-skill) * 0.5);
+  bottom: calc(var(--hok-cy) + 122px - var(--hok-skill) * 0.5);
   border: 2.5px solid #ffd700;
   box-shadow:
     0 0 0 1.5px rgba(16, 9, 5, 0.9),
@@ -4895,13 +4945,42 @@ body,
   color: #fff6d0;
 }
 
-/* 3. Dash / Battle Spell ("Flicker" — 46×46, outer-left of Skill 1: dx = -(R+62px), dy = +6px) */
+/* 3. Dash / Dodge (48×48 — 8 o'clock, directly left of Basic Attack: dx = -72px, dy = -4px) */
 .touch-btn-dash {
-  right: calc(var(--hok-cx) + var(--hok-dash-dx) - var(--hok-dash) * 0.5);
-  bottom: calc(var(--hok-cy) - var(--hok-dash-dy) - var(--hok-dash) * 0.5);
+  right: calc(var(--hok-cx) + 72px - var(--hok-dash) * 0.5);
+  bottom: calc(var(--hok-cy) - 4px - var(--hok-dash) * 0.5);
   width: var(--hok-dash);
   height: var(--hok-dash);
   border-color: #7ee2a8;
+}
+
+/* 3b. Jump (44×44 — 1 o'clock, directly above-right of Attack: dx = +8px, dy = +68px) */
+.touch-btn-jump {
+  right: calc(var(--hok-cx) - 8px - var(--hok-jump) * 0.5);
+  bottom: calc(var(--hok-cy) + 68px - var(--hok-jump) * 0.5);
+  width: var(--hok-jump);
+  height: var(--hok-jump);
+  border-color: #7cc9ff;
+  background: radial-gradient(circle at 35% 28%, rgba(30, 56, 82, 0.94), rgba(14, 24, 38, 0.96));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  color: #e6f6ff;
+}
+
+.touch-jump-glyph {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.touch-jump-lbl {
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #bce4ff;
 }
 
 /* 4. Bottom-Center Quick-Use Potion Buttons (42×42 each inside unified .touch-potion-dock) */
@@ -5100,7 +5179,8 @@ body,
   }
 
   .touch-action-cluster {
-    --hok-dash-dx: calc(var(--hok-r) + 56px);
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -10819,14 +10899,28 @@ body,
 }
 
 .mode-mobile .touch-talk-btn {
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  left: auto;
+  right: calc(188px + env(safe-area-inset-right, 0px));
+  bottom: calc(134px + env(safe-area-inset-bottom, 0px));
+  transform: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mode-mobile .touch-talk-btn.is-pressed,
+.mode-mobile .touch-talk-btn:active {
+  transform: scale(0.92);
 }
 
 .mode-mobile .hud-autonav-pill {
   bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
-.mode-mobile.qs-expanded .touch-talk-btn,
+.mode-mobile.qs-expanded .touch-talk-btn {
+  bottom: calc(168px + env(safe-area-inset-bottom, 0px));
+}
+
 .mode-mobile.qs-expanded .hud-autonav-pill {
   bottom: calc(158px + env(safe-area-inset-bottom, 0px));
 }
@@ -10859,7 +10953,6 @@ body,
     font-size: 13px;
   }
 
-  .mode-mobile .touch-talk-btn,
   .mode-mobile .hud-autonav-pill {
     left: calc(50% - 22px);
   }
@@ -12533,33 +12626,4 @@ body,
   .sys-set-desc {
     font-size: 10.5px;
   }
-}
-
-/* Compact Thumb-Friendly Mobile Jump Button beside Right-Thumb Combat Arc */
-.touch-btn-jump {
-  right: calc(var(--hok-cx) + var(--hok-dash-dx) - var(--hok-dash) * 0.5);
-  bottom: calc(var(--hok-cy) - var(--hok-dash-dy) + var(--hok-dash) * 0.72);
-  width: var(--hok-dash);
-  height: var(--hok-dash);
-  border-color: #7cc9ff;
-  background: radial-gradient(circle at 35% 28%, rgba(30, 56, 82, 0.94), rgba(14, 24, 38, 0.96));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  color: #e6f6ff;
-}
-
-.touch-jump-glyph {
-  font-size: 14px;
-  line-height: 1;
-}
-
-.touch-jump-lbl {
-  font-size: 7.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  color: #bce4ff;
 }

@@ -85,7 +85,7 @@ export interface HUDCallbacks {
  * - Top-Left Zone: Compact JRPG Player Status Frame (Portrait, LVL, Name, Class, HP, MP, Passives)
  * - Top-Center Zone: Strictly constrained Boss HP + Break bar or Respawn Pill (zero collision)
  * - Top-Right Zone: Single `☰ Menu` Toggle Button + Collapsible Espresso & Gold Dropdown Drawer
- *   (Equipment [C], Inventory [I] + Gold, Skills [V], Time [T], Control Mode, Fullscreen, Audio, Respawn)
+ *   (Equipment [C], Inventory [I] + Gold, Skills [B], Time [T], Control Mode, Fullscreen, Audio, Respawn)
  * - Bottom-Center (PC): Unified 7-slot MMORPG Action Hotbar above full-width EXP bar
  * - Bottom (Mobile): Slim 6px EXP bar cleanly below TouchControls Joystick, Potion Dock & Skill Arc
  */
@@ -361,7 +361,7 @@ export class HUD {
                   ${renderIconHtml('arcane_focus', 'hud-drawer-icon')}
                   <span class="hud-drawer-text">Skills &amp; Loadout</span>
                   <span class="hud-drawer-skill-badge hidden" id="hud-menu-skill-badge" aria-label="Unspent Skill Points">0</span>
-                  <kbd class="hud-drawer-kbd kb-only">V</kbd>
+                  <kbd class="hud-drawer-kbd kb-only">B</kbd>
                 </button>
 
                 <button class="hud-drawer-item" id="hud-menu-quests" type="button" role="menuitem">
@@ -464,7 +464,7 @@ export class HUD {
 
       <!-- BOTTOM CENTER (PC): 7-SLOT MMORPG ACTION HOTBAR WITH ILLUSTRATED ICONS & RADIAL COOLDOWNS -->
       <div class="mmorpg-hotbar" id="hud-hotbar">
-        <button class="hotbar-slot slot-basic" id="slot-basic" title="Basic Attack (J / Left Click)">
+        <button class="hotbar-slot slot-basic" id="slot-basic" title="Basic Attack (J / Left Click) · Hold 0.65s = Charge Heavy · Mid-Air = Air Attack">
           <span class="slot-key">J</span>
           <span class="pixel-icon slot-pixel-icon" id="slot-basic-icon"></span>
           <span class="slot-label" id="slot-basic-name">ATTACK</span>
@@ -505,7 +505,7 @@ export class HUD {
 
         <div class="hotbar-divider"></div>
 
-        <button class="hotbar-slot slot-dash" id="slot-dash" title="Dash (Space)">
+        <button class="hotbar-slot slot-dash" id="slot-dash" title="Dash / Dodge (Space) · Jump (V)">
           <span class="slot-key">SPC</span>
           ${renderIconHtml('dash', 'slot-pixel-icon')}
           <span class="slot-label">DASH</span>
@@ -1183,7 +1183,7 @@ export class HUD {
           ui.lvl.classList.add('hidden');
           ui.cdSweep.classList.add('hidden');
           ui.btn.title = charLevelMet
-            ? `${sk.name} [Lv. 0/${MAX_SKILL_LEVEL} · Unlearned] — Learn in Skills menu [V] first!`
+            ? `${sk.name} [Lv. 0/${MAX_SKILL_LEVEL} · Unlearned] — Learn in Skills menu [B] first!`
             : `${sk.name} [Locked · Req. Lv. ${sk.unlockLevel}] — Unlocks at Character Lv. ${sk.unlockLevel}`;
           continue;
         }

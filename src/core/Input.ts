@@ -220,14 +220,15 @@ export class InputManager {
     return this.wasPressed('KeyU') || this.virtualSkillsPressed[2];
   }
 
-  /** Jump: Space (PC) or Touch Jump button (Mobile) */
+  /** Jump: V (PC) or Touch Jump button (Mobile) — never triggered by Space */
   consumeJump(): boolean {
-    return this.wasPressed('Space') || this.virtualJumpPressed;
+    return this.wasPressed('KeyV') || this.virtualJumpPressed;
   }
 
-  /** Dash: Shift (PC) or Touch Dash */
+  /** Dash / Dodge: Space (PC), Shift (PC secondary), or Touch Dash — never triggers Jump */
   consumeDash(): boolean {
     return (
+      this.wasPressed('Space') ||
       this.wasPressed('ShiftLeft') ||
       this.wasPressed('ShiftRight') ||
       this.virtualDashPressed
@@ -286,7 +287,7 @@ export class InputManager {
   }
 
   consumeSkillsToggle(): boolean {
-    return this.wasPressed('KeyV');
+    return this.wasPressed('KeyB');
   }
 
   consumeQuestsToggle(): boolean {

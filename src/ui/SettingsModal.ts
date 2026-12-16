@@ -86,6 +86,9 @@ export class SettingsModal {
               <button class="sys-seg-btn" id="sys-ctrl-pc" data-ctrl="pc" type="button">PC</button>
               <button class="sys-seg-btn" id="sys-ctrl-mobile" data-ctrl="mobile" type="button">Mobile</button>
             </div>
+            <p class="sys-set-desc">
+              Desktop Keys: <b>WASD</b> Move · <b>Space</b> Dash · <b>V</b> Jump (+ Attack = Air Attack) · <b>J / LMB</b> Attack (Hold 0.65s = Charge) · <b>K / L / U</b> Skills · <b>B</b> Skill Menu · <b>F</b> Interact / Climb
+            </p>
           </section>
 
           <section class="auto-set-card sys-set-card">
