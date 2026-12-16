@@ -36,6 +36,153 @@ export const AUTO_POTION_MIN_PCT = 10;
 export const AUTO_POTION_MAX_PCT = 95;
 export const AUTO_POTION_STEP_PCT = 5;
 
+export type CustomQuickSlotContent =
+  | { type: 'item'; itemId: string }
+  | { type: 'skill'; skillId: string }
+  | { type: 'equip'; itemId: string };
+
+export interface CustomQuickSlotEntry {
+  content: CustomQuickSlotContent | null;
+  keyCode: string;
+  keyLabel: string;
+}
+
+export interface CustomQuickSlotConfig {
+  /** Default & minimum = 1, max = 6 on PC (5 on Mobile) */
+  slotCount: number;
+  /** Fixed length 6 */
+  slots: CustomQuickSlotEntry[];
+}
+
+export const CUSTOM_QS_MIN = 1;
+export const CUSTOM_QS_MAX_PC = 6;
+export const CUSTOM_QS_MAX_MOBILE = 5;
+
+const DEFAULT_CUSTOM_KEYS: ReadonlyArray<{ code: string; label: string }> = [
+  { code: 'Digit5', label: '5' },
+  { code: 'Digit6', label: '6' },
+  { code: 'Digit7', label: '7' },
+  { code: 'Digit8', label: '8' },
+  { code: 'Digit9', label: '9' },
+  { code: 'Digit0', label: '0' },
+];
+
+export const RESERVED_CUSTOM_KEYCODES = new Set<string>([
+  'Escape',
+  'Enter',
+  'NumpadEnter',
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'Space',
+  'KeyV',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'KeyK',
+  'KeyB',
+  'KeyI',
+  'KeyC',
+  'KeyJ',
+  'KeyM',
+  'KeyZ',
+  'KeyF',
+  'ShiftLeft',
+  'ShiftRight',
+  'ControlLeft',
+  'ControlRight',
+  'AltLeft',
+  'AltRight',
+  'MetaLeft',
+  'MetaRight',
+  'Tab',
+]);
+
+export function formatKeyCodeLabel(code: string): string {
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3);
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code.startsWith('Numpad')) return `N${code.slice(6)}`;
+  if (/^F\d{1,2}$/.test(code)) return code;
+  const map: Record<string, string> = {
+    Minus: '-',
+    Equal: '=',
+    BracketLeft: '[',
+    BracketRight: ']',
+    Backquote: '`',
+    Semicolon: ';',
+    Quote: "'",
+    Comma: ',',
+    Period: '.',
+    Slash: '/',
+    Backslash: '\\',
+  };
+  return map[code] ?? code.slice(0, 3).toUpperCase();
+}
+
+export function createDefaultCustomQuickSlots(): CustomQuickSlotConfig {
+  return {
+    slotCount: 1,
+    slots: DEFAULT_CUSTOM_KEYS.map((k) => ({
+      content: null,
+      keyCode: k.code,
+      keyLabel: k.label,
+    })),
+  };
+}
+
+export function sanitizeCustomQuickSlots(raw: unknown): CustomQuickSlotConfig {
+  const defaults = createDefaultCustomQuickSlots();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const obj = raw as Partial<CustomQuickSlotConfig>;
+  const rawCount = typeof obj.slotCount === 'number' ? Math.round(obj.slotCount) : 1;
+  const slotCount = Math.max(CUSTOM_QS_MIN, Math.min(CUSTOM_QS_MAX_PC, rawCount));
+
+  const slots: CustomQuickSlotEntry[] = DEFAULT_CUSTOM_KEYS.map((k, i) => {
+    const rawSlot = Array.isArray(obj.slots) ? obj.slots[i] : undefined;
+    if (!rawSlot || typeof rawSlot !== 'object') {
+      return { content: null, keyCode: k.code, keyLabel: k.label };
+    }
+    const keyCode =
+      typeof rawSlot.keyCode === 'string' && rawSlot.keyCode.length > 0 && !RESERVED_CUSTOM_KEYCODES.has(rawSlot.keyCode)
+        ? rawSlot.keyCode
+        : k.code;
+    const keyLabel =
+      typeof rawSlot.keyLabel === 'string' && rawSlot.keyLabel.length > 0
+        ? rawSlot.keyLabel
+        : formatKeyCodeLabel(keyCode);
+
+    let content: CustomQuickSlotContent | null = null;
+    const c = rawSlot.content as Record<string, unknown> | null | undefined;
+    if (c && typeof c === 'object') {
+      if (c.type === 'item' && typeof c.itemId === 'string') {
+        const def = getItemDef(c.itemId);
+        if (def && def.category === 'consumable') {
+          content = { type: 'item', itemId: def.id };
+        }
+      } else if (c.type === 'skill' && typeof c.skillId === 'string') {
+        const sk = getSkillDef(c.skillId);
+        if (sk && sk.kind === 'active') {
+          content = { type: 'skill', skillId: sk.id };
+        }
+      } else if (c.type === 'equip' && typeof c.itemId === 'string') {
+        const def = getItemDef(c.itemId);
+        if (def && def.slot) {
+          content = { type: 'equip', itemId: def.id };
+        }
+      }
+    }
+    return { content, keyCode, keyLabel };
+  });
+
+  return { slotCount, slots };
+}
+
 export interface AutoSettingsConfig {
   autoHpEnabled: boolean;
   hpPotionId: HpPotionPreference;
@@ -50,6 +197,8 @@ export interface AutoSettingsConfig {
   autoSkillSlots: [boolean, boolean, boolean, boolean];
   /** Customizable 5×(1..3) Auto-Battle Slot Grid */
   autoGrid: AutoSlotGridConfig;
+  /** Customizable Right-Side Action Bar Quick-Slots (1..6 slots, empty by default) */
+  customQuickSlots: CustomQuickSlotConfig;
   autoLoot: boolean;
   autoRetaliate: boolean;
   useAutoPotionInManual: boolean;
@@ -187,6 +336,7 @@ export function createDefaultAutoSettings(): AutoSettingsConfig {
     autoUseSkills: true,
     autoSkillSlots: [true, true, true, true],
     autoGrid: createDefaultAutoSlotGrid(),
+    customQuickSlots: createDefaultCustomQuickSlots(),
     autoLoot: true,
     autoRetaliate: true,
     useAutoPotionInManual: false,
@@ -239,6 +389,7 @@ export function sanitizeAutoSettings(raw: unknown): AutoSettingsConfig {
           ]
         : [...defaults.autoSkillSlots],
     autoGrid: sanitizeAutoSlotGrid(obj.autoGrid),
+    customQuickSlots: sanitizeCustomQuickSlots(obj.customQuickSlots),
     autoLoot: typeof obj.autoLoot === 'boolean' ? obj.autoLoot : defaults.autoLoot,
     autoRetaliate: typeof obj.autoRetaliate === 'boolean' ? obj.autoRetaliate : defaults.autoRetaliate,
     useAutoPotionInManual:

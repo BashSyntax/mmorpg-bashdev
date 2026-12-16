@@ -261,9 +261,10 @@ export class InputManager {
     return null;
   }
 
-  /** Quick HP Potion shortcut: 5 or H */
-  consumeHpPotion(): boolean {
-    return this.wasPressed('Digit5') || this.wasPressed('KeyH');
+  /** Check rising-edge press for any custom rebound KeyboardEvent.code */
+  consumeCode(code: string): boolean {
+    if (!code) return false;
+    return this.wasPressed(code);
   }
 
   triggerVirtualDash(): void {

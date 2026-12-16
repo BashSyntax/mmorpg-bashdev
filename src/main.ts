@@ -25,6 +25,7 @@ import { QuickSlotBar } from './ui/QuickSlotBar';
 import { QuickSlotConfigModal } from './ui/QuickSlotConfigModal';
 import { AutoSettingsModal } from './ui/AutoSettingsModal';
 import { AutoSlotPickerPopover } from './ui/AutoSlotPickerPopover';
+import { CustomQuickSlotPickerPopover } from './ui/CustomQuickSlotPickerPopover';
 import { SettingsModal } from './ui/SettingsModal';
 import { LoadingScreen } from './ui/LoadingScreen';
 import {
@@ -47,10 +48,13 @@ import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
 import { SettingsManager } from './systems/Settings';
 import {
+  CUSTOM_QS_MAX_PC,
+  CUSTOM_QS_MIN,
   getActiveAutoSlots,
   inferItemResourceType,
   POTION_COOLDOWN_SECONDS,
   type AutoSlotEntry,
+  type CustomQuickSlotContent,
   type QuickSlotEntry,
 } from './systems/AutoSettings';
 import { getItemDef, type EquipSlot } from './systems/Items';
@@ -103,6 +107,7 @@ class HD2DActionRPG {
   private readonly quickSlotBar: QuickSlotBar;
   private readonly touchControls: TouchControls;
   private readonly autoSlotPicker: AutoSlotPickerPopover;
+  private readonly customSlotPicker: CustomQuickSlotPickerPopover;
   private readonly mobileGate: MobileFullscreenGate;
 
   private playerDefeated = false;
@@ -171,7 +176,9 @@ class HD2DActionRPG {
           this.input.triggerVirtualJump();
         }
       },
-      onHotbarUseHpPotion: () => this.handleUseBestHpPotion(),
+      onExecuteCustomQuickSlot: (slotIdx) => this.handleExecuteCustomQuickSlot(slotIdx),
+      onOpenCustomQuickSlotPicker: (slotIdx) => this.handleOpenCustomQuickSlotPicker(slotIdx),
+      onSetCustomQuickSlotCount: (count) => this.handleSetCustomQuickSlotCount(count),
       onToggleAutoCombat: () => this.handleToggleAutoCombat(),
       onOpenAutoSlotPicker: (slotIdx) => this.handleOpenAutoSlotPicker(slotIdx),
       onClearAutoGridSlot: (slotIdx) => this.handleSetAutoGridSlot(slotIdx, null),
@@ -232,10 +239,19 @@ class HD2DActionRPG {
         this.audio.playSwitch();
         this.hud.showBannerToast('Auto Setup saved!', 'info', 1.6);
       },
+      onExecuteCustomQuickSlot: (slotIdx) => this.handleExecuteCustomQuickSlot(slotIdx),
+      onOpenCustomQuickSlotPicker: (slotIdx) => this.handleOpenCustomQuickSlotPicker(slotIdx),
+      onSetCustomQuickSlotCount: (count) => this.handleSetCustomQuickSlotCount(count),
     });
 
     this.autoSlotPicker = new AutoSlotPickerPopover(hudRoot, {
       onUpdateSlot: (slotIdx, entry) => this.handleSetAutoGridSlot(slotIdx, entry),
+    });
+
+    this.customSlotPicker = new CustomQuickSlotPickerPopover(hudRoot, {
+      onAssignContent: (slotIdx, content) => this.handleAssignCustomQuickSlot(slotIdx, content),
+      onRebindKey: (slotIdx, keyCode, keyLabel) => this.handleRebindCustomQuickSlot(slotIdx, keyCode, keyLabel),
+      onShowToast: (msg, variant) => this.hud.showBannerToast(msg, variant ?? 'info', 2.0),
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -893,6 +909,112 @@ class HD2DActionRPG {
     this.autoSlotPicker.open(slotIdx, this.player, this.progression);
   }
 
+  private handleOpenCustomQuickSlotPicker(slotIdx: number): void {
+    if (!this.player || this.isAnyModalOpen()) return;
+    this.customSlotPicker.open(slotIdx, this.player, this.progression);
+  }
+
+  private handleSetCustomQuickSlotCount(count: number): void {
+    const cur = this.progression.getAutoSettings().customQuickSlots;
+    const clamped = Math.max(CUSTOM_QS_MIN, Math.min(CUSTOM_QS_MAX_PC, count));
+    this.progression.updateAutoSettings({
+      customQuickSlots: {
+        slotCount: clamped,
+        slots: cur.slots.map((s) => ({ ...s })),
+      },
+    });
+    this.audio.playSwitch();
+  }
+
+  private handleAssignCustomQuickSlot(slotIdx: number, content: CustomQuickSlotContent | null): void {
+    const cur = this.progression.getAutoSettings().customQuickSlots;
+    const nextSlots = cur.slots.map((s) => ({ ...s }));
+    if (nextSlots[slotIdx]) {
+      nextSlots[slotIdx] = { ...nextSlots[slotIdx], content };
+    }
+    this.progression.updateAutoSettings({
+      customQuickSlots: {
+        slotCount: cur.slotCount,
+        slots: nextSlots,
+      },
+    });
+    this.audio.playSwitch();
+  }
+
+  private handleRebindCustomQuickSlot(slotIdx: number, keyCode: string, keyLabel: string): void {
+    const cur = this.progression.getAutoSettings().customQuickSlots;
+    const nextSlots = cur.slots.map((s) => ({ ...s }));
+    const target = nextSlots[slotIdx];
+    if (!target) return;
+
+    // Clean swap if another custom slot already uses this keyCode
+    const conflictIdx = nextSlots.findIndex((s, i) => i !== slotIdx && s.keyCode === keyCode);
+    if (conflictIdx >= 0) {
+      nextSlots[conflictIdx] = {
+        ...nextSlots[conflictIdx],
+        keyCode: target.keyCode,
+        keyLabel: target.keyLabel,
+      };
+    }
+    nextSlots[slotIdx] = { ...target, keyCode, keyLabel };
+
+    this.progression.updateAutoSettings({
+      customQuickSlots: {
+        slotCount: cur.slotCount,
+        slots: nextSlots,
+      },
+    });
+    this.audio.playSwitch();
+    this.hud.showBannerToast(`Slot ${slotIdx + 1} bound to [${keyLabel}]`, 'info', 1.6);
+  }
+
+  private handleExecuteCustomQuickSlot(slotIdx: number): void {
+    if (!this.player || !this.player.alive || this.isAnyModalOpen()) return;
+    const cfg = this.progression.getAutoSettings().customQuickSlots;
+    const slot = cfg.slots[slotIdx];
+    if (!slot) return;
+
+    if (!slot.content) {
+      this.handleOpenCustomQuickSlotPicker(slotIdx);
+      return;
+    }
+
+    if (slot.content.type === 'item') {
+      this.handleActivateQuickSlot(slotIdx, { type: 'item', id: slot.content.itemId });
+    } else if (slot.content.type === 'skill') {
+      this.cancelAutoNavigation(false);
+      const activeIdx = this.player.activeSlots.indexOf(slot.content.skillId);
+      if (activeIdx >= 0 && activeIdx <= 2) {
+        this.input.triggerVirtualSkill(activeIdx as 0 | 1 | 2);
+      } else {
+        this.input.triggerVirtualSkillById(slot.content.skillId);
+      }
+    } else if (slot.content.type === 'equip') {
+      const targetItemId = slot.content.itemId;
+      const ch = this.progression.character;
+      const def = getItemDef(targetItemId);
+      if (!ch || !def || !def.slot) return;
+
+      if (ch.equipment[def.slot] === targetItemId) {
+        this.hud.showBannerToast(`${def.name} is already equipped`, 'info', 1.4);
+        return;
+      }
+
+      const bagStack = this.progression.inventory.find((s) => s.itemId === targetItemId && s.quantity > 0);
+      if (!bagStack) {
+        this.audio.playDenied();
+        this.hud.showBannerToast(`${def.name} not found in bag`, 'danger', 1.6);
+        return;
+      }
+
+      const res = this.handleInventoryUseSlot(bagStack.uid);
+      if (res.ok) {
+        this.audio.playSwitch();
+        this.hud.showBannerToast(`Equipped: ${def.name}`, 'info', 1.6);
+      }
+    }
+  }
+
   private handleSetAutoGridRowCount(rowCount: 1 | 2 | 3): void {
     const cur = this.progression.getAutoSettings().autoGrid;
     this.progression.updateAutoSettings({
@@ -1055,27 +1177,6 @@ class HD2DActionRPG {
   }
 
   /** Execute a configured slot from the 5×3 Quick-Slot Bar (Item, Active Skill, or 1-tap Equipment Quick-Swap) */
-  private handleUseBestHpPotion(): void {
-    let bestId: string | null = null;
-    let bestScore = -1;
-    for (const stack of this.progression.inventory) {
-      if (stack.quantity <= 0) continue;
-      const def = getItemDef(stack.itemId);
-      if (!def || def.category !== 'consumable') continue;
-      const score = (def.healHp ?? 0) + (def.healHpPct ?? 0) * 1000;
-      if (score > 0 && score > bestScore) {
-        bestScore = score;
-        bestId = stack.itemId;
-      }
-    }
-    if (!bestId) {
-      this.audio.playDenied();
-      this.hud.showBannerToast('No HP Potions left!', 'danger', 1.8);
-      return;
-    }
-    this.handleActivateQuickSlot(0, { type: 'item', id: bestId });
-  }
-
   private handleActivateQuickSlot(_slotIndex: number, entry: QuickSlotEntry): void {
     if (
       !this.player ||
@@ -1813,8 +1914,15 @@ class HD2DActionRPG {
       this.advanceTimePhase();
     }
 
-    if (!uiOpen) {
-      if (this.input.consumeHpPotion()) this.handleUseBestHpPotion();
+    if (!uiOpen && !this.customSlotPicker.openState && !this.autoSlotPicker.openState) {
+      const cqsCfg = this.progression.getAutoSettings().customQuickSlots;
+      for (let i = 0; i < cqsCfg.slotCount; i++) {
+        const s = cqsCfg.slots[i];
+        if (s && this.input.consumeCode(s.keyCode)) {
+          this.handleExecuteCustomQuickSlot(i);
+          break;
+        }
+      }
       if (this.input.consumeInteract()) this.handleInteract();
       if (this.input.consumeAutoCombatToggle()) this.handleToggleAutoCombat();
     }

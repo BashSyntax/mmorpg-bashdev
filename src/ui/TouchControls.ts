@@ -5,7 +5,10 @@ import {
   AUTO_GRID_COLS,
   AUTO_GRID_MAX_ROWS,
   AUTO_GRID_SIZE,
+  CUSTOM_QS_MAX_MOBILE,
+  CUSTOM_QS_MIN,
   getActiveAutoSlots,
+  inferItemResourceType,
   type AutoSlotEntry,
 } from '../systems/AutoSettings';
 import { getItemDef } from '../systems/Items';
@@ -21,6 +24,18 @@ export interface TouchControlsCallbacks {
   onOpenAutoSlotPicker?: (slotIndex: number) => void;
   onSetAutoGridRowCount?: (rowCount: 1 | 2 | 3) => void;
   onSaveAutoGrid?: () => void;
+  onExecuteCustomQuickSlot?: (slotIndex: number) => void;
+  onOpenCustomQuickSlotPicker?: (slotIndex: number) => void;
+  onSetCustomQuickSlotCount?: (count: number) => void;
+}
+
+interface MobileCustomSlotUI {
+  btn: HTMLButtonElement;
+  plus: HTMLSpanElement;
+  icon: HTMLElement;
+  badge: HTMLSpanElement;
+  cdSweep: HTMLDivElement;
+  cdText: HTMLSpanElement;
 }
 
 interface MobileAutoSlotUI {
@@ -80,6 +95,14 @@ export class TouchControls {
   private readonly mAutoSaveBtn: HTMLButtonElement;
   private readonly mAutoRowEls: HTMLDivElement[];
   private readonly mAutoGridSlots: MobileAutoSlotUI[];
+  private readonly mCqsPillEl: HTMLDivElement;
+  private readonly mCqsSlots: MobileCustomSlotUI[];
+  private readonly mCqsEditBtn: HTMLButtonElement;
+  private readonly mCqsEditBarEl: HTMLDivElement;
+  private readonly mCqsDecBtn: HTMLButtonElement;
+  private readonly mCqsIncBtn: HTMLButtonElement;
+  private readonly mCqsDoneBtn: HTMLButtonElement;
+  private isCqsEditMode = false;
   private isAutoSettingsOpen = false;
   private activeContextAction: 'npc' | 'ladder' | null = null;
 
@@ -147,19 +170,44 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- ZONE C (DEFAULT BOTTOM-CENTER PILL — STRICTLY 2 CLEAN BUTTONS: AUTO + ⚙ SETTING) -->
-      <div class="touch-util-pill" id="touch-util-pill" aria-label="Auto Controls">
-        <button class="touch-util-btn touch-util-auto" id="touch-util-auto" type="button" aria-label="Toggle Auto-Battle" aria-pressed="false">
-          <span class="touch-util-pulse-dot" aria-hidden="true"></span>
-          <span class="touch-util-glyph" aria-hidden="true">⚔️</span>
-          <span class="touch-util-lbl">AUTO</span>
-        </button>
+      <!-- ZONE C (BOTTOM-CENTER BAR: [AUTO | ⚙] + [CUSTOM QUICK-SLOTS 1..5 | ✎]) -->
+      <div class="touch-bottom-center-bar" id="touch-bottom-center-bar">
+        <div class="touch-util-pill" id="touch-util-pill" aria-label="Auto Controls">
+          <button class="touch-util-btn touch-util-auto" id="touch-util-auto" type="button" aria-label="Toggle Auto-Battle" aria-pressed="false">
+            <span class="touch-util-pulse-dot" aria-hidden="true"></span>
+            <span class="touch-util-glyph" aria-hidden="true">⚔️</span>
+            <span class="touch-util-lbl">AUTO</span>
+          </button>
 
-        <button class="touch-util-btn touch-util-settings" id="touch-auto-strip-toggle" type="button" aria-label="Auto Setup" aria-expanded="false">
-          <span class="touch-util-glyph" aria-hidden="true">⚙</span>
-          <span class="touch-util-lbl">SETUP</span>
-          <span class="touch-settings-badge" id="touch-slots-count">2</span>
-        </button>
+          <button class="touch-util-btn touch-util-settings" id="touch-auto-strip-toggle" type="button" aria-label="Auto Setup" aria-expanded="false">
+            <span class="touch-util-glyph" aria-hidden="true">⚙</span>
+            <span class="touch-util-lbl">SETUP</span>
+            <span class="touch-settings-badge" id="touch-slots-count">2</span>
+          </button>
+        </div>
+
+        <div class="touch-cqs-pill" id="touch-cqs-pill" aria-label="Custom Quick-Slots">
+          <div class="touch-cqs-slots" id="touch-cqs-slots">
+            ${Array.from({ length: CUSTOM_QS_MAX_MOBILE }, (_, i) => `
+              <button class="touch-cqs-btn is-empty${i > 0 ? ' hidden' : ''}" id="m-cqs-${i}" type="button" aria-label="Custom Slot ${i + 1}">
+                <span class="cqs-plus" id="m-cqs-${i}-plus">+</span>
+                <span class="pixel-icon touch-cqs-icon hidden" id="m-cqs-${i}-icon"></span>
+                <span class="cqs-top-badge hidden" id="m-cqs-${i}-badge"></span>
+                <div class="touch-cd-radial hidden" id="m-cqs-${i}-cd">
+                  <span class="touch-cd-text" id="m-cqs-${i}-cd-text"></span>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+
+          <button class="touch-cqs-edit-btn" id="m-cqs-edit-btn" type="button" aria-label="Edit Custom Slots" title="Edit Custom Slots">✎</button>
+
+          <div class="touch-cqs-edit-bar hidden" id="m-cqs-edit-bar">
+            <button class="touch-cqs-step" id="m-cqs-dec" type="button" aria-label="Remove Slot">−</button>
+            <button class="touch-cqs-step" id="m-cqs-inc" type="button" aria-label="Add Slot">+</button>
+            <button class="touch-cqs-done" id="m-cqs-done" type="button">Done</button>
+          </div>
+        </div>
       </div>
 
       <!-- ZONE B: BOTTOM-RIGHT ERGONOMIC RIGHT-THUMB COMBAT CLUSTER -->
@@ -264,6 +312,20 @@ export class TouchControls {
       pct: this.root.querySelector<HTMLSpanElement>(`#m-grid-slot-${idx}-pct`)!,
       cdSweep: this.root.querySelector<HTMLDivElement>(`#m-grid-slot-${idx}-cd`)!,
     }));
+    this.mCqsPillEl = this.root.querySelector('#touch-cqs-pill')!;
+    this.mCqsSlots = Array.from({ length: CUSTOM_QS_MAX_MOBILE }, (_, i) => ({
+      btn: this.root.querySelector<HTMLButtonElement>(`#m-cqs-${i}`)!,
+      plus: this.root.querySelector<HTMLSpanElement>(`#m-cqs-${i}-plus`)!,
+      icon: this.root.querySelector<HTMLElement>(`#m-cqs-${i}-icon`)!,
+      badge: this.root.querySelector<HTMLSpanElement>(`#m-cqs-${i}-badge`)!,
+      cdSweep: this.root.querySelector<HTMLDivElement>(`#m-cqs-${i}-cd`)!,
+      cdText: this.root.querySelector<HTMLSpanElement>(`#m-cqs-${i}-cd-text`)!,
+    }));
+    this.mCqsEditBtn = this.root.querySelector('#m-cqs-edit-btn')!;
+    this.mCqsEditBarEl = this.root.querySelector('#m-cqs-edit-bar')!;
+    this.mCqsDecBtn = this.root.querySelector('#m-cqs-dec')!;
+    this.mCqsIncBtn = this.root.querySelector('#m-cqs-inc')!;
+    this.mCqsDoneBtn = this.root.querySelector('#m-cqs-done')!;
 
     this.bindJoystick();
     this.bindButtons();
@@ -432,6 +494,27 @@ export class TouchControls {
       bindIsolatedTap(this.mAutoGridSlots[idx].btn, () => this.callbacks.onOpenAutoSlotPicker?.(idx));
     }
 
+    // Mobile Custom Quick-Slots & Edit Mode
+    for (let i = 0; i < CUSTOM_QS_MAX_MOBILE; i++) {
+      bindIsolatedTap(this.mCqsSlots[i].btn, () => {
+        if (this.isCqsEditMode) {
+          this.callbacks.onOpenCustomQuickSlotPicker?.(i);
+        } else {
+          this.callbacks.onExecuteCustomQuickSlot?.(i);
+        }
+      });
+    }
+    bindIsolatedTap(this.mCqsEditBtn, () => this.setCqsEditMode(true));
+    bindIsolatedTap(this.mCqsDoneBtn, () => this.setCqsEditMode(false));
+    bindIsolatedTap(this.mCqsIncBtn, () => {
+      const cur = Number(this.mCqsIncBtn.dataset.count ?? '1');
+      if (cur < CUSTOM_QS_MAX_MOBILE) this.callbacks.onSetCustomQuickSlotCount?.(cur + 1);
+    });
+    bindIsolatedTap(this.mCqsDecBtn, () => {
+      const cur = Number(this.mCqsIncBtn.dataset.count ?? '1');
+      if (cur > CUSTOM_QS_MIN) this.callbacks.onSetCustomQuickSlotCount?.(cur - 1);
+    });
+
     // Contextual NPC Talk Button (safely above bottom-center Quick-Slot Dock)
     bindIsolatedTap(this.talkBtn, () => {
       if (this.activeContextAction === 'ladder') {
@@ -440,6 +523,13 @@ export class TouchControls {
         this.callbacks.onTalkNPC();
       }
     });
+  }
+
+  private setCqsEditMode(editing: boolean): void {
+    this.isCqsEditMode = editing;
+    this.mCqsPillEl.classList.toggle('is-editing', editing);
+    this.mCqsEditBtn.classList.toggle('hidden', editing);
+    this.mCqsEditBarEl.classList.toggle('hidden', !editing);
   }
 
   private setAutoSettingsOpen(open: boolean): void {
@@ -455,6 +545,7 @@ export class TouchControls {
     this.root.classList.toggle('hidden', !visible);
     if (!visible) {
       this.setAutoSettingsOpen(false);
+      this.setCqsEditMode(false);
       this.resetJoystick();
       this.attackPointerId = null;
       this.attackBtn.classList.remove('is-pressed', 'is-charging', 'is-charge-ready');
@@ -693,6 +784,99 @@ export class TouchControls {
           } else {
             ui.cdSweep.classList.add('hidden');
           }
+        }
+      }
+    }
+
+    // 5. Sync Mobile Custom Quick-Slots (1..5, empty '+' by default)
+    const cqsCfg = progression.getAutoSettings().customQuickSlots;
+    const mobileCount = Math.max(CUSTOM_QS_MIN, Math.min(CUSTOM_QS_MAX_MOBILE, cqsCfg.slotCount));
+    this.mCqsIncBtn.dataset.count = `${mobileCount}`;
+    this.mCqsIncBtn.disabled = mobileCount >= CUSTOM_QS_MAX_MOBILE;
+    this.mCqsDecBtn.disabled = mobileCount <= CUSTOM_QS_MIN;
+    this.mCqsPillEl.classList.toggle('is-compact', mobileCount >= 3);
+
+    const cqsQtyByItem = new Map<string, number>();
+    for (const stack of progression.inventory) {
+      cqsQtyByItem.set(stack.itemId, (cqsQtyByItem.get(stack.itemId) ?? 0) + stack.quantity);
+    }
+    const cqsEquippedIds = new Set<string>();
+    if (progression.character) {
+      for (const eqId of Object.values(progression.character.equipment)) {
+        if (eqId) cqsEquippedIds.add(eqId);
+      }
+    }
+
+    for (let i = 0; i < CUSTOM_QS_MAX_MOBILE; i++) {
+      const ui = this.mCqsSlots[i];
+      const visible = i < mobileCount;
+      ui.btn.classList.toggle('hidden', !visible);
+      if (!visible) continue;
+
+      const content = cqsCfg.slots[i]?.content ?? null;
+      if (!content) {
+        ui.btn.className = 'touch-cqs-btn is-empty';
+        ui.plus.classList.remove('hidden');
+        ui.icon.classList.add('hidden');
+        ui.badge.classList.add('hidden');
+        ui.cdSweep.classList.add('hidden');
+        continue;
+      }
+
+      ui.plus.classList.add('hidden');
+      ui.icon.classList.remove('hidden');
+
+      if (content.type === 'item') {
+        const def = getItemDef(content.itemId);
+        const qty = cqsQtyByItem.get(content.itemId) ?? 0;
+        const isFp = inferItemResourceType(content.itemId) === 'fp';
+        const cdRemain = isFp ? player.mpPotionCooldown : player.hpPotionCooldown;
+        ui.btn.className = `touch-cqs-btn is-item${qty <= 0 ? ' is-empty-qty' : ''}`;
+        if (def) applyIconToElement(ui.icon, def.iconId);
+        ui.badge.textContent = `×${qty}`;
+        ui.badge.className = 'cqs-top-badge badge-qty';
+        if (cdRemain > 0) {
+          const deg = Math.min(360, (cdRemain / 4.5) * 360);
+          ui.cdSweep.classList.remove('hidden');
+          ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.82) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          ui.cdText.textContent = cdRemain.toFixed(1);
+        } else {
+          ui.cdSweep.classList.add('hidden');
+        }
+      } else if (content.type === 'skill') {
+        const sk = getSkillDef(content.skillId);
+        const learned = sk ? player.isSkillLearned(sk.id) : false;
+        const activeIdx = sk ? player.activeSlots.indexOf(sk.id) : -1;
+        const cdRemain = activeIdx >= 0 ? player.skillCooldowns[activeIdx] : 0;
+        const cdMax = activeIdx >= 0 ? Math.max(0.1, player.skillMaxCooldowns[activeIdx]) : 1;
+        const noMp = sk ? player.mp < sk.mpCost : false;
+        ui.btn.className = `touch-cqs-btn is-skill${!learned ? ' is-locked' : ''}${noMp ? ' is-no-mp' : ''}`;
+        if (sk) applyIconToElement(ui.icon, sk.iconId);
+        ui.badge.classList.add('hidden');
+        if (cdRemain > 0) {
+          const deg = Math.min(360, (cdRemain / cdMax) * 360);
+          ui.cdSweep.classList.remove('hidden');
+          ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.82) ${deg.toFixed(1)}deg, transparent 0deg)`;
+          ui.cdText.textContent = cdRemain.toFixed(1);
+        } else {
+          ui.cdSweep.classList.add('hidden');
+        }
+      } else {
+        const def = getItemDef(content.itemId);
+        const isEq = cqsEquippedIds.has(content.itemId);
+        const inBag = (cqsQtyByItem.get(content.itemId) ?? 0) > 0;
+        const missing = !isEq && !inBag;
+        ui.btn.className = `touch-cqs-btn is-equip${isEq ? ' is-equipped' : ''}${missing ? ' is-missing' : ''}`;
+        if (def) applyIconToElement(ui.icon, def.iconId);
+        ui.cdSweep.classList.add('hidden');
+        if (isEq) {
+          ui.badge.textContent = 'EQ';
+          ui.badge.className = 'cqs-top-badge badge-eq';
+        } else if (missing) {
+          ui.badge.textContent = '!';
+          ui.badge.className = 'cqs-top-badge badge-missing';
+        } else {
+          ui.badge.classList.add('hidden');
         }
       }
     }

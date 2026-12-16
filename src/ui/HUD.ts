@@ -15,6 +15,9 @@ import {
   AUTO_GRID_COLS,
   AUTO_GRID_MAX_ROWS,
   AUTO_GRID_SIZE,
+  CUSTOM_QS_MAX_PC,
+  CUSTOM_QS_MIN,
+  inferItemResourceType,
   type AutoSlotEntry,
 } from '../systems/AutoSettings';
 import { getItemDef } from '../systems/Items';
@@ -68,6 +71,17 @@ interface AutoGridSlotUI {
   cdSweep: HTMLDivElement;
 }
 
+interface CustomQuickSlotUI {
+  btn: HTMLButtonElement;
+  plus: HTMLSpanElement;
+  icon: HTMLElement;
+  badge: HTMLSpanElement;
+  keyEl: HTMLSpanElement;
+  editBtn: HTMLSpanElement;
+  cdSweep: HTMLDivElement;
+  cdText: HTMLSpanElement;
+}
+
 export interface HUDCallbacks {
   onRestart: () => void;
   onToggleMute: () => boolean;
@@ -76,7 +90,9 @@ export interface HUDCallbacks {
   onHotbarSkill: (slotIndex: 0 | 1 | 2) => void;
   onHotbarDash: () => void;
   onHotbarJump?: () => void;
-  onHotbarUseHpPotion?: () => void;
+  onExecuteCustomQuickSlot?: (slotIndex: number) => void;
+  onOpenCustomQuickSlotPicker?: (slotIndex: number) => void;
+  onSetCustomQuickSlotCount?: (count: number) => void;
   onToggleAutoCombat?: () => void;
   onOpenAutoSlotPicker?: (slotIndex: number) => void;
   onClearAutoGridSlot?: (slotIndex: number) => void;
@@ -199,10 +215,9 @@ export class HUD {
   private readonly slotDashCdSweep: HTMLDivElement;
   private readonly slotDashCdText: HTMLSpanElement;
   private readonly slotJumpBtn: HTMLButtonElement;
-  private readonly slotHpPotBtn: HTMLButtonElement;
-  private readonly slotHpPotCount: HTMLSpanElement;
-  private readonly slotHpPotCdSweep: HTMLDivElement;
-  private readonly slotHpPotCdText: HTMLSpanElement;
+  private readonly pcCustomSlots: CustomQuickSlotUI[];
+  private readonly pcCustomIncBtn: HTMLButtonElement;
+  private readonly pcCustomDecBtn: HTMLButtonElement;
   private readonly slotAutoBtn: HTMLButtonElement;
   private readonly pcAutoDockEl: HTMLDivElement;
   private readonly pcAutoCollapseBtn: HTMLButtonElement;
@@ -607,15 +622,25 @@ export class HUD {
 
           <div class="hotbar-divider"></div>
 
-          <!-- QUICK-USE HP POTION (5) -->
-          <button class="hotbar-slot hotbar-pot-slot slot-hp-pot" id="slot-hp-pot" title="Drink HP Potion (5 / H)">
-            ${renderIconHtml('potion_hp', 'slot-pixel-icon')}
-            <span class="slot-stack-count" id="slot-hp-pot-count">0</span>
-            <span class="slot-key">5</span>
-            <div class="slot-cd-radial hidden" id="slot-hp-pot-cd">
-              <span class="slot-cd-text" id="slot-hp-pot-cd-text"></span>
+          <!-- CUSTOMIZABLE QUICK-SLOTS (Min 1, Max 6 on PC — Empty '+' by default) -->
+          <div class="pc-cqs-group" id="pc-cqs-group" aria-label="Custom Quick-Slots">
+            ${Array.from({ length: CUSTOM_QS_MAX_PC }, (_, i) => `
+              <button class="hotbar-slot pc-cqs-slot is-empty${i > 0 ? ' hidden' : ''}" id="pc-cqs-${i}" type="button" title="Assign Custom Quick-Slot (Click to assign · Right-click to edit)">
+                <span class="cqs-plus" id="pc-cqs-${i}-plus">+</span>
+                <span class="pixel-icon slot-pixel-icon hidden" id="pc-cqs-${i}-icon"></span>
+                <span class="cqs-top-badge hidden" id="pc-cqs-${i}-badge"></span>
+                <span class="slot-key" id="pc-cqs-${i}-key">${i === 5 ? '0' : `${i + 5}`}</span>
+                <span class="cqs-edit-chip" id="pc-cqs-${i}-edit" title="Configure Slot &amp; Keybind">✎</span>
+                <div class="slot-cd-radial hidden" id="pc-cqs-${i}-cd">
+                  <span class="slot-cd-text" id="pc-cqs-${i}-cd-text"></span>
+                </div>
+              </button>
+            `).join('')}
+            <div class="pc-cqs-stepper" aria-label="Add or Remove Custom Quick-Slots">
+              <button class="pc-cqs-step-btn" id="pc-cqs-inc" type="button" title="Add Custom Quick-Slot (max 6)">+</button>
+              <button class="pc-cqs-step-btn" id="pc-cqs-dec" type="button" title="Remove Last Custom Quick-Slot (min 1)">−</button>
             </div>
-          </button>
+          </div>
         </div>
       </div>
 
@@ -728,10 +753,18 @@ export class HUD {
     this.slotDashCdSweep = this.root.querySelector('#slot-dash-cd')!;
     this.slotDashCdText = this.root.querySelector('#slot-dash-cd-text')!;
     this.slotJumpBtn = this.root.querySelector('#slot-jump')!;
-    this.slotHpPotBtn = this.root.querySelector('#slot-hp-pot')!;
-    this.slotHpPotCount = this.root.querySelector('#slot-hp-pot-count')!;
-    this.slotHpPotCdSweep = this.root.querySelector('#slot-hp-pot-cd')!;
-    this.slotHpPotCdText = this.root.querySelector('#slot-hp-pot-cd-text')!;
+    this.pcCustomSlots = Array.from({ length: CUSTOM_QS_MAX_PC }, (_, i) => ({
+      btn: this.root.querySelector<HTMLButtonElement>(`#pc-cqs-${i}`)!,
+      plus: this.root.querySelector<HTMLSpanElement>(`#pc-cqs-${i}-plus`)!,
+      icon: this.root.querySelector<HTMLElement>(`#pc-cqs-${i}-icon`)!,
+      badge: this.root.querySelector<HTMLSpanElement>(`#pc-cqs-${i}-badge`)!,
+      keyEl: this.root.querySelector<HTMLSpanElement>(`#pc-cqs-${i}-key`)!,
+      editBtn: this.root.querySelector<HTMLSpanElement>(`#pc-cqs-${i}-edit`)!,
+      cdSweep: this.root.querySelector<HTMLDivElement>(`#pc-cqs-${i}-cd`)!,
+      cdText: this.root.querySelector<HTMLSpanElement>(`#pc-cqs-${i}-cd-text`)!,
+    }));
+    this.pcCustomIncBtn = this.root.querySelector('#pc-cqs-inc')!;
+    this.pcCustomDecBtn = this.root.querySelector('#pc-cqs-dec')!;
     this.slotAutoBtn = this.root.querySelector('#slot-auto')!;
     this.pcAutoDockEl = this.root.querySelector('#pc-auto-dock')!;
     this.pcAutoCollapseBtn = this.root.querySelector('#pc-auto-collapse-btn')!;
@@ -899,7 +932,32 @@ export class HUD {
     this.skillSlots[2].btn.addEventListener('click', () => callbacks.onHotbarSkill(2));
     this.slotDashBtn.addEventListener('click', callbacks.onHotbarDash);
     this.slotJumpBtn.addEventListener('click', () => callbacks.onHotbarJump?.());
-    this.slotHpPotBtn.addEventListener('click', () => callbacks.onHotbarUseHpPotion?.());
+    for (let i = 0; i < CUSTOM_QS_MAX_PC; i++) {
+      const ui = this.pcCustomSlots[i];
+      ui.btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onExecuteCustomQuickSlot?.(i);
+      });
+      ui.btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        callbacks.onOpenCustomQuickSlotPicker?.(i);
+      });
+      ui.editBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        callbacks.onOpenCustomQuickSlotPicker?.(i);
+      });
+    }
+    this.pcCustomIncBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cur = Number(this.pcCustomIncBtn.dataset.count ?? '1');
+      if (cur < CUSTOM_QS_MAX_PC) callbacks.onSetCustomQuickSlotCount?.(cur + 1);
+    });
+    this.pcCustomDecBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const cur = Number(this.pcCustomIncBtn.dataset.count ?? '1');
+      if (cur > CUSTOM_QS_MIN) callbacks.onSetCustomQuickSlotCount?.(cur - 1);
+    });
     this.slotAutoBtn.addEventListener('click', () => callbacks.onToggleAutoCombat?.());
     this.pcAutoCollapseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1403,23 +1461,102 @@ export class HUD {
         this.slotDashCdSweep.classList.add('hidden');
       }
 
-      // HP Potion stack count & cooldown radial sweep on PC Action Dock
-      let totalHpPots = 0;
+      // Sync PC Customizable Quick-Slots (1..6, empty '+' by default)
+      const cqsCfg = progression.getAutoSettings().customQuickSlots;
+      this.pcCustomIncBtn.dataset.count = `${cqsCfg.slotCount}`;
+      this.pcCustomIncBtn.disabled = cqsCfg.slotCount >= CUSTOM_QS_MAX_PC;
+      this.pcCustomDecBtn.disabled = cqsCfg.slotCount <= CUSTOM_QS_MIN;
+
+      const qtyByItem = new Map<string, number>();
       for (const stack of progression.inventory) {
-        const def = getItemDef(stack.itemId);
-        if (def && def.category === 'consumable' && (def.healHp || def.healHpPct)) {
-          totalHpPots += stack.quantity;
+        qtyByItem.set(stack.itemId, (qtyByItem.get(stack.itemId) ?? 0) + stack.quantity);
+      }
+      const equippedIds = new Set<string>();
+      if (progression.character) {
+        for (const eqId of Object.values(progression.character.equipment)) {
+          if (eqId) equippedIds.add(eqId);
         }
       }
-      this.slotHpPotCount.textContent = `${totalHpPots}`;
-      this.slotHpPotBtn.classList.toggle('is-empty', totalHpPots <= 0);
-      if (player.hpPotionCooldown > 0) {
-        const deg = Math.min(360, (player.hpPotionCooldown / 3.0) * 360);
-        this.slotHpPotCdSweep.classList.remove('hidden');
-        this.slotHpPotCdSweep.style.background = `conic-gradient(rgba(8, 6, 20, 0.82) ${deg.toFixed(1)}deg, transparent 0deg)`;
-        this.slotHpPotCdText.textContent = `${player.hpPotionCooldown.toFixed(1)}`;
-      } else {
-        this.slotHpPotCdSweep.classList.add('hidden');
+
+      for (let i = 0; i < CUSTOM_QS_MAX_PC; i++) {
+        const ui = this.pcCustomSlots[i];
+        const isVisible = i < cqsCfg.slotCount;
+        ui.btn.classList.toggle('hidden', !isVisible);
+        if (!isVisible) continue;
+
+        const slot = cqsCfg.slots[i];
+        ui.keyEl.textContent = slot.keyLabel;
+        const content = slot.content;
+        if (!content) {
+          ui.btn.className = 'hotbar-slot pc-cqs-slot is-empty';
+          ui.btn.title = `Empty Custom Slot [${slot.keyLabel}] — Click to assign Item, Skill, or Equip`;
+          ui.plus.classList.remove('hidden');
+          ui.icon.classList.add('hidden');
+          ui.badge.classList.add('hidden');
+          ui.cdSweep.classList.add('hidden');
+          continue;
+        }
+
+        ui.plus.classList.add('hidden');
+        ui.icon.classList.remove('hidden');
+
+        if (content.type === 'item') {
+          const def = getItemDef(content.itemId);
+          const qty = qtyByItem.get(content.itemId) ?? 0;
+          const isFp = inferItemResourceType(content.itemId) === 'fp';
+          const cdRemain = isFp ? player.mpPotionCooldown : player.hpPotionCooldown;
+          ui.btn.className = `hotbar-slot pc-cqs-slot is-item${qty <= 0 ? ' is-empty-qty' : ''}`;
+          ui.btn.title = `${def?.name ?? 'Item'} [${slot.keyLabel}] · ×${qty} (Right-click to edit)`;
+          if (def) applyIconToElement(ui.icon, def.iconId);
+          ui.badge.textContent = `×${qty}`;
+          ui.badge.className = 'cqs-top-badge badge-qty';
+          if (cdRemain > 0) {
+            const deg = Math.min(360, (cdRemain / 4.5) * 360);
+            ui.cdSweep.classList.remove('hidden');
+            ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.82) ${deg.toFixed(1)}deg, transparent 0deg)`;
+            ui.cdText.textContent = cdRemain.toFixed(1);
+          } else {
+            ui.cdSweep.classList.add('hidden');
+          }
+        } else if (content.type === 'skill') {
+          const sk = getSkillDef(content.skillId);
+          const learned = sk ? player.isSkillLearned(sk.id) : false;
+          const activeIdx = sk ? player.activeSlots.indexOf(sk.id) : -1;
+          const cdRemain = activeIdx >= 0 ? player.skillCooldowns[activeIdx] : 0;
+          const cdMax = activeIdx >= 0 ? Math.max(0.1, player.skillMaxCooldowns[activeIdx]) : 1;
+          const noMp = sk ? player.mp < sk.mpCost : false;
+          ui.btn.className = `hotbar-slot pc-cqs-slot is-skill${!learned ? ' slot-locked' : ''}${noMp ? ' skill-no-mp' : ''}`;
+          ui.btn.title = `${sk?.name ?? 'Skill'} [${slot.keyLabel}] (Right-click to edit)`;
+          if (sk) applyIconToElement(ui.icon, sk.iconId);
+          ui.badge.textContent = sk ? `${sk.mpCost}MP` : '';
+          ui.badge.className = 'cqs-top-badge badge-mp';
+          if (cdRemain > 0) {
+            const deg = Math.min(360, (cdRemain / cdMax) * 360);
+            ui.cdSweep.classList.remove('hidden');
+            ui.cdSweep.style.background = `conic-gradient(rgba(8, 12, 22, 0.82) ${deg.toFixed(1)}deg, transparent 0deg)`;
+            ui.cdText.textContent = cdRemain.toFixed(1);
+          } else {
+            ui.cdSweep.classList.add('hidden');
+          }
+        } else {
+          const def = getItemDef(content.itemId);
+          const isEq = equippedIds.has(content.itemId);
+          const inBag = (qtyByItem.get(content.itemId) ?? 0) > 0;
+          const missing = !isEq && !inBag;
+          ui.btn.className = `hotbar-slot pc-cqs-slot is-equip${isEq ? ' is-equipped' : ''}${missing ? ' is-missing' : ''}`;
+          ui.btn.title = `${def?.name ?? 'Gear'} [${slot.keyLabel}] · ${isEq ? 'Equipped' : missing ? 'Missing from bag' : 'Quick-Swap'} (Right-click to edit)`;
+          if (def) applyIconToElement(ui.icon, def.iconId);
+          ui.cdSweep.classList.add('hidden');
+          if (isEq) {
+            ui.badge.textContent = 'EQ';
+            ui.badge.className = 'cqs-top-badge badge-eq';
+          } else if (missing) {
+            ui.badge.textContent = '!';
+            ui.badge.className = 'cqs-top-badge badge-missing';
+          } else {
+            ui.badge.classList.add('hidden');
+          }
+        }
       }
 
       // Sync Top-Tier PC 5×(1..3) Auto-Slot Grid
@@ -1430,11 +1567,6 @@ export class HUD {
       this.pcAutoRowIncBtn.disabled = grid.rowCount >= AUTO_GRID_MAX_ROWS;
       for (let r = 0; r < AUTO_GRID_MAX_ROWS; r++) {
         this.pcAutoRowEls[r].classList.toggle('hidden', r >= grid.rowCount);
-      }
-
-      const qtyByItem = new Map<string, number>();
-      for (const stack of progression.inventory) {
-        qtyByItem.set(stack.itemId, (qtyByItem.get(stack.itemId) ?? 0) + stack.quantity);
       }
       const basicIconId = equippedWeapon?.iconId ?? `basic_${player.role}`;
       const visibleCount = grid.rowCount * AUTO_GRID_COLS;
