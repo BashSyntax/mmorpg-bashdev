@@ -119,7 +119,7 @@ export class EquipmentModal {
           </button>
           <button class="md-menu-tab" data-tab="skills" type="button">
             ${renderIconHtml('arcane_focus', 'md-tab-icon')}
-            <span>Skills</span><span class="kb-only"> [V]</span>
+            <span>Skills</span><span class="kb-only"> [K]</span>
           </button>
         </nav>
 

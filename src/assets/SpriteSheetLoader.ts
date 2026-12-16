@@ -247,6 +247,75 @@ export function buildGridTexture(
 }
 
 /**
+ * Detects the true column count (`4`, `6`, or `8`) of an 8-direction sprite sheet by measuring
+ * opaque pixels cut by internal vertical cell boundaries on Row 0 (front-facing S).
+ *
+ * Why this is essential: wide-frame 4-column sheets like Archer (`1144×1488`, `286×186` cells
+ * to fit the drawn bow) have `width / (height / 8) ≈ 6.15`, which naive aspect-ratio rounding
+ * misclassifies as 6 columns—slicing right through the character and causing severe flicker.
+ * Measuring boundary cuts cleanly distinguishes wide 4-col sheets (`cutPx@4 = 0`) from true
+ * 6-col sheets like Ash Stalker (`cutPx@6 = 0`).
+ */
+function detectSpriteSheetCols(
+  image: HTMLImageElement | ImageBitmap | HTMLCanvasElement,
+  width: number,
+  height: number,
+  rows: number,
+): number {
+  const inferredCols = Math.round(width / Math.max(1, height / rows));
+  const aspectFallback =
+    inferredCols === 4 || inferredCols === 6 || inferredCols === 8 ? inferredCols : 4;
+
+  // Only disambiguate when aspect ratio could plausibly be 4 vs 6 vs 8 columns
+  if (typeof document === 'undefined' || inferredCols <= 4) {
+    return 4;
+  }
+
+  try {
+    const cellH = Math.max(1, Math.floor(height / rows));
+    const sampleH = Math.min(64, cellH);
+    const scale = sampleH / cellH;
+    const sampleW = Math.max(8, Math.round(width * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = sampleW;
+    canvas.height = sampleH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return aspectFallback;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image as CanvasImageSource, 0, 0, width, cellH, 0, 0, sampleW, sampleH);
+    const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+
+    const candidates = inferredCols >= 7 ? [4, 6, 8] : [4, 6];
+    let bestCols = 4;
+    let bestScore = Infinity;
+
+    for (const nCols of candidates) {
+      let cutPixels = 0;
+      for (let c = 1; c < nCols; c++) {
+        const bx = Math.min(sampleW - 1, Math.max(0, Math.round((c * sampleW) / nCols)));
+        for (let y = 0; y < sampleH; y++) {
+          if (data[(y * sampleW + bx) * 4 + 3] > 40) {
+            cutPixels++;
+          }
+        }
+      }
+      // Normalize per divider line; prefer 4 cols on ties (default standard)
+      const score = cutPixels / Math.max(1, nCols - 1);
+      if (score < bestScore - 0.5) {
+        bestScore = score;
+        bestCols = nCols;
+      }
+    }
+
+    return bestCols;
+  } catch {
+    return aspectFallback;
+  }
+}
+
+/**
  * Loads a pre-exported transparent PNG motion atlas directly from `url`
  * (e.g. `/sprites/warrior/idle.png`) via `THREE.TextureLoader`, preserving its exact
  * native RGB colors and alpha channel untouched (zero chroma-keying or pixel edits).
@@ -280,13 +349,13 @@ export async function loadSpriteSheet(
       return null;
     }
 
-    // Auto-detect square-cell column count (supports both 4-col and 6-col 8-direction sheets seamlessly!)
-    const inferredCols = Math.round(width / Math.max(1, height / rows));
+    // Auto-detect true column count (4, 6, or 8) via Row-0 alpha-gap inspection so wide-frame
+    // 4-column sheets (e.g. Archer 1144×1488) are never misclassified as 6 columns!
     const resolvedCols =
       options.cols !== undefined
         ? options.cols
-        : inferredCols === 4 || inferredCols === 6 || inferredCols === 8
-          ? inferredCols
+        : img
+          ? detectSpriteSheetCols(img, width, height, rows)
           : 4;
     configureGridTexture(texture, resolvedCols, rows);
 

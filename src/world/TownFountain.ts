@@ -1221,6 +1221,10 @@ export class TownFountain {
     this.update(0);
   }
 
+  public setQuality(quality: 'high' | 'medium' | 'low'): void {
+    this.glowLight.visible = quality !== 'low';
+  }
+
   /**
    * Advances water surface shimmer, downward pouring foam arcs,
    * expanding landing ripples, and lightweight pixel splash droplets.

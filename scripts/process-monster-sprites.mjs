@@ -113,25 +113,60 @@ async function chromaKeyRaw(inputPath) {
 }
 
 /**
+ * Detects whether a chroma-keyed raw sheet actually contains `cols`, `cols - 1`, or `4` columns
+ * by counting opaque pixels cut by internal vertical cell dividers. Prevents slicing a 5-col raw
+ * sheet (e.g., Ignis Overlord walk) into 6 broken halves!
+ */
+function detectRawColumns(raw, targetCols) {
+  const { data, width, height, channels } = raw;
+  const candidates = targetCols === 6 ? [6, 5, 4] : [targetCols];
+  let bestCols = targetCols;
+  let bestScore = Infinity;
+
+  for (const nCols of candidates) {
+    let cut = 0;
+    for (let c = 1; c < nCols; c++) {
+      const bx = Math.min(width - 1, Math.max(0, Math.round((c * width) / nCols)));
+      for (let y = 0; y < height; y++) {
+        if (data[(y * width + bx) * channels + 3] > 40) cut++;
+      }
+    }
+    const score = cut / Math.max(1, nCols - 1);
+    if (score < bestScore - 4) {
+      bestScore = score;
+      bestCols = nCols;
+    }
+  }
+  return bestCols;
+}
+
+/**
  * Slices a genuine 8-row × `cols`-column generated sprite sheet into uniform 128×128 cells
  * with horizontal centering & strict bottom-baseline grounding (zero frame jitter!).
+ * Automatically handles 5-column raw sheets by extracting all 5 intact sprites cleanly and
+ * mapping them into a smooth 6-frame ping-pong cycle (`[0, 1, 2, 3, 4, 2]`).
  */
 async function processFullGridSheet(inputPath, outPath, cols, isBoss = false) {
   const raw = await chromaKeyRaw(inputPath);
   const { data, width, height, channels } = raw;
 
-  const srcCellW = width / cols;
+  const srcCols = detectRawColumns(raw, cols);
+  if (srcCols !== cols) {
+    console.log(`  [AUTO-COLS] Detected ${srcCols} clean columns in ${path.basename(inputPath)} -> remapping cleanly to ${cols} output columns`);
+  }
+
+  const srcCellW = width / srcCols;
   const srcCellH = height / ROWS;
 
   // Measure median subject height across all non-empty cells so scaling is 100% consistent across frames
-  const boxes = [];
+  const srcBoxes = Array.from({ length: ROWS }, () => Array(srcCols).fill(null));
   const heights = [];
   const widths = [];
 
   for (let r = 0; r < ROWS; r++) {
     const y0 = Math.floor(r * srcCellH);
     const y1 = Math.min(height, Math.floor((r + 1) * srcCellH));
-    for (let c = 0; c < cols; c++) {
+    for (let c = 0; c < srcCols; c++) {
       const x0 = Math.floor(c * srcCellW);
       const x1 = Math.min(width, Math.floor((c + 1) * srcCellW));
 
@@ -156,11 +191,27 @@ async function processFullGridSheet(inputPath, outPath, cols, isBoss = false) {
       if (opaque > 24 && maxX >= minX && maxY >= minY) {
         const bw = maxX - minX + 1;
         const bh = maxY - minY + 1;
-        boxes.push({ r, c, minX, minY, bw, bh });
+        srcBoxes[r][c] = { r, c, minX, minY, bw, bh };
         widths.push(bw);
         heights.push(bh);
-      } else {
-        boxes.push(null);
+      }
+    }
+  }
+
+  // Map source columns -> output columns (e.g. 5 clean cols -> [0, 1, 2, 3, 4, 2] for 6-col walk loop)
+  const boxes = [];
+  const colMap =
+    srcCols === cols
+      ? Array.from({ length: cols }, (_, i) => i)
+      : srcCols === 5 && cols === 6
+        ? [0, 1, 2, 3, 4, 2]
+        : Array.from({ length: cols }, (_, i) => Math.min(srcCols - 1, Math.floor((i * srcCols) / cols)));
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let outC = 0; outC < cols; outC++) {
+      const sb = srcBoxes[r][colMap[outC]];
+      if (sb) {
+        boxes.push({ r, c: outC, minX: sb.minX, minY: sb.minY, bw: sb.bw, bh: sb.bh });
       }
     }
   }

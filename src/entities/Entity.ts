@@ -59,6 +59,9 @@ export class Entity {
   protected actionLockTimer = 0;
   protected footprintTimer = 0;
   protected breakRing: THREE.Mesh;
+  protected contactShadow: THREE.Mesh;
+  /** Vertical jump height above `getTerrainHeight(x, z)` (0 when grounded) */
+  public jumpHeight = 0;
 
   constructor(cfg: EntityConfig) {
     this.id = cfg.id;
@@ -92,6 +95,7 @@ export class Entity {
     const contactShadow = cfg.assets.envManual.createGroundShadow(0, 0, cfg.radius * 1.15, 0.5, 0);
     contactShadow.position.set(0, 0.025, 0);
     contactShadow.renderOrder = 2;
+    this.contactShadow = contactShadow;
     this.group.add(contactShadow);
 
     // Rotating 64x64 pixel-art golden magic seal shown on the floor during BREAK!
@@ -192,12 +196,12 @@ export class Entity {
     }
 
     this.position.addScaledVector(this.velocity, dt);
-    this.position.y = 0.09;
-    world.resolveCollision(this.position, this.radius);
+    world.resolveCollision(this.position, this.radius, this.jumpHeight);
+    this.position.y = world.getTerrainHeight(this.position.x, this.position.z) + 0.09;
 
-    // Spawn crisp footprint decals while running across the arena
+    // Spawn crisp footprint decals while running across the arena (only when grounded!)
     const speedSq = this.velocity.x * this.velocity.x + this.velocity.z * this.velocity.z;
-    if (this.alive && speedSq > 4.0) {
+    if (this.alive && speedSq > 4.0 && this.jumpHeight <= 0.05) {
       this.footprintTimer -= dt;
       if (this.footprintTimer <= 0) {
         this.footprintTimer = this.isBoss ? 0.34 : 0.24;
@@ -221,12 +225,20 @@ export class Entity {
     } else {
       this.sprite.mesh.position.x = 0;
     }
-    this.sprite.mesh.position.y = this.spriteYOffset + 0.02;
+    this.sprite.mesh.position.y = this.spriteYOffset + 0.02 + this.jumpHeight;
+    this.status.iconGroup.position.y = this.jumpHeight;
+    this.status.iceShellMesh.position.y = this.spriteYOffset + this.jumpHeight;
+
+    // Keep contact shadow anchored on the terrain below & shrink subtly at peak jump height for 3D depth
+    const shadowScale = Math.max(0.58, 1.0 - this.jumpHeight * 0.16);
+    this.contactShadow.scale.setScalar(shadowScale);
 
     this.sprite.billboardToCameraYaw(getCameraYaw(camera));
   }
 
   dispose(): void {
+    this.contactShadow.geometry.dispose();
+    (this.contactShadow.material as THREE.Material).dispose();
     this.status.dispose();
     this.sprite.dispose();
   }

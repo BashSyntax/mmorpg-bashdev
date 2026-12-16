@@ -120,6 +120,21 @@ function spriteManifestPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [environmentManifestPlugin(), spriteManifestPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) {
+            return 'three-vendor';
+          }
+          if (id.includes('node_modules/pixelfx')) {
+            return 'pixelfx-vendor';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: false,

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 export class InputManager {
   private keysDown = new Set<string>();
   private keysPressed = new Set<string>();
+  private mouseLeftDown = false;
   private mouseLeftPressed = false;
   private mouseRightPressed = false;
   private rmbDownPos: { x: number; y: number } | null = null;
@@ -19,6 +20,7 @@ export class InputManager {
   private readonly virtualSkillsPressed: [boolean, boolean, boolean] = [false, false, false];
   private virtualSkillByIdPressed: string | null = null;
   private virtualDashPressed = false;
+  private virtualJumpPressed = false;
   private virtualInteractPressed = false;
   private pointerAttackEnabled = true;
 
@@ -40,6 +42,7 @@ export class InputManager {
   setPointerAttackEnabled(enabled: boolean): void {
     this.pointerAttackEnabled = enabled;
     if (!enabled) {
+      this.mouseLeftDown = false;
       this.mouseLeftPressed = false;
       this.mouseRightPressed = false;
     }
@@ -85,6 +88,7 @@ export class InputManager {
   private onMouseDown = (e: MouseEvent): void => {
     if (!this.pointerAttackEnabled) return;
     if (e.button === 0) {
+      this.mouseLeftDown = true;
       this.mouseLeftPressed = true;
     } else if (e.button === 2) {
       this.rmbDownPos = { x: e.clientX, y: e.clientY };
@@ -92,7 +96,9 @@ export class InputManager {
   };
 
   private onMouseUp = (e: MouseEvent): void => {
-    if (e.button === 2 && this.rmbDownPos) {
+    if (e.button === 0) {
+      this.mouseLeftDown = false;
+    } else if (e.button === 2 && this.rmbDownPos) {
       // Only trigger Skill 1 on a quick stationary right-click; dragging orbits the 360° camera!
       const moved = Math.hypot(e.clientX - this.rmbDownPos.x, e.clientY - this.rmbDownPos.y);
       this.rmbDownPos = null;
@@ -109,6 +115,7 @@ export class InputManager {
   private onBlur = (): void => {
     this.keysDown.clear();
     this.keysPressed.clear();
+    this.mouseLeftDown = false;
     this.mouseLeftPressed = false;
     this.mouseRightPressed = false;
     this.touchMove.set(0, 0);
@@ -119,6 +126,7 @@ export class InputManager {
     this.virtualSkillsPressed[2] = false;
     this.virtualSkillByIdPressed = null;
     this.virtualDashPressed = false;
+    this.virtualJumpPressed = false;
     this.virtualInteractPressed = false;
   };
 
@@ -187,28 +195,37 @@ export class InputManager {
     return yaw;
   }
 
-  /** Basic Attack: J, Left Click (PC), Hotbar click, or Touch Attack hold-to-combo */
+  /** Instant rising-edge Basic Attack tap: Left Click (PC), Digit4, Hotbar click, or Touch Attack press */
   consumeAttack(): boolean {
     return (
-      this.wasPressed('KeyJ') ||
       this.mouseLeftPressed ||
-      this.virtualAttackPressed ||
-      this.touchAttackHeld
+      this.wasPressed('Digit4') ||
+      this.virtualAttackPressed
     );
   }
 
-  /** Active Skill Slots: 0 = [K] / RMB, 1 = [L], 2 = [U] (Ultimate) */
-  consumeSkillSlot(slotIndex: 0 | 1 | 2): boolean {
-    if (slotIndex === 0) {
-      return this.wasPressed('KeyK') || this.mouseRightPressed || this.virtualSkillsPressed[0];
-    }
-    if (slotIndex === 1) {
-      return this.wasPressed('KeyL') || this.virtualSkillsPressed[1];
-    }
-    return this.wasPressed('KeyU') || this.virtualSkillsPressed[2];
+  /** True while Basic Attack button (Left Mouse / Digit4 / Touch Attack) is continuously held for Charge Heavy Attack */
+  isAttackHeld(): boolean {
+    return this.mouseLeftDown || this.isDown('Digit4') || this.touchAttackHeld;
   }
 
-  /** Dash: Space / Shift or Touch Dash */
+  /** Active Skill Slots: 0 = [1] / RMB, 1 = [2], 2 = [3] (Ultimate) */
+  consumeSkillSlot(slotIndex: 0 | 1 | 2): boolean {
+    if (slotIndex === 0) {
+      return this.wasPressed('Digit1') || this.mouseRightPressed || this.virtualSkillsPressed[0];
+    }
+    if (slotIndex === 1) {
+      return this.wasPressed('Digit2') || this.virtualSkillsPressed[1];
+    }
+    return this.wasPressed('Digit3') || this.virtualSkillsPressed[2];
+  }
+
+  /** Jump: V (PC) or Touch Jump button (Mobile) — never triggered by Space */
+  consumeJump(): boolean {
+    return this.wasPressed('KeyV') || this.virtualJumpPressed;
+  }
+
+  /** Dash / Dodge: Space (PC), Shift (PC secondary), or Touch Dash — never triggers Jump */
   consumeDash(): boolean {
     return (
       this.wasPressed('Space') ||
@@ -241,16 +258,21 @@ export class InputManager {
   }
 
   consumeQuickSlotKey(): 0 | 1 | 2 | 3 | 4 | null {
-    if (this.wasPressed('Digit1')) return 0;
-    if (this.wasPressed('Digit2')) return 1;
-    if (this.wasPressed('Digit3')) return 2;
-    if (this.wasPressed('Digit4')) return 3;
-    if (this.wasPressed('Digit5')) return 4;
     return null;
+  }
+
+  /** Check rising-edge press for any custom rebound KeyboardEvent.code */
+  consumeCode(code: string): boolean {
+    if (!code) return false;
+    return this.wasPressed(code);
   }
 
   triggerVirtualDash(): void {
     this.virtualDashPressed = true;
+  }
+
+  triggerVirtualJump(): void {
+    this.virtualJumpPressed = true;
   }
 
   triggerVirtualInteract(): void {
@@ -258,7 +280,7 @@ export class InputManager {
   }
 
   consumeInventoryToggle(): boolean {
-    return this.wasPressed('KeyI');
+    return this.wasPressed('KeyI') || this.wasPressed('KeyB');
   }
 
   consumeCharacterToggle(): boolean {
@@ -266,11 +288,11 @@ export class InputManager {
   }
 
   consumeSkillsToggle(): boolean {
-    return this.wasPressed('KeyV');
+    return this.wasPressed('KeyK');
   }
 
   consumeQuestsToggle(): boolean {
-    return this.wasPressed('KeyN');
+    return this.wasPressed('KeyJ');
   }
 
   consumeMapToggle(): boolean {
@@ -303,6 +325,7 @@ export class InputManager {
     this.virtualSkillsPressed[2] = false;
     this.virtualSkillByIdPressed = null;
     this.virtualDashPressed = false;
+    this.virtualJumpPressed = false;
     this.virtualInteractPressed = false;
   }
 

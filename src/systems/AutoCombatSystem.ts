@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Enemy } from '../entities/Enemy';
 import type { Player } from '../entities/Player';
+import type { ActiveLadder } from '../world/ElevationSystem';
 import type { WorldManager } from '../world/WorldManager';
 import {
   computeNavPath2D,
@@ -9,7 +10,11 @@ import {
   type NavPoint2D,
 } from './AutoNavigationSystem';
 import type { LootSystem } from './LootSystem';
-import type { AutoSettingsConfig } from './AutoSettings';
+import {
+  getActiveAutoSlots,
+  type AutoSettingsConfig,
+  type AutoSlotEntry,
+} from './AutoSettings';
 import { getSkillDef } from './SkillsSystem';
 import { ZONE_ROSTERS } from './SpawnerSystem';
 
@@ -19,7 +24,19 @@ export interface AutoCombatStepResult {
   lockedTarget: Enemy | null;
   triggerBasicAttack: boolean;
   triggerSkillSlot: 0 | 1 | 2 | null;
+  triggerLadderClimb?: { ladder: ActiveLadder; direction: 'up' | 'down' } | null;
   toastMessage?: string;
+}
+
+const ELEVATION_DIFF_THRESHOLD = 0.85;
+const LADDER_RECLIMB_COOLDOWN = 1.8;
+const CLIFF_STUCK_WINDOW = 0.65;
+const CLIFF_STUCK_MIN_DIST = 0.15;
+
+interface SeekLadderState {
+  ladder: ActiveLadder;
+  direction: 'up' | 'down';
+  entryPos: THREE.Vector3;
 }
 
 const IDLE_RESULT: AutoCombatStepResult = {
@@ -61,6 +78,17 @@ export class AutoCombatSystem {
   private lastProgressX = 0;
   private lastProgressZ = 0;
   private manualPauseTimer = 0;
+
+  // Elevation-aware Auto-Climb state machine & anti-ping-pong / cliff-wall safeguards
+  private seekLadder: SeekLadderState | null = null;
+  private wasClimbing = false;
+  private lastClimbedLadderId: string | null = null;
+  private ladderCooldownTimer = 0;
+  private cliffStuckTimer = 0;
+  private cliffStuckOriginX = 0;
+  private cliffStuckOriginZ = 0;
+  private tempSkippedTarget: Enemy | null = null;
+  private tempSkipTimer = 0;
 
   private readonly outDir = new THREE.Vector3();
   private readonly outAim = new THREE.Vector3();
@@ -128,6 +156,10 @@ export class AutoCombatSystem {
     this.currentTarget = null;
     this.hasAttackedCurrentTarget = false;
     this.manualPauseTimer = 0;
+    this.seekLadder = null;
+    this.cliffStuckTimer = 0;
+    this.tempSkippedTarget = null;
+    this.tempSkipTimer = 0;
     this.clearPath();
     this.lootCtrl.interrupt();
     if (clearAggro) {
@@ -143,6 +175,13 @@ export class AutoCombatSystem {
     this.currentTarget = null;
     this.hasAttackedCurrentTarget = false;
     this.manualPauseTimer = 0;
+    this.seekLadder = null;
+    this.wasClimbing = false;
+    this.lastClimbedLadderId = null;
+    this.ladderCooldownTimer = 0;
+    this.cliffStuckTimer = 0;
+    this.tempSkippedTarget = null;
+    this.tempSkipTimer = 0;
     this.clearPath();
     this.lootCtrl.resetAll();
     if (world.currentZone.isSafeZone) {
@@ -208,17 +247,20 @@ export class AutoCombatSystem {
     }
   }
 
-  /** Pause auto-walk & interrupt LOOTING while manual WASD / Joystick movement is held */
+  /** Pause auto-walk, cancel SEEK_LADDER & interrupt LOOTING while manual WASD / Joystick movement is held */
   notifyManualMovement(): void {
     this.manualPauseTimer = 0.22;
+    this.seekLadder = null;
+    this.cliffStuckTimer = 0;
     this.clearPath();
     this.lootCtrl.interrupt();
   }
 
   /**
-   * Rule 3: Select next target when `currentTarget` is null / dead.
-   * - Priority 1: Lowest current HP alive monster in `aggroAttackers` (tie-broken by closest distance).
-   * - Priority 2: Nearest alive monster across the entire current map.
+   * Rule 3: Elevation-aware target selection when `currentTarget` is null / dead.
+   * - Priority 1: Aggroed attackers (same elevation tier first, lowest HP, closest distance).
+   * - Priority 2: Nearest alive monster on the SAME elevation tier (`Δy <= 0.85m`) to avoid needless climbing.
+   * - Priority 3: Nearest alive monster on another elevation tier (triggers Auto-Ladder routing).
    */
   selectNextTarget(
     playerPos: THREE.Vector3,
@@ -227,36 +269,97 @@ export class AutoCombatSystem {
   ): Enemy | null {
     this.pruneDeadAttackers(enemies);
 
-    // Priority 1: Retaliate against aggroed attackers (Lowest HP first, tie-broken by closest distance)
-    if (autoRetaliate && this.aggroAttackers.size > 0) {
-      let bestAttacker: Enemy | null = null;
-      let lowestHp = Infinity;
+    const pickBest = (candidates: Iterable<Enemy>, preferLowestHp: boolean, sameTierOnly: boolean): Enemy | null => {
+      let best: Enemy | null = null;
+      let bestHp = Infinity;
       let bestDist = Infinity;
-
-      for (const attacker of this.aggroAttackers) {
-        if (!attacker.alive) continue;
-        const dist = Math.hypot(attacker.position.x - playerPos.x, attacker.position.z - playerPos.z);
-        if (attacker.hp < lowestHp || (attacker.hp === lowestHp && dist < bestDist)) {
-          lowestHp = attacker.hp;
+      for (const e of candidates) {
+        if (!e.alive || e === this.tempSkippedTarget) continue;
+        if (sameTierOnly && Math.abs(e.position.y - playerPos.y) > ELEVATION_DIFF_THRESHOLD) continue;
+        const dist = Math.hypot(e.position.x - playerPos.x, e.position.z - playerPos.z);
+        if (preferLowestHp) {
+          if (e.hp < bestHp || (e.hp === bestHp && dist < bestDist)) {
+            bestHp = e.hp;
+            bestDist = dist;
+            best = e;
+          }
+        } else if (dist < bestDist) {
           bestDist = dist;
-          bestAttacker = attacker;
+          best = e;
         }
       }
-      if (bestAttacker) return bestAttacker;
+      return best;
+    };
+
+    // Priority 1: Aggroed attackers (same tier first, then cross-tier)
+    if (autoRetaliate && this.aggroAttackers.size > 0) {
+      const sameTierAggro = pickBest(this.aggroAttackers, true, true);
+      if (sameTierAggro) return sameTierAggro;
+      const anyAggro = pickBest(this.aggroAttackers, true, false);
+      if (anyAggro) return anyAggro;
     }
 
-    // Priority 2: Full-map scan for the nearest alive monster
-    let nearest: Enemy | null = null;
-    let nearestDist = Infinity;
-    for (const enemy of enemies) {
-      if (!enemy.alive) continue;
-      const dist = Math.hypot(enemy.position.x - playerPos.x, enemy.position.z - playerPos.z);
-      if (dist < nearestDist) {
-        nearestDist = dist;
-        nearest = enemy;
+    // Priority 2: Prefer enemies on the player's current elevation tier (no needless climbing!)
+    const sameTierNearest = pickBest(enemies, false, true);
+    if (sameTierNearest) return sameTierNearest;
+
+    // Priority 3: Cross-tier scan (triggers Auto-Ladder routing)
+    return pickBest(enemies, false, false);
+  }
+
+  /**
+   * Finds the best reachable ladder in the current zone to climb UP or DOWN toward `targetY`.
+   * Applies anti-ping-pong cooldown on the just-dismounted ladder unless no enemies remain on this tier.
+   */
+  private findBestLadderForElevation(
+    playerPos: THREE.Vector3,
+    targetY: number,
+    world: WorldManager,
+    hasSameTierEnemies: boolean,
+  ): SeekLadderState | null {
+    const ladders = world.getLadders();
+    if (ladders.length === 0) return null;
+
+    const climbingUp = targetY > playerPos.y + ELEVATION_DIFF_THRESHOLD;
+    const climbingDown = targetY < playerPos.y - ELEVATION_DIFF_THRESHOLD;
+    if (!climbingUp && !climbingDown) return null;
+
+    let best: SeekLadderState | null = null;
+    let bestScore = Infinity;
+
+    for (const ladder of ladders) {
+      if (
+        hasSameTierEnemies &&
+        this.ladderCooldownTimer > 0 &&
+        this.lastClimbedLadderId === ladder.id
+      ) {
+        continue;
+      }
+
+      if (climbingUp) {
+        if (Math.abs(ladder.bottomPos.y - playerPos.y) > 1.05) continue;
+        if (ladder.topPos.y <= playerPos.y + 0.45) continue;
+        const distToEntry = Math.hypot(ladder.bottomPos.x - playerPos.x, ladder.bottomPos.z - playerPos.z);
+        const remainingDiff = Math.abs(targetY - ladder.topPos.y);
+        const score = distToEntry + remainingDiff * 4.0;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { ladder, direction: 'up', entryPos: ladder.bottomPos.clone() };
+        }
+      } else {
+        if (Math.abs(ladder.topPos.y - playerPos.y) > 1.05) continue;
+        if (ladder.bottomPos.y >= playerPos.y - 0.45) continue;
+        const distToEntry = Math.hypot(ladder.topPos.x - playerPos.x, ladder.topPos.z - playerPos.z);
+        const remainingDiff = Math.abs(targetY - ladder.bottomPos.y);
+        const score = distToEntry + remainingDiff * 4.0;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { ladder, direction: 'down', entryPos: ladder.topPos.clone() };
+        }
       }
     }
-    return nearest;
+
+    return best;
   }
 
   /** Main per-frame Auto-Combat tick (with immediate Post-Kill LOOTING sub-state) */
@@ -281,6 +384,41 @@ export class AutoCombatSystem {
     const allowSkills = autoSettings?.autoUseSkills ?? true;
     const allowLoot = autoSettings?.autoLoot ?? true;
     const allowRetaliate = autoSettings?.autoRetaliate ?? true;
+    const activeAutoSlots: ReadonlyArray<AutoSlotEntry | null> = autoSettings?.autoGrid
+      ? getActiveAutoSlots(autoSettings.autoGrid)
+      : [{ type: 'basic_attack' }];
+
+    const hasBasicAttackSlotted = activeAutoSlots.some((s) => s?.type === 'basic_attack');
+    const slottedSkillIds: string[] = [];
+    for (const s of activeAutoSlots) {
+      if (s?.type === 'skill') slottedSkillIds.push(s.skillId);
+    }
+    const hasAnySlottedLearnedSkill =
+      allowSkills && slottedSkillIds.some((id) => player.isSkillLearned(id));
+    const hasAnyCombatAction = hasBasicAttackSlotted || hasAnySlottedLearnedSkill;
+
+    if (this.ladderCooldownTimer > 0) {
+      this.ladderCooldownTimer = Math.max(0, this.ladderCooldownTimer - dt);
+    }
+    if (this.tempSkipTimer > 0) {
+      this.tempSkipTimer = Math.max(0, this.tempSkipTimer - dt);
+      if (this.tempSkipTimer <= 0) this.tempSkippedTarget = null;
+    }
+
+    // AUTO_CLIMBING state: suspend horizontal steering & attacks while mid-ladder until clean dismount
+    // (Auto-Potions in main.ts remain active during climb!)
+    if (player.isClimbing) {
+      this.wasClimbing = true;
+      this.seekLadder = null;
+      this.cliffStuckTimer = 0;
+      this.clearPath();
+      return IDLE_RESULT;
+    } else if (this.wasClimbing) {
+      this.wasClimbing = false;
+      this.ladderCooldownTimer = LADDER_RECLIMB_COOLDOWN;
+      this.cliffStuckTimer = 0;
+      this.clearPath();
+    }
 
     this.pruneDeadAttackers(enemies);
 
@@ -297,8 +435,13 @@ export class AutoCombatSystem {
       }
     }
 
-    // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60% (works during combat & looting)
-    if (allowSkills && player.role === 'support' && player.hp / Math.max(1, player.maxHp) < 0.6) {
+    // Support Smart Auto-Heal: cast Sacred Heal automatically when HP < 60% ONLY if slotted in Auto Grid
+    if (
+      allowSkills &&
+      player.role === 'support' &&
+      player.hp / Math.max(1, player.maxHp) < 0.6 &&
+      slottedSkillIds.includes('sacred_heal')
+    ) {
       const healSlot = this.findReadySkillSlotById(player, 'sacred_heal');
       if (healSlot !== null) {
         return {
@@ -309,6 +452,14 @@ export class AutoCombatSystem {
           triggerSkillSlot: healSlot,
         };
       }
+    }
+
+    // Edge Case: Only potions/items slotted (zero Basic Attack & zero learned skills) → never charge into monsters!
+    if (!hasAnyCombatAction) {
+      this.currentTarget = null;
+      this.hasAttackedCurrentTarget = false;
+      this.clearPath();
+      return IDLE_RESULT;
     }
 
     // Release target lock if currentTarget died or left active zone
@@ -374,6 +525,63 @@ export class AutoCombatSystem {
 
     this.activeTargetPoint = { x: target.position.x, z: target.position.z };
 
+    const elevDiff = Math.abs(target.position.y - player.position.y);
+    const hasSameTierEnemies = enemies.some(
+      (e) => e.alive && Math.abs(e.position.y - player.position.y) <= ELEVATION_DIFF_THRESHOLD,
+    );
+
+    // ------------------------------------------------------------------------
+    // ELEVATION-AWARE AUTO-LADDER ROUTING (`SEEK_LADDER` -> `AUTO_CLIMBING`)
+    // ------------------------------------------------------------------------
+    if (elevDiff > ELEVATION_DIFF_THRESHOLD) {
+      if (!this.seekLadder) {
+        this.seekLadder = this.findBestLadderForElevation(
+          player.position,
+          target.position.y,
+          world,
+          hasSameTierEnemies,
+        );
+      }
+
+      if (this.seekLadder) {
+        const { ladder, direction, entryPos } = this.seekLadder;
+        const entryDist = Math.hypot(entryPos.x - player.position.x, entryPos.z - player.position.z);
+        const entryElevOk = Math.abs(entryPos.y - player.position.y) <= 1.25;
+        const triggerRadius = Math.max(ladder.interactRadius, 1.85);
+
+        if (entryDist <= triggerRadius && entryElevOk) {
+          this.lastClimbedLadderId = ladder.id;
+          this.seekLadder = null;
+          this.cliffStuckTimer = 0;
+          this.clearPath();
+          return {
+            moveDir: null,
+            aimDir: null,
+            lockedTarget: target,
+            triggerBasicAttack: false,
+            triggerSkillSlot: null,
+            triggerLadderClimb: { ladder, direction },
+            toastMessage: lootToast,
+          };
+        }
+
+        // Steer cleanly to the ladder's entry point
+        this.activeTargetPoint = { x: entryPos.x, z: entryPos.z };
+        const dir = this.stepPathTo(dt, player.position, entryPos.x, entryPos.z, world, 0.35);
+        return {
+          moveDir: dir,
+          aimDir: null,
+          lockedTarget: target,
+          triggerBasicAttack: false,
+          triggerSkillSlot: null,
+          toastMessage: lootToast,
+        };
+      }
+    } else if (this.seekLadder) {
+      this.seekLadder = null;
+      this.clearPath();
+    }
+
     const dx = target.position.x - player.position.x;
     const dz = target.position.z - player.position.z;
     const dist = Math.hypot(dx, dz);
@@ -383,8 +591,39 @@ export class AutoCombatSystem {
       ? (1.9 + target.radius) * player.attackRangeMult
       : ((player.role === 'archer' ? 9.2 : 8.0) + target.radius * 0.5) * player.attackRangeMult;
 
-    // Walk into class-appropriate range using A* obstacle-avoiding pathfinding
+    // Walk into class-appropriate range using A* obstacle-avoiding pathfinding + Cliff-Wall Stuck Fallback
     if (dist > engageRange) {
+      if (this.cliffStuckTimer <= 0) {
+        this.cliffStuckOriginX = player.position.x;
+        this.cliffStuckOriginZ = player.position.z;
+      }
+      this.cliffStuckTimer += dt;
+      if (this.cliffStuckTimer >= CLIFF_STUCK_WINDOW) {
+        const moved = Math.hypot(
+          player.position.x - this.cliffStuckOriginX,
+          player.position.z - this.cliffStuckOriginZ,
+        );
+        this.cliffStuckTimer = 0;
+        if (moved < CLIFF_STUCK_MIN_DIST) {
+          const fallbackLadder = this.findBestLadderForElevation(
+            player.position,
+            target.position.y,
+            world,
+            false,
+          );
+          if (fallbackLadder) {
+            this.seekLadder = fallbackLadder;
+            this.clearPath();
+          } else {
+            this.tempSkippedTarget = target;
+            this.tempSkipTimer = 3.0;
+            this.currentTarget = this.selectNextTarget(player.position, enemies, allowRetaliate);
+            this.hasAttackedCurrentTarget = false;
+            this.clearPath();
+          }
+        }
+      }
+
       const dir = this.stepPathTo(dt, player.position, target.position.x, target.position.z, world, 0.45);
       return {
         moveDir: dir,
@@ -396,6 +635,8 @@ export class AutoCombatSystem {
       };
     }
 
+    this.cliffStuckTimer = 0;
+
     // Within attack range! Engage target & lock onto it until it dies (Rule 1)
     this.waypoints = [];
     this.waypointIndex = 0;
@@ -403,37 +644,45 @@ export class AutoCombatSystem {
 
     const aimDir = dist > 0.001 ? this.outAim.set(dx / dist, 0, dz / dist) : this.outAim.set(0, 0, 1);
 
-    // 1. Trigger FINISH! on Slot 0 if locked target is BREAK! and Skill 1 is learned (Lv. 1+)
-    if (allowSkills && target.isBroken && player.isSkillLearned(player.activeSlots[0])) {
-      return {
-        moveDir: null,
-        aimDir,
-        lockedTarget: target,
-        triggerBasicAttack: false,
-        triggerSkillSlot: 0,
-        toastMessage: lootToast,
-      };
+    // Priority 2: Slotted Skills (Row 1 -> Row 3, Left -> Right strictly in Auto Grid order)
+    if (allowSkills && player.attackCooldown <= 0.05) {
+      // Trigger FINISH! on Slot 0 if locked target is BREAK! and Slot 0's skill is slotted in Auto Grid
+      const slot0Id = player.activeSlots[0];
+      if (
+        target.isBroken &&
+        slot0Id &&
+        slottedSkillIds.includes(slot0Id) &&
+        player.isSkillLearned(slot0Id)
+      ) {
+        return {
+          moveDir: null,
+          aimDir,
+          lockedTarget: target,
+          triggerBasicAttack: false,
+          triggerSkillSlot: 0,
+          toastMessage: lootToast,
+        };
+      }
+
+      const readySkill = this.pickFirstReadySlottedSkill(player, slottedSkillIds, dist, target.radius);
+      if (readySkill !== null) {
+        return {
+          moveDir: null,
+          aimDir,
+          lockedTarget: target,
+          triggerBasicAttack: false,
+          triggerSkillSlot: readySkill,
+          toastMessage: lootToast,
+        };
+      }
     }
 
-    // 2. Smartly weave unlocked/equipped offensive Active Skills when off cooldown & MP sufficient
-    const readySkill = allowSkills ? this.pickBestOffensiveSkillSlot(player, dist, target.radius) : null;
-    if (readySkill !== null && player.attackCooldown <= 0.05) {
-      return {
-        moveDir: null,
-        aimDir,
-        lockedTarget: target,
-        triggerBasicAttack: false,
-        triggerSkillSlot: readySkill,
-        toastMessage: lootToast,
-      };
-    }
-
-    // 3. Continuous Basic Attacks
+    // Priority 3: Strict Basic Attack Opt-In Rule — NEVER fire Basic Attack unless Basic Attack is slotted!
     return {
       moveDir: null,
       aimDir,
       lockedTarget: target,
-      triggerBasicAttack: player.attackCooldown <= 0,
+      triggerBasicAttack: hasBasicAttackSlotted && player.attackCooldown <= 0,
       triggerSkillSlot: null,
       toastMessage: lootToast,
     };
@@ -479,8 +728,13 @@ export class AutoCombatSystem {
     }
   }
 
-  private findReadySkillSlotById(player: Player, skillId: string): 0 | 1 | 2 | null {
+  private findReadySkillSlotById(
+    player: Player,
+    skillId: string,
+    autoSkillSlots: readonly boolean[] = [true, true, true, true],
+  ): 0 | 1 | 2 | null {
     for (const idx of [0, 1, 2] as const) {
+      if (!autoSkillSlots[idx]) continue;
       if (player.activeSlots[idx] !== skillId) continue;
       if (!player.isSkillLearned(skillId)) continue;
       const sk = getSkillDef(skillId);
@@ -492,24 +746,25 @@ export class AutoCombatSystem {
     return null;
   }
 
-  private pickBestOffensiveSkillSlot(
+  private pickFirstReadySlottedSkill(
     player: Player,
+    slottedSkillIds: readonly string[],
     distToTarget: number,
     targetRadius: number,
   ): 0 | 1 | 2 | null {
-    // Prefer Ultimate (slot 2) -> Skill 2 (slot 1) -> Skill 1 (slot 0) when learned (Lv.1+), off CD & MP available
-    for (const idx of [2, 1, 0] as const) {
-      const skillId = player.activeSlots[idx];
+    for (const skillId of slottedSkillIds) {
       if (!skillId || skillId === 'sacred_heal') continue;
       if (!player.isSkillLearned(skillId)) continue;
+      const slotIdx = player.activeSlots.indexOf(skillId);
+      if (slotIdx < 0 || slotIdx > 2) continue;
       const sk = getSkillDef(skillId);
       if (!sk) continue;
-      if (player.skillCooldowns[idx] > 0 || player.mp < sk.mpCost) continue;
+      if (player.skillCooldowns[slotIdx] > 0 || player.mp < sk.mpCost) continue;
       // Avoid casting close-range Frost Nova when kiting far away
       if (skillId === 'frost_nova' && distToTarget > (4.6 + targetRadius) * player.attackRangeMult) {
         continue;
       }
-      return idx;
+      return slotIdx as 0 | 1 | 2;
     }
     return null;
   }

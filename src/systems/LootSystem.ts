@@ -438,21 +438,66 @@ export class LootSystem {
     if (isRareGear) auraMesh.scale.setScalar(1.3);
     dropGroup.add(auraMesh);
 
-    // Subtle vertical light beacon for rare boss gear drops
+    // Rarity-tiered vertical Loot Beams (Common = sparkle only; Uncommon/Rare/Epic/Legendary = rising beacons)
     let beamMesh: THREE.Mesh | null = null;
-    if (isRareGear) {
+    if (rarity !== 'common') {
+      const beamCfg =
+        rarity === 'legend'
+          ? { height: 4.0, width: 1.38, color: 0xffd954, opacity: 0.72 }
+          : rarity === 'epic'
+            ? { height: 3.0, width: 1.15, color: 0xc462ff, opacity: 0.58 }
+            : rarity === 'rare'
+              ? { height: 2.2, width: 1.0, color: 0x48a8ff, opacity: 0.48 }
+              : { height: 1.2, width: 0.82, color: 0x4ce886, opacity: 0.36 };
+
       const beamMat = new THREE.MeshBasicMaterial({
         map: this.vfx.finishPillarTex,
-        color: auraColor,
+        color: beamCfg.color,
         transparent: true,
-        opacity: rarity === 'legend' ? 0.68 : 0.46,
+        opacity: beamCfg.opacity,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
       beamMesh = new THREE.Mesh(this.rareBeamGeo, beamMat);
-      beamMesh.position.y = 1.35;
+      beamMesh.scale.set(beamCfg.width, beamCfg.height / 2.6, beamCfg.width);
+      beamMesh.position.y = beamCfg.height * 0.5;
       dropGroup.add(beamMesh);
+
+      // Radiant floating rarity nameplate above Legendary drops
+      if (rarity === 'legend' && typeof document !== 'undefined') {
+        const tagCanvas = document.createElement('canvas');
+        tagCanvas.width = 256;
+        tagCanvas.height = 48;
+        const tctx = tagCanvas.getContext('2d');
+        if (tctx) {
+          tctx.fillStyle = 'rgba(20, 12, 4, 0.82)';
+          tctx.fillRect(8, 6, 240, 36);
+          tctx.strokeStyle = '#ffd954';
+          tctx.lineWidth = 3;
+          tctx.strokeRect(8, 6, 240, 36);
+          tctx.font = 'bold 21px Georgia, serif';
+          tctx.textAlign = 'center';
+          tctx.textBaseline = 'middle';
+          tctx.fillStyle = '#ffe985';
+          tctx.fillText('★ LEGENDARY ★', 128, 25);
+        }
+        const tagTex = new THREE.CanvasTexture(tagCanvas);
+        tagTex.colorSpace = THREE.SRGBColorSpace;
+        tagTex.minFilter = THREE.LinearFilter;
+        tagTex.magFilter = THREE.LinearFilter;
+        tagTex.generateMipmaps = false;
+        const tagSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: tagTex,
+            transparent: true,
+            depthWrite: false,
+          }),
+        );
+        tagSprite.scale.set(2.2, 0.42, 1);
+        tagSprite.position.y = 1.65;
+        dropGroup.add(tagSprite);
+      }
     }
 
     // Crisp 2.5D billboarded loot sprite
@@ -553,6 +598,9 @@ export class LootSystem {
 
       if (collected) continue;
 
+      // Keep loot drop group cleanly planted on stepped terrain elevation
+      drop.group.position.y = world.getTerrainHeight(drop.group.position.x, drop.group.position.z);
+
       // 3. Subtle ground bobbing, aura pulse, and camera billboarding
       const hoverBob = drop.bounces >= 2 && !drop.magnetized
         ? 0.08 + Math.sin(drop.age * 3.8 + drop.bobPhase) * 0.1
@@ -622,6 +670,9 @@ export class LootSystem {
     drop.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         (obj.material as THREE.Material).dispose();
+      } else if (obj instanceof THREE.Sprite) {
+        obj.material.map?.dispose();
+        obj.material.dispose();
       }
     });
   }

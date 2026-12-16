@@ -24,6 +24,9 @@ import { TouchControls } from './ui/TouchControls';
 import { QuickSlotBar } from './ui/QuickSlotBar';
 import { QuickSlotConfigModal } from './ui/QuickSlotConfigModal';
 import { AutoSettingsModal } from './ui/AutoSettingsModal';
+import { AutoSlotPickerPopover } from './ui/AutoSlotPickerPopover';
+import { CustomQuickSlotPickerPopover } from './ui/CustomQuickSlotPickerPopover';
+import { SettingsModal } from './ui/SettingsModal';
 import { LoadingScreen } from './ui/LoadingScreen';
 import {
   MobileFullscreenGate,
@@ -44,7 +47,16 @@ import {
 import { LootSystem } from './systems/LootSystem';
 import { SpawnerSystem } from './systems/SpawnerSystem';
 import { SettingsManager } from './systems/Settings';
-import { POTION_COOLDOWN_SECONDS, type QuickSlotEntry } from './systems/AutoSettings';
+import {
+  CUSTOM_QS_MAX_PC,
+  CUSTOM_QS_MIN,
+  getActiveAutoSlots,
+  inferItemResourceType,
+  POTION_COOLDOWN_SECONDS,
+  type AutoSlotEntry,
+  type CustomQuickSlotContent,
+  type QuickSlotEntry,
+} from './systems/AutoSettings';
 import { getItemDef, type EquipSlot } from './systems/Items';
 import { getSkillDef, type PlayerClass } from './systems/SkillsSystem';
 
@@ -58,6 +70,17 @@ interface CoreServices {
   settings: SettingsManager;
   progression: ProgressionSystem;
 }
+
+const IDLE_NAV_STEP: {
+  moveDir: null;
+  aimDir?: undefined;
+  triggerBasicAttack?: undefined;
+  triggerSkillSlot?: undefined;
+  toastMessage?: undefined;
+  objectiveCompleted?: undefined;
+  arrivedNpcRole?: undefined;
+  arrivedQuestId?: undefined;
+} = { moveDir: null };
 
 class HD2DActionRPG {
   private readonly engine: Engine;
@@ -89,10 +112,13 @@ class HD2DActionRPG {
   private readonly questModal: QuestModal;
   private readonly worldMapModal: WorldMapModal;
   private readonly autoSettingsModal: AutoSettingsModal;
+  private readonly settingsModal: SettingsModal;
   private readonly quickSlotConfigModal: QuickSlotConfigModal;
   private readonly charSelect: CharacterSelectScreen;
   private readonly quickSlotBar: QuickSlotBar;
   private readonly touchControls: TouchControls;
+  private readonly autoSlotPicker: AutoSlotPickerPopover;
+  private readonly customSlotPicker: CustomQuickSlotPickerPopover;
   private readonly mobileGate: MobileFullscreenGate;
 
   private playerDefeated = false;
@@ -102,6 +128,8 @@ class HD2DActionRPG {
   private vitalsSaveTimer = 0;
   private isTransitioningZone = false;
   private portalCooldownTimer = 0;
+  private readonly singlePlayerArr: Player[] = [];
+  private readonly charSelectLookAt = new THREE.Vector3(0, 0.08, 7.2);
 
   constructor(core: CoreServices, assets: GameAssets) {
     this.assets = assets;
@@ -112,6 +140,10 @@ class HD2DActionRPG {
     this.audio = core.audio;
     this.dayNight = core.dayNight;
     this.settings = core.settings;
+    this.audio.setBgmVolume(this.settings.bgmVolume);
+    this.audio.setSfxVolume(this.settings.sfxVolume);
+    this.audio.setMuted(this.settings.muted);
+    this.audio.setBgmTrack('town');
     this.progression = core.progression;
     this.quests = new QuestSystem(this.progression);
 
@@ -126,7 +158,12 @@ class HD2DActionRPG {
     // Classic Single-Character HUD
     this.hud = new HUD(hudRoot, this.engine, this.assets, {
       onRestart: () => this.reviveAndRespawn(),
-      onToggleMute: () => this.audio.toggleMute(),
+      onToggleMute: () => {
+        const muted = this.audio.toggleMute();
+        this.settings.setMuted(muted);
+        this.settingsModal.updateMuteState(muted);
+        return muted;
+      },
       onAdvanceTime: () => this.advanceTimePhase(),
       onHotbarBasicAttack: () => {
         if (!this.isAnyModalOpen()) {
@@ -146,7 +183,21 @@ class HD2DActionRPG {
           this.input.triggerVirtualDash();
         }
       },
+      onHotbarJump: () => {
+        if (!this.isAnyModalOpen()) {
+          this.cancelAutoNavigation(false);
+          this.input.triggerVirtualJump();
+        }
+      },
+      onExecuteCustomQuickSlot: (slotIdx) => this.handleExecuteCustomQuickSlot(slotIdx),
+      onOpenCustomQuickSlotPicker: (slotIdx) => this.handleOpenCustomQuickSlotPicker(slotIdx),
+      onSetCustomQuickSlotCount: (count) => this.handleSetCustomQuickSlotCount(count),
+      onToggleAutoCombat: () => this.handleToggleAutoCombat(),
+      onOpenAutoSlotPicker: (slotIdx) => this.handleOpenAutoSlotPicker(slotIdx),
+      onClearAutoGridSlot: (slotIdx) => this.handleSetAutoGridSlot(slotIdx, null),
+      onSetAutoGridRowCount: (rows) => this.handleSetAutoGridRowCount(rows),
       onOpenAutoSettings: () => this.openAutoSettingsModal(),
+      onOpenSettings: () => this.openSettingsModal(),
       onOpenQuickSlotConfig: () => this.openQuickSlotConfigModal(),
       onToggleCharacter: () => this.toggleEquipmentModal(),
       onToggleInventory: () => this.toggleInventoryModal(),
@@ -160,6 +211,7 @@ class HD2DActionRPG {
       onCancelAutoNav: () => this.cancelAutoNavigation(true),
       onStartQuestAutoNav: (questId) => this.handleStartQuestAutoNav(questId),
       onTalkToNPC: (npc) => this.openNPCModal(npc),
+      onClimbLadder: (info) => this.handleClimbLadder(info.ladder, info.direction),
       onSetControlMode: (mode) => {
         this.settings.setControlMode(mode);
         const label =
@@ -191,6 +243,28 @@ class HD2DActionRPG {
 
     this.touchControls = new TouchControls(hudRoot, this.input, {
       onTalkNPC: () => this.handleTalkToNearbyNPC(),
+      onClimbLadder: () => this.handleClimbNearbyLadder(),
+      onToggleAutoCombat: () => this.handleToggleAutoCombat(),
+      onOpenAutoSlotPicker: (slotIdx) => this.handleOpenAutoSlotPicker(slotIdx),
+      onSetAutoGridRowCount: (rows) => this.handleSetAutoGridRowCount(rows),
+      onSaveAutoGrid: () => {
+        this.progression.save();
+        this.audio.playSwitch();
+        this.hud.showBannerToast('Auto Setup saved!', 'info', 1.6);
+      },
+      onExecuteCustomQuickSlot: (slotIdx) => this.handleExecuteCustomQuickSlot(slotIdx),
+      onOpenCustomQuickSlotPicker: (slotIdx) => this.handleOpenCustomQuickSlotPicker(slotIdx),
+      onSetCustomQuickSlotCount: (count) => this.handleSetCustomQuickSlotCount(count),
+    });
+
+    this.autoSlotPicker = new AutoSlotPickerPopover(hudRoot, {
+      onUpdateSlot: (slotIdx, entry) => this.handleSetAutoGridSlot(slotIdx, entry),
+    });
+
+    this.customSlotPicker = new CustomQuickSlotPickerPopover(hudRoot, {
+      onAssignContent: (slotIdx, content) => this.handleAssignCustomQuickSlot(slotIdx, content),
+      onRebindKey: (slotIdx, keyCode, keyLabel) => this.handleRebindCustomQuickSlot(slotIdx, keyCode, keyLabel),
+      onShowToast: (msg, variant) => this.hud.showBannerToast(msg, variant ?? 'info', 2.0),
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -304,7 +378,7 @@ class HD2DActionRPG {
       onUpgradeSkill: (skillId) => {
         const res = this.progression.upgradeSkill(skillId);
         if (res.ok) {
-          this.audio.playForgeSuccess();
+          this.audio.playSkillUpgrade();
           this.syncStatsFromProgression(false);
           this.hud.showBannerToast(res.message, 'gold', 2.2);
           const syncRes = this.quests.onSkillUpgraded();
@@ -497,6 +571,48 @@ class HD2DActionRPG {
       onClose: () => this.syncTouchControlsVisibility(),
     });
 
+    this.settingsModal = new SettingsModal(hudRoot, this.settings, {
+      onGraphicsQualityChange: (quality) => {
+        this.audio.playSwitch();
+        this.hud.showBannerToast(`Graphics Quality: ${quality.toUpperCase()}`, 'info', 2.0);
+      },
+      onControlModeChange: (mode) => {
+        this.audio.playSwitch();
+        const label =
+          mode === 'auto'
+            ? `Auto (${this.settings.isMobileMode ? 'Mobile' : 'PC'})`
+            : mode === 'mobile'
+              ? 'Mobile Touch'
+              : 'PC Controls';
+        this.hud.showBannerToast(`Control Mode: ${label}`, 'info', 2.0);
+      },
+      onBgmVolumeChange: (vol) => {
+        this.audio.unlock();
+        this.audio.setBgmVolume(vol);
+      },
+      onSfxVolumeChange: (vol) => {
+        this.audio.unlock();
+        this.audio.setSfxVolume(vol);
+        this.audio.playSwitch();
+      },
+      onToggleMute: () => {
+        const muted = this.audio.toggleMute();
+        this.settings.setMuted(muted);
+        return muted;
+      },
+      onToggleFullscreen: () => {
+        this.audio.unlock();
+        void toggleFullscreenLandscape().then((active) => {
+          this.hud.updateFullscreenState(active);
+          this.settingsModal.updateFullscreenState(active);
+          this.engine.resizeNow();
+          window.setTimeout(() => this.engine.resizeNow(), 100);
+        });
+      },
+      onClose: () => this.syncTouchControlsVisibility(),
+    });
+    this.settingsModal.updateFullscreenState(isDocumentFullscreen());
+
     this.quickSlotConfigModal = new QuickSlotConfigModal(hudRoot, this.progression, {
       onAssignSlot: (slotIndex, entry) => {
         const res = this.progression.setQuickSlot(slotIndex, entry);
@@ -515,6 +631,8 @@ class HD2DActionRPG {
 
     this.applyControlMode();
     this.settings.onChange(() => this.applyControlMode());
+    this.applyGraphicsQuality();
+    this.settings.onGraphicsChange(() => this.applyGraphicsQuality());
 
     // Combat System with single-player kill & Auto-Combat hit hooks
     this.combat = new CombatSystem(this.engine, this.audio, this.assets.vfx, {
@@ -593,6 +711,7 @@ class HD2DActionRPG {
     Object.assign(window, {
       __GAME_DEBUG__: {
         renderer: this.engine.renderer,
+        engine: this.engine,
         scene: this.engine.scene,
         camera: this.engine.camera,
         cameraController: this.engine.cameraController,
@@ -618,6 +737,7 @@ class HD2DActionRPG {
         worldMapModal: this.worldMapModal,
         combat: this.combat,
         autoSettingsModal: this.autoSettingsModal,
+        settingsModal: this.settingsModal,
         quickSlotConfigModal: this.quickSlotConfigModal,
         enterZone: (x: number, y: number) => this.enterZoneImmediate(x, y, undefined, true),
         levelUp: (levels = 1) => {
@@ -685,7 +805,7 @@ class HD2DActionRPG {
   }
 
   public renderFirstFrame(): void {
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
+    const focusPos = this.player ? this.player.position : this.charSelectLookAt;
     this.engine.updateCamera(focusPos, 0.016, this.world.boxObstacles);
     for (const npc of this.npcs) {
       npc.update(0.016, this.engine.camera, this.engine.cameraController.currentYaw, this.player?.position);
@@ -759,6 +879,7 @@ class HD2DActionRPG {
     if (this.questModal.openState) this.questModal.close();
     if (this.worldMapModal.openState) this.worldMapModal.close();
     if (this.autoSettingsModal.openState) this.autoSettingsModal.close();
+    if (this.settingsModal.openState) this.settingsModal.close();
     if (this.quickSlotConfigModal.openState) this.quickSlotConfigModal.close();
   }
 
@@ -773,6 +894,7 @@ class HD2DActionRPG {
       this.questModal.openState ||
       this.worldMapModal.openState ||
       this.autoSettingsModal.openState ||
+      this.settingsModal.openState ||
       this.quickSlotConfigModal.openState
     );
   }
@@ -780,10 +902,154 @@ class HD2DActionRPG {
   private applyControlMode(): void {
     const isMobile = this.settings.isMobileMode;
     this.hud.updateControlMode(this.settings.controlMode, this.settings.resolvedControlMode);
+    this.settingsModal.render();
     this.input.setPointerAttackEnabled(!isMobile);
     this.engine.setMobilePerformanceMode(isMobile);
     this.mobileGate.setMobileMode(isMobile);
     this.syncTouchControlsVisibility();
+  }
+
+  private applyGraphicsQuality(): void {
+    const quality = this.settings.graphicsQuality;
+    this.engine.setGraphicsQuality(quality);
+    this.world.setGraphicsQuality(quality);
+    this.hud.updateGraphicsQuality(quality);
+    this.settingsModal.render();
+  }
+
+  private handleOpenAutoSlotPicker(slotIdx: number): void {
+    if (!this.player || this.isAnyModalOpen()) return;
+    this.autoSlotPicker.open(slotIdx, this.player, this.progression);
+  }
+
+  private handleOpenCustomQuickSlotPicker(slotIdx: number): void {
+    if (!this.player || this.isAnyModalOpen()) return;
+    this.customSlotPicker.open(slotIdx, this.player, this.progression);
+  }
+
+  private handleSetCustomQuickSlotCount(count: number): void {
+    const cur = this.progression.getAutoSettings().customQuickSlots;
+    const clamped = Math.max(CUSTOM_QS_MIN, Math.min(CUSTOM_QS_MAX_PC, count));
+    this.progression.updateAutoSettings({
+      customQuickSlots: {
+        slotCount: clamped,
+        slots: cur.slots.map((s) => ({ ...s })),
+      },
+    });
+    this.audio.playSwitch();
+  }
+
+  private handleAssignCustomQuickSlot(slotIdx: number, content: CustomQuickSlotContent | null): void {
+    const cur = this.progression.getAutoSettings().customQuickSlots;
+    const nextSlots = cur.slots.map((s) => ({ ...s }));
+    if (nextSlots[slotIdx]) {
+      nextSlots[slotIdx] = { ...nextSlots[slotIdx], content };
+    }
+    this.progression.updateAutoSettings({
+      customQuickSlots: {
+        slotCount: cur.slotCount,
+        slots: nextSlots,
+      },
+    });
+    this.audio.playSwitch();
+  }
+
+  private handleRebindCustomQuickSlot(slotIdx: number, keyCode: string, keyLabel: string): void {
+    const cur = this.progression.getAutoSettings().customQuickSlots;
+    const nextSlots = cur.slots.map((s) => ({ ...s }));
+    const target = nextSlots[slotIdx];
+    if (!target) return;
+
+    // Clean swap if another custom slot already uses this keyCode
+    const conflictIdx = nextSlots.findIndex((s, i) => i !== slotIdx && s.keyCode === keyCode);
+    if (conflictIdx >= 0) {
+      nextSlots[conflictIdx] = {
+        ...nextSlots[conflictIdx],
+        keyCode: target.keyCode,
+        keyLabel: target.keyLabel,
+      };
+    }
+    nextSlots[slotIdx] = { ...target, keyCode, keyLabel };
+
+    this.progression.updateAutoSettings({
+      customQuickSlots: {
+        slotCount: cur.slotCount,
+        slots: nextSlots,
+      },
+    });
+    this.audio.playSwitch();
+    this.hud.showBannerToast(`Slot ${slotIdx + 1} bound to [${keyLabel}]`, 'info', 1.6);
+  }
+
+  private handleExecuteCustomQuickSlot(slotIdx: number): void {
+    if (!this.player || !this.player.alive || this.isAnyModalOpen()) return;
+    const cfg = this.progression.getAutoSettings().customQuickSlots;
+    const slot = cfg.slots[slotIdx];
+    if (!slot) return;
+
+    if (!slot.content) {
+      this.handleOpenCustomQuickSlotPicker(slotIdx);
+      return;
+    }
+
+    if (slot.content.type === 'item') {
+      this.handleActivateQuickSlot(slotIdx, { type: 'item', id: slot.content.itemId });
+    } else if (slot.content.type === 'skill') {
+      this.cancelAutoNavigation(false);
+      const activeIdx = this.player.activeSlots.indexOf(slot.content.skillId);
+      if (activeIdx >= 0 && activeIdx <= 2) {
+        this.input.triggerVirtualSkill(activeIdx as 0 | 1 | 2);
+      } else {
+        this.input.triggerVirtualSkillById(slot.content.skillId);
+      }
+    } else if (slot.content.type === 'equip') {
+      const targetItemId = slot.content.itemId;
+      const ch = this.progression.character;
+      const def = getItemDef(targetItemId);
+      if (!ch || !def || !def.slot) return;
+
+      if (ch.equipment[def.slot] === targetItemId) {
+        this.hud.showBannerToast(`${def.name} is already equipped`, 'info', 1.4);
+        return;
+      }
+
+      const bagStack = this.progression.inventory.find((s) => s.itemId === targetItemId && s.quantity > 0);
+      if (!bagStack) {
+        this.audio.playDenied();
+        this.hud.showBannerToast(`${def.name} not found in bag`, 'danger', 1.6);
+        return;
+      }
+
+      const res = this.handleInventoryUseSlot(bagStack.uid);
+      if (res.ok) {
+        this.audio.playSwitch();
+        this.hud.showBannerToast(`Equipped: ${def.name}`, 'info', 1.6);
+      }
+    }
+  }
+
+  private handleSetAutoGridRowCount(rowCount: 1 | 2 | 3): void {
+    const cur = this.progression.getAutoSettings().autoGrid;
+    this.progression.updateAutoSettings({
+      autoGrid: {
+        rowCount,
+        slots: [...cur.slots],
+      },
+    });
+    this.audio.playSwitch();
+  }
+
+  private handleSetAutoGridSlot(slotIdx: number, entry: AutoSlotEntry | null): void {
+    const cur = this.progression.getAutoSettings().autoGrid;
+    const nextSlots = [...cur.slots];
+    nextSlots[slotIdx] = entry;
+    this.progression.updateAutoSettings({
+      autoGrid: {
+        rowCount: cur.rowCount,
+        slots: nextSlots,
+      },
+    });
+    this.audio.playSwitch();
   }
 
   private syncTouchControlsVisibility(): void {
@@ -792,7 +1058,7 @@ class HD2DActionRPG {
       !this.playerDefeated &&
       this.player !== null;
     this.touchControls.setVisible(this.settings.isMobileMode && gameplayActive);
-    this.quickSlotBar.setVisible(gameplayActive);
+    this.quickSlotBar.setVisible(false);
   }
 
   private syncVitalsToProgression(): void {
@@ -860,6 +1126,7 @@ class HD2DActionRPG {
   }
 
   private handleEnemyKilled(enemy: Enemy): void {
+    this.audio.playMonsterDeath();
     if (!this.player) {
       this.autoCombat.onEnemyKilled(enemy);
       return;
@@ -1006,8 +1273,9 @@ class HD2DActionRPG {
   }
 
   /**
-   * Automatic HP/MP Potion consumption driven by AutoSettingsConfig.
-   * Runs whenever Auto-Combat or Auto-Hunt is active (or during Manual play if enabled).
+   * Priority 1: Automatic HP/FP(MP) Potion & Consumable triggers driven strictly by the
+   * active rows of AutoSlotGridConfig (`0 .. rowCount * 5 - 1`).
+   * Runs every tick while Auto-Battle or Auto-Hunt is active (even if no enemy is nearby).
    */
   private processAutoPotions(): void {
     if (!this.player || !this.player.alive || !this.progression.character) return;
@@ -1018,16 +1286,22 @@ class HD2DActionRPG {
       cfg.useAutoPotionInManual;
     if (!autoActive) return;
 
-    // 1. Auto-HP Potion check
-    if (
-      cfg.autoHpEnabled &&
-      this.player.hpPotionCooldown <= 0 &&
-      this.player.hp < this.player.maxHp
-    ) {
-      const hpPct = (this.player.hp / Math.max(1, this.player.maxHp)) * 100;
-      if (hpPct <= cfg.hpThresholdPct) {
+    const activeSlots = getActiveAutoSlots(cfg.autoGrid);
+    const hpPct = (this.player.hp / Math.max(1, this.player.maxHp)) * 100;
+    const mpPct = (this.player.mp / Math.max(1, this.player.maxMp)) * 100;
+
+    for (const slot of activeSlots) {
+      if (!slot || slot.type !== 'item') continue;
+      const def = getItemDef(slot.itemId);
+      if (!def || def.category !== 'consumable') continue;
+      const resType = slot.resourceType ?? inferItemResourceType(slot.itemId);
+
+      if (resType === 'hp') {
+        const thresh = slot.thresholdPct ?? 60;
+        if (this.player.hpPotionCooldown > 0 || this.player.hp >= this.player.maxHp) continue;
+        if (hpPct > thresh) continue;
         this.syncVitalsToProgression();
-        const res = this.progression.consumeAutoHealthPotion();
+        const res = this.progression.consumeItemById(slot.itemId);
         if (res.ok) {
           this.player.hpPotionCooldown = POTION_COOLDOWN_SECONDS;
           this.syncStatsFromProgression(true);
@@ -1039,19 +1313,12 @@ class HD2DActionRPG {
             style: 'heal-hp',
           });
         }
-      }
-    }
-
-    // 2. Auto-MP Potion check
-    if (
-      cfg.autoMpEnabled &&
-      this.player.mpPotionCooldown <= 0 &&
-      this.player.mp < this.player.maxMp
-    ) {
-      const mpPct = (this.player.mp / Math.max(1, this.player.maxMp)) * 100;
-      if (mpPct <= cfg.mpThresholdPct) {
+      } else if (resType === 'fp') {
+        const thresh = slot.thresholdPct ?? 40;
+        if (this.player.mpPotionCooldown > 0 || this.player.mp >= this.player.maxMp) continue;
+        if (mpPct > thresh) continue;
         this.syncVitalsToProgression();
-        const res = this.progression.consumeAutoManaPotion();
+        const res = this.progression.consumeItemById(slot.itemId);
         if (res.ok) {
           this.player.mpPotionCooldown = POTION_COOLDOWN_SECONDS;
           this.syncStatsFromProgression(true);
@@ -1062,6 +1329,16 @@ class HD2DActionRPG {
             text: res.message,
             style: 'heal-mp',
           });
+        }
+      } else {
+        if (this.player.hpPotionCooldown > 0) continue;
+        this.syncVitalsToProgression();
+        const res = this.progression.consumeItemById(slot.itemId);
+        if (res.ok) {
+          this.player.hpPotionCooldown = POTION_COOLDOWN_SECONDS;
+          this.syncStatsFromProgression(true);
+          this.audio.playPotion(false);
+          this.combat.spawnPotionVFX(this.player.position, false);
         }
       }
     }
@@ -1140,6 +1417,7 @@ class HD2DActionRPG {
     if (this.questModal.openState) this.questModal.close();
     if (this.worldMapModal.openState) this.worldMapModal.close();
     if (this.autoSettingsModal.openState) this.autoSettingsModal.close();
+    if (this.settingsModal.openState) this.settingsModal.close();
     if (this.quickSlotConfigModal.openState) this.quickSlotConfigModal.close();
     if (tab !== 'equipment' && this.equipmentModal.openState) this.equipmentModal.close();
     if (tab !== 'inventory' && this.inventoryModal.openState) this.inventoryModal.close();
@@ -1210,6 +1488,17 @@ class HD2DActionRPG {
     if (!wasOpen) {
       this.audio.playSwitch();
       this.autoSettingsModal.open();
+    }
+    this.syncTouchControlsVisibility();
+  }
+
+  private openSettingsModal(): void {
+    if (this.inCharacterSelect) return;
+    const wasOpen = this.settingsModal.openState;
+    this.closeAllModals();
+    if (!wasOpen) {
+      this.audio.playSwitch();
+      this.settingsModal.open();
     }
     this.syncTouchControlsVisibility();
   }
@@ -1291,7 +1580,8 @@ class HD2DActionRPG {
     this.autoCombat.onZoneChanged(this.world);
     this.quickSlotBar.setAutoCombatActive(this.autoCombat.isEnabled);
     syncNPCsForZone(this.npcs, this.world);
-    this.spawner.loadZone(zone, this.enemies);
+    this.player?.cancelLadderClimb();
+    this.spawner.loadZone(zone, this.enemies, (x, z) => this.world.getTerrainHeight(x, z));
     this.progression.setCurrentZone(zone.gridX, zone.gridY);
     this.progression.save();
 
@@ -1487,6 +1777,25 @@ class HD2DActionRPG {
     }
   }
 
+  private handleClimbLadder(
+    ladder: import('./world/ElevationSystem').ActiveLadder,
+    direction: 'up' | 'down',
+  ): void {
+    if (!this.player || !this.player.alive || this.isAnyModalOpen()) return;
+    this.cancelAutoNavigation(false);
+    if (this.player.startLadderClimb(ladder, direction)) {
+      this.audio.playSwitch();
+    }
+  }
+
+  private handleClimbNearbyLadder(): void {
+    if (!this.player || !this.player.alive || this.isAnyModalOpen()) return;
+    const nearby = this.world.findNearbyLadder(this.player.position);
+    if (nearby) {
+      this.handleClimbLadder(nearby.ladder, nearby.direction);
+    }
+  }
+
   private handleInteract(): void {
     if (!this.player) return;
     const npc = this.findNearbyNPC();
@@ -1494,9 +1803,60 @@ class HD2DActionRPG {
       this.openNPCModal(npc);
       return;
     }
+    const ladder = this.world.findNearbyLadder(this.player.position);
+    if (ladder) {
+      this.handleClimbLadder(ladder.ladder, ladder.direction);
+      return;
+    }
     const pulled = this.loot.magnetizeNearby(this.player.position, 7.2);
     if (pulled > 0) {
       this.audio.playSwitch();
+    }
+  }
+
+  /** Crossfades Zone BGM (`town` / `field` / `caldera` / `boss`) and attenuates waterfall ambience by distance */
+  private syncZoneBgmAndAmbience(): void {
+    const zone = this.world.currentZone;
+    const p = this.player;
+
+    let bossEngaged = false;
+    if (p && p.alive && !zone.isSafeZone) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e.alive) continue;
+        if (e.consumeTelegraphChime()) {
+          this.audio.playBossTelegraph();
+        }
+        if (!e.isBoss) continue;
+        const dist = Math.hypot(e.position.x - p.position.x, e.position.z - p.position.z);
+        if (dist < 19 && (e.hp < e.maxHp || p.combatCooldownTimer > 0)) {
+          bossEngaged = true;
+        }
+      }
+    }
+
+    const targetTrack = bossEngaged
+      ? 'boss'
+      : zone.theme === 'town'
+        ? 'town'
+        : zone.theme === 'caldera'
+          ? 'caldera'
+          : 'field';
+    this.audio.setBgmTrack(targetTrack);
+
+    // Distance-attenuated rushing waterfall & river ambience in Hunting Zone 1 (Emerald Meadow)
+    if (zone.theme === 'meadow' && p) {
+      const dWfLower = Math.hypot(p.position.x + 20, p.position.z + 1.7);
+      const dWfUpper = Math.hypot(p.position.x + 20, p.position.z + 27.7);
+      const dRiver =
+        p.position.x >= -24
+          ? Math.abs(p.position.z - 15)
+          : Math.hypot(p.position.x + 24, p.position.z - 15);
+      const nearestWater = Math.min(dWfLower, dWfUpper, dRiver + 4.5);
+      const level = THREE.MathUtils.clamp(1 - nearestWater / 26, 0, 1);
+      this.audio.setWaterAmbienceLevel(level);
+    } else {
+      this.audio.setWaterAmbienceLevel(0);
     }
   }
 
@@ -1567,9 +1927,15 @@ class HD2DActionRPG {
       this.advanceTimePhase();
     }
 
-    if (!uiOpen) {
-      const quickCol = this.input.consumeQuickSlotKey();
-      if (quickCol !== null) this.quickSlotBar.triggerActiveRowCol(quickCol);
+    if (!uiOpen && !this.customSlotPicker.openState && !this.autoSlotPicker.openState) {
+      const cqsCfg = this.progression.getAutoSettings().customQuickSlots;
+      for (let i = 0; i < cqsCfg.slotCount; i++) {
+        const s = cqsCfg.slots[i];
+        if (s && this.input.consumeCode(s.keyCode)) {
+          this.handleExecuteCustomQuickSlot(i);
+          break;
+        }
+      }
       if (this.input.consumeInteract()) this.handleInteract();
       if (this.input.consumeAutoCombatToggle()) this.handleToggleAutoCombat();
     }
@@ -1604,7 +1970,7 @@ class HD2DActionRPG {
         const navStep =
           !uiOpen && this.player.alive && this.autoNav.isActive
             ? this.autoNav.step(simDt, this.player, this.world, this.enemies, this.quests, this.loot, autoCfg)
-            : { moveDir: null };
+            : IDLE_NAV_STEP;
 
         if (navStep.toastMessage) {
           this.hud.showBannerToast(navStep.toastMessage, 'info', 2.8);
@@ -1627,6 +1993,14 @@ class HD2DActionRPG {
 
         if (combatStep?.toastMessage) {
           this.hud.showBannerToast(combatStep.toastMessage, 'info', 2.8);
+        }
+
+        // Auto-Battle Elevation Ladder Climb trigger (uses exact same climb mechanic & animation as manual [F])
+        if (combatStep?.triggerLadderClimb && !this.player.isClimbing) {
+          this.handleClimbLadder(
+            combatStep.triggerLadderClimb.ladder,
+            combatStep.triggerLadderClimb.direction,
+          );
         }
 
         // 1. Update Single Player Hero
@@ -1657,10 +2031,12 @@ class HD2DActionRPG {
         }
 
         // 2. Update Enemies & Status Ticks (targeting only the single player + social aggro & boids surround!)
-        const playerArr = [this.player];
-        for (const enemy of [...this.enemies]) {
-          if (!enemy.alive) continue;
-          const enemyAtk = enemy.updateEnemy(simDt, playerArr, this.engine.camera, this.world, this.enemies);
+        this.singlePlayerArr[0] = this.player;
+        const enemiesLen = this.enemies.length;
+        for (let ei = 0; ei < enemiesLen; ei++) {
+          const enemy = this.enemies[ei];
+          if (!enemy || !enemy.alive) continue;
+          const enemyAtk = enemy.updateEnemy(simDt, this.singlePlayerArr, this.engine.camera, this.world, this.enemies);
           if (enemy.consumeAggroAlert()) {
             this.hud.spawnFloatingNumber({
               worldPos: enemy.position.clone().add(new THREE.Vector3(0, enemy.height + 0.45, 0)),
@@ -1722,6 +2098,7 @@ class HD2DActionRPG {
         this.engine.camera,
         dayNightState,
         this.engine.cameraController.currentYaw,
+        this.player?.position,
       );
       for (const npc of this.npcs) {
         npc.update(simDt, this.engine.camera, this.engine.cameraController.currentYaw, this.player?.position);
@@ -1731,11 +2108,15 @@ class HD2DActionRPG {
     }
 
     const nearbyNpc = this.findNearbyNPC();
+    const nearbyLadder =
+      this.player && this.player.alive && !uiOpen
+        ? this.world.findNearbyLadder(this.player.position)
+        : null;
     for (const npc of this.npcs) {
       npc.setHighlighted(!uiOpen && nearbyNpc?.id === npc.id);
     }
 
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
+    const focusPos = this.player ? this.player.position : this.charSelectLookAt;
     this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
     const syncedCamYaw = this.engine.cameraController.currentYaw;
     if (this.player && this.player.alive && !this.inCharacterSelect) {
@@ -1746,6 +2127,7 @@ class HD2DActionRPG {
     }
     this.combat.syncCameraYaw(syncedCamYaw);
     this.world.syncCameraYaw(syncedCamYaw);
+    this.syncZoneBgmAndAmbience();
     for (const npc of this.npcs) {
       if (npc.group.visible) {
         npc.syncCameraYaw(syncedCamYaw);
@@ -1768,6 +2150,8 @@ class HD2DActionRPG {
       this.engine.cameraController.currentYaw,
       this.autoNav.getHudState(),
       this.autoCombat.getMinimapOverlayState(this.world),
+      nearbyLadder,
+      this.spawner.getBossMapInfo(),
     );
     this.quickSlotBar.update(
       this.player,
@@ -1775,11 +2159,14 @@ class HD2DActionRPG {
       this.progression,
       this.autoCombat.isEnabled,
     );
+    this.hud.updateAutoCombatState(this.autoCombat.isEnabled);
     this.touchControls.update(
       this.player,
       brokenTargetNearby,
       this.progression,
       nearbyNpc,
+      nearbyLadder,
+      this.autoCombat.isEnabled,
     );
     this.engine.render(rawDt);
 

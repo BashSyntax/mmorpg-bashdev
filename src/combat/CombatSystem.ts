@@ -258,6 +258,43 @@ export class CombatSystem {
     this.engine.setBreakSpotlight(false);
   }
 
+  /** Modest damage helper used by the optional AI Mercenary Companion */
+  public applyCompanionStrike(
+    player: Player,
+    enemy: Enemy,
+    damage: number,
+    direction: THREE.Vector3,
+    isHolyBolt = false,
+  ): void {
+    if (!enemy.alive) return;
+    this.applyHitToEnemy(player, enemy, Math.max(1, Math.round(damage)), 4, direction, {
+      knockback: isHolyBolt ? 1.5 : 2.8,
+      heavy: false,
+      isFinish: false,
+    });
+    this.spawnPixelSparks(
+      enemy.position.clone().add(new THREE.Vector3(0, 0.9, 0)),
+      isHolyBolt ? 0xffe680 : 0xaad4ff,
+      4,
+      3.8,
+    );
+  }
+
+  /** Modest support heal VFX + floating number for Cleric Mercenary Companion */
+  public spawnCompanionHealVFX(player: Player, amount: number): void {
+    this.spawnPixelSparks(
+      player.position.clone().add(new THREE.Vector3(0, 1.0, 0)),
+      0x7cf5a8,
+      8,
+      4.2,
+    );
+    this.callbacks.onFloatingText({
+      worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + 0.35, 0)),
+      text: `+${Math.round(amount)} HP`,
+      style: 'heal-hp',
+    });
+  }
+
   findBrokenFinisherTarget(actor: Player, enemies: Enemy[], maxRange = 8.4): Enemy | null {
     const effectiveRange = (actor.isMeleeRole ? maxRange : Math.max(maxRange, 10.5)) * actor.attackRangeMult;
     let best: Enemy | null = null;
@@ -294,7 +331,7 @@ export class CombatSystem {
 
     if (action.type === 'dash') {
       this.audio.playDash();
-      this.spawnPixelFx('spawn/poof', actor.position.clone().setY(0.16), {
+      this.spawnPixelFx('spawn/poof', actor.position.clone().add(new THREE.Vector3(0, 0.08, 0)), {
         variant: 'dust',
         palette: CLASS_FX_PALETTES.dustNeutral,
         worldHeight: 1.9,
@@ -308,6 +345,207 @@ export class CombatSystem {
         5,
         4.2,
       );
+      return;
+    }
+
+    if (action.type === 'jump') {
+      this.audio.playJump();
+      return;
+    }
+
+    if (action.type === 'charge-ready') {
+      this.audio.playChargeReady();
+      return;
+    }
+
+    // 1. Mid-Air Attack (1.25x ATK Air Slash / Aerial Shot with crisp downward impact VFX)
+    if (action.type === 'air-attack') {
+      const dir = action.direction.clone().setY(0).normalize();
+      const baseDmg = Math.round(actor.effectiveAtk * 1.25);
+      const breakDmg = 18;
+      const impactPos = actor.position
+        .clone()
+        .addScaledVector(dir, actor.isMeleeRole ? 1.35 : 0.8);
+
+      if (actor.isMeleeRole) {
+        this.audio.playAirAttack();
+        this.spawnPixelFx('melee/sword-slash', impactPos.clone().add(new THREE.Vector3(0, 0.75, 0)), {
+          variant: `air-slash-${actor.role}`,
+          palette: CLASS_FX_PALETTES.warriorGold,
+          worldHeight: 3.1,
+          duration: 0.36,
+          direction: dir,
+          fps: 18,
+          maxFrames: 14,
+        });
+        this.spawnPixelSparks(impactPos.clone().add(new THREE.Vector3(0, 0.3, 0)), actor.spec.ringColor, 7, 5.2);
+
+        const range = 3.2 * actor.attackRangeMult;
+        let hitAny = false;
+        for (const enemy of enemies) {
+          if (!enemy.alive) continue;
+          const toEnemy = _tmpV.subVectors(enemy.position, actor.position).setY(0);
+          const dist = toEnemy.length();
+          if (dist <= range + enemy.radius) {
+            const dot = dist > 0.01 ? toEnemy.normalize().dot(dir) : 1;
+            if (dot > -0.25 || dist < 1.6 + enemy.radius) {
+              hitAny = true;
+              this.applyHitToEnemy(actor, enemy, baseDmg, breakDmg, dir, {
+                knockback: 6.2,
+                heavy: false,
+                isFinish: false,
+              });
+            }
+          }
+        }
+        if (hitAny) {
+          this.hitStopTimer = Math.max(this.hitStopTimer, 0.03);
+          this.engine.addScreenShake(0.14, 11);
+        }
+      } else {
+        // Ranged Aerial Shot (Archer / Mage / Priest)
+        this.audio.playMagic();
+        const origin = action.origin.clone();
+        this.spawnPixelSparks(origin, actor.spec.ringColor, 6, 4.6);
+        const fxPalette =
+          actor.role === 'archer'
+            ? CLASS_FX_PALETTES.archerWind
+            : actor.role === 'support'
+              ? CLASS_FX_PALETTES.supportHoly
+              : CLASS_FX_PALETTES.mageArcane;
+        const projFx = this.createPixelFxProjectileMesh(
+          actor.role === 'archer' ? 'moves/arrow-shot' : 'arcane/arcane-orb',
+          `air-shot-${actor.role}`,
+          1.4,
+          { palette: fxPalette, fps: 16, maxFrames: 12 },
+          true,
+        );
+        projFx.mesh.position.copy(origin);
+        const velocity = dir.clone().multiplyScalar(25);
+        this.orientProjectileMesh(projFx.mesh, velocity, actor.role === 'archer');
+        this.vfxGroup.add(projFx.mesh);
+        this.projectiles.push({
+          actor,
+          mesh: projFx.mesh,
+          velocity,
+          life: 0.9 * actor.attackRangeMult,
+          damage: baseDmg,
+          breakDamage: breakDmg,
+          radius: 0.65,
+          color: actor.spec.ringColor,
+          piercing: false,
+          hitEnemyIds: new Set<string>(),
+          fxSheet: projFx.sheet,
+          fxTex: projFx.tex,
+          fxElapsed: 0,
+          fxFps: 16,
+          fxDirectional: actor.role === 'archer',
+          disposableGeo: true,
+        });
+      }
+      return;
+    }
+
+    // 2. Hold-to-Charge Heavy Strike (Class-Tailored 1.8x–2.2x ATK + 40ms hitstop + micro shake + knockback/AoE)
+    if (action.type === 'charged-heavy') {
+      const dir = action.direction.clone().setY(0).normalize();
+      const classMult =
+        actor.role === 'warrior'
+          ? 2.2
+          : actor.role === 'assassin' || actor.role === 'silat'
+            ? 2.05
+            : actor.role === 'mage'
+              ? 2.1
+              : actor.role === 'archer'
+                ? 1.95
+                : 1.85;
+      const baseDmg = Math.round(actor.effectiveAtk * classMult);
+      const breakDmg = 34;
+
+      if (actor.isMeleeRole) {
+        this.audio.playChargeRelease();
+        const cleavePos = actor.position.clone().addScaledVector(dir, 1.15);
+        this.spawnPixelFx('melee/heavy-cleave', cleavePos.clone().add(new THREE.Vector3(0, 0.14, 0)), {
+          variant: `charged-heavy-${actor.role}`,
+          palette:
+            actor.role === 'assassin'
+              ? CLASS_FX_PALETTES.assassinShadow
+              : actor.role === 'silat'
+                ? CLASS_FX_PALETTES.silatTiger
+                : CLASS_FX_PALETTES.warriorGold,
+          worldHeight: 4.1,
+          duration: 0.52,
+          direction: dir,
+          fps: 18,
+          maxFrames: 14,
+        });
+        this.spawnPixelSparks(cleavePos.clone().add(new THREE.Vector3(0, 0.85, 0)), actor.spec.ringColor, 12, 7.0);
+
+        const range = 3.9 * actor.attackRangeMult;
+        let hitAny = false;
+        for (const enemy of enemies) {
+          if (!enemy.alive) continue;
+          const toEnemy = _tmpV.subVectors(enemy.position, actor.position).setY(0);
+          const dist = toEnemy.length();
+          if (dist <= range + enemy.radius) {
+            const dot = dist > 0.01 ? toEnemy.normalize().dot(dir) : 1;
+            if (dot > -0.35 || dist < 1.9 + enemy.radius) {
+              hitAny = true;
+              this.applyHitToEnemy(actor, enemy, baseDmg, breakDmg, dir, {
+                knockback: 11.5,
+                heavy: true,
+                isFinish: false,
+              });
+            }
+          }
+        }
+        if (hitAny) {
+          this.hitStopTimer = Math.max(this.hitStopTimer, 0.04); // crisp 40ms hitstop
+          this.engine.addScreenShake(0.24, 10.5);
+        }
+      } else {
+        // Ranged Class-Tailored Charged Blast / Piercing Volley
+        this.audio.playChargeRelease();
+        const origin = action.origin.clone();
+        this.spawnPixelSparks(origin, actor.spec.ringColor, 10, 6.2);
+        const fxPalette =
+          actor.role === 'archer'
+            ? CLASS_FX_PALETTES.archerWind
+            : actor.role === 'support'
+              ? CLASS_FX_PALETTES.supportHoly
+              : CLASS_FX_PALETTES.mageArcane;
+        const projFx = this.createPixelFxProjectileMesh(
+          actor.role === 'archer' ? 'moves/arrow-shot' : 'arcane/arcane-orb',
+          `charged-heavy-${actor.role}`,
+          2.05,
+          { palette: fxPalette, fps: 16, maxFrames: 12 },
+          true,
+        );
+        projFx.mesh.position.copy(origin);
+        const velocity = dir.clone().multiplyScalar(27);
+        this.orientProjectileMesh(projFx.mesh, velocity, actor.role === 'archer');
+        this.vfxGroup.add(projFx.mesh);
+        this.projectiles.push({
+          actor,
+          mesh: projFx.mesh,
+          velocity,
+          life: 1.05 * actor.attackRangeMult,
+          damage: baseDmg,
+          breakDamage: breakDmg,
+          radius: 1.05,
+          color: actor.spec.ringColor,
+          piercing: actor.role === 'archer',
+          hitEnemyIds: new Set<string>(),
+          fxSheet: projFx.sheet,
+          fxTex: projFx.tex,
+          fxElapsed: 0,
+          fxFps: 16,
+          fxDirectional: actor.role === 'archer',
+          disposableGeo: true,
+        });
+        this.hitStopTimer = Math.max(this.hitStopTimer, 0.04);
+        this.engine.addScreenShake(0.2, 10.5);
+      }
       return;
     }
 
@@ -1591,8 +1829,10 @@ export class CombatSystem {
       enemyForward.normalize();
       const standDist = target.radius + actor.radius + 0.55;
       actor.position.copy(target.position).addScaledVector(enemyForward, -standDist);
-      actor.position.y = 0.09;
       world?.resolveCollision(actor.position, actor.radius);
+      actor.position.y =
+        (world ? world.getTerrainHeight(actor.position.x, actor.position.z) : target.position.y - 0.09) +
+        0.09;
 
       slashDir.subVectors(target.position, actor.position).setY(0);
       if (slashDir.lengthSq() > 0.001) slashDir.normalize();
@@ -1600,8 +1840,10 @@ export class CombatSystem {
       actor.setFacingDirection(slashDir, this.engine.camera);
     } else {
       actor.position.addScaledVector(slashDir, 4.4);
-      actor.position.y = 0.09;
       world?.resolveCollision(actor.position, actor.radius);
+      actor.position.y =
+        (world ? world.getTerrainHeight(actor.position.x, actor.position.z) : actor.position.y - 0.09) +
+        0.09;
     }
 
     actor.invulnTimer = Math.max(actor.invulnTimer, 0.32);
@@ -1830,7 +2072,7 @@ export class CombatSystem {
         const standDist = target.radius + actor.radius + 0.65;
         if (dist > standDist) {
           actor.position.copy(target.position).addScaledVector(toTarget, -standDist);
-          actor.position.y = 0.09;
+          actor.position.y = target.position.y;
         }
       }
     }
@@ -2088,6 +2330,22 @@ export class CombatSystem {
     }
 
     if (!player.alive || player.invulnTimer > 0) return;
+
+    // Allow jumping cleanly over low ground shockwaves (tank-slam / boss-slam / guardian-storm / charger-dash)
+    const isLowGroundShockwave =
+      evt.type === 'tank-slam' ||
+      evt.type === 'boss-slam' ||
+      evt.type === 'guardian-storm' ||
+      evt.type === 'charger-dash';
+    if (isLowGroundShockwave && player.jumpHeight > 0.72) {
+      this.callbacks.onFloatingText({
+        worldPos: player.position.clone().add(new THREE.Vector3(0, player.height + player.jumpHeight + 0.35, 0)),
+        text: 'JUMP DODGE!',
+        style: 'status',
+      });
+      return;
+    }
+
     const dist = player.position.distanceTo(evt.origin);
 
     // Hit-zone check: directional corridor for `boss-heavy-line`, dual ring for `guardian-storm`, or circle AoE
@@ -2372,7 +2630,11 @@ export class CombatSystem {
     this.comboExpireTimer = 3.2;
     this.callbacks.onComboUpdate(this.comboHits);
 
-    this.audio.playHit(opts.heavy || wasBroken);
+    if (isCrit) {
+      this.audio.playCritHit();
+    } else {
+      this.audio.playHit(opts.heavy || wasBroken);
+    }
     const sparkPos = enemy.position.clone().add(new THREE.Vector3(0, enemy.height * 0.55, 0));
     if (isCrit || wasBroken || opts.isFinish || isExecute) {
       this.spawnPixelFx('impacts/crit-hit', sparkPos, {

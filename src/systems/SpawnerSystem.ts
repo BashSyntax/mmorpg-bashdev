@@ -130,50 +130,57 @@ export const ZONE_ROSTERS: Record<string, ZoneSpawnEntry[]> = {
   // (0, 0) Aetheria Town: STRICT SAFE ZONE — ZERO MONSTERS
   '0,0': [],
 
-  // (0, -1) Emerald Meadow (Lv. 1-10) — Entry from South Gate at (0, +58.5)
+  // (0, -1) Emerald Meadow (Lv. 1-10) — Multi-Elevation Showcase (0m -> 1.5m -> 3.0m)
+  // Entry from South Gate at (0, +58.5). Bands stay strictly clear of river channels & cliff walls.
   '0,-1': buildSpreadZone({
     seed: 104729,
     minSpacing: 9.0,
     exclusions: [
       [0, 58.5, 19], // South town portal safe arrival zone
-      [-28, 10, 12], // Meadow pond
+      [-28, 10, 14], // Meadow pond & lower waterfall splash pool
+      [-20, -15, 10], // Mid-terrace river stream
+      [-20, -45, 10], // Upper plateau river stream
     ],
     bands: [
       {
+        // Tier 1 (y = 0.0m): Lower Meadow South of River
         prefix: 'meadow-slime',
         archetypeId: 'meadow_slime',
         levels: [1, 1, 2, 2, 2, 2, 3, 3, 3, 2],
         minX: -46,
         maxX: 46,
-        minZ: 18,
-        maxZ: 44,
+        minZ: 21,
+        maxZ: 46,
       },
       {
+        // Tier 2 (y = 1.5m): Mid-Terrace Hunting Grounds (east of river, strictly between z = -23 and z = -7)
         prefix: 'meadow-goblin',
         archetypeId: 'forest_goblin',
         levels: [4, 4, 5, 5, 5, 5, 6, 6, 6, 5],
-        minX: -48,
-        maxX: 48,
-        minZ: -10,
-        maxZ: 16,
+        minX: -12,
+        maxX: 52,
+        minZ: -23,
+        maxZ: -7,
       },
       {
+        // Tier 3 (y = 3.0m): West High Cliff Overlook & North-West Plateau
         prefix: 'meadow-boar',
         archetypeId: 'wild_boar',
         levels: [6, 7, 7, 7, 8, 8, 7],
-        minX: -46,
-        maxX: 16,
-        minZ: -44,
-        maxZ: -14,
+        minX: -54,
+        maxX: -36,
+        minZ: -54,
+        maxZ: -8,
       },
       {
+        // Tier 3 (y = 3.0m): High Cliff North-East Plateau
         prefix: 'meadow-archer',
         archetypeId: 'goblin_archer',
         levels: [8, 9, 9, 10, 9],
-        minX: 8,
-        maxX: 46,
-        minZ: -48,
-        maxZ: -16,
+        minX: -10,
+        maxX: 50,
+        minZ: -54,
+        maxZ: -33,
       },
     ],
   }),
@@ -364,7 +371,11 @@ export class SpawnerSystem {
   ) {}
 
   /** Configure spawn slots for `zone` and populate all enemies cleanly */
-  loadZone(zone: ZoneDefinition, enemies: Enemy[]): void {
+  loadZone(
+    zone: ZoneDefinition,
+    enemies: Enemy[],
+    getTerrainHeight?: (x: number, z: number) => number,
+  ): void {
     this.clearEnemies(enemies);
     this.activeZoneKey = zone.key;
     this.slots = [];
@@ -375,12 +386,13 @@ export class SpawnerSystem {
     for (const d of defs) {
       const archetype = MONSTER_ARCHETYPES[d.archetypeId];
       const isBoss = Boolean(archetype.isBoss);
+      const groundY = getTerrainHeight ? getTerrainHeight(d.pos[0], d.pos[1]) : 0;
       this.slots.push({
         slotId: d.slotId,
         archetypeId: d.archetypeId,
         level: d.level,
         isBoss,
-        position: new THREE.Vector3(d.pos[0], 0.08, d.pos[1]),
+        position: new THREE.Vector3(d.pos[0], groundY + 0.09, d.pos[1]),
         respawnDelay: isBoss ? BOSS_RESPAWN_SECONDS : MONSTER_RESPAWN_SECONDS,
         respawnTimer: 0,
         activeEnemy: null,
@@ -450,6 +462,27 @@ export class SpawnerSystem {
   getZoneBossName(): string | null {
     const bossSlot = this.slots.find((s) => s.isBoss);
     return bossSlot ? MONSTER_ARCHETYPES[bossSlot.archetypeId].name : null;
+  }
+
+  /** Returns live Zone Boss coordinates, alive state & respawn timer for Minimap / World Map */
+  getBossMapInfo(): {
+    x: number;
+    z: number;
+    alive: boolean;
+    respawnRemaining: number;
+    name: string;
+  } | null {
+    const bossSlot = this.slots.find((s) => s.isBoss);
+    if (!bossSlot) return null;
+    const alive = Boolean(bossSlot.activeEnemy?.alive);
+    const pos = alive && bossSlot.activeEnemy ? bossSlot.activeEnemy.position : bossSlot.position;
+    return {
+      x: pos.x,
+      z: pos.z,
+      alive,
+      respawnRemaining: alive ? 0 : Math.max(0, bossSlot.respawnTimer),
+      name: MONSTER_ARCHETYPES[bossSlot.archetypeId].name,
+    };
   }
 
   update(dt: number, enemies: Enemy[], camera?: THREE.Camera): void {

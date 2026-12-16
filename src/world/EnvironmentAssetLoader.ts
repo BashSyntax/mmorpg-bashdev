@@ -159,6 +159,22 @@ export interface BuiltEnvSprite {
   readonly directional: DirectionalEnvSprite | null;
 }
 
+export interface InstancedEnvPlacement {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly scale: number;
+  readonly phase: number;
+  readonly swayAmp: number;
+}
+
+export interface InstancedEnvBatch {
+  readonly spriteMesh: THREE.InstancedMesh;
+  readonly shadowMesh: THREE.InstancedMesh | null;
+  readonly transforms: readonly InstancedEnvPlacement[];
+  readonly hasSway: boolean;
+}
+
 export interface SharedSpriteTemplate {
   readonly geometry: THREE.PlaneGeometry;
   readonly is8Dir: boolean;
@@ -175,6 +191,8 @@ export interface SharedSpriteTemplate {
     yOffset?: number,
     worldFacingYaw?: number,
   ): BuiltEnvSprite;
+  /** Batches N single-frame instances into 1 sprite InstancedMesh + 1 shadow InstancedMesh (2 draw calls total). */
+  spawnInstancedBatch(placements: readonly InstancedEnvPlacement[]): InstancedEnvBatch | null;
 }
 
 interface CachedSpriteMaterialSet {
@@ -207,6 +225,9 @@ function createSoftShadowTexture(): THREE.CanvasTexture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
@@ -861,6 +882,48 @@ export class EnvironmentAssetLoader {
           : null;
 
         return { mesh, shadowMesh, directional };
+      },
+      spawnInstancedBatch: (
+        placements: readonly InstancedEnvPlacement[],
+      ): InstancedEnvBatch | null => {
+        if (isDirectional || placements.length === 0) return null;
+        const count = placements.length;
+        const spriteMesh = new THREE.InstancedMesh(geometry, matSet.materials[Direction8.S], count);
+        spriteMesh.castShadow = castShadow;
+        spriteMesh.receiveShadow = receiveShadow;
+        spriteMesh.customDepthMaterial = matSet.depthMaterials[Direction8.S];
+        spriteMesh.frustumCulled = false;
+
+        let shadowMesh: THREE.InstancedMesh | null = null;
+        if (shadowGeometry && shadowMaterial) {
+          shadowMesh = new THREE.InstancedMesh(shadowGeometry, shadowMaterial, count);
+          shadowMesh.renderOrder = 1;
+          shadowMesh.frustumCulled = false;
+        }
+
+        const dummy = new THREE.Object3D();
+        let hasSway = false;
+        for (let i = 0; i < count; i++) {
+          const p = placements[i];
+          if (p.swayAmp > 0) hasSway = true;
+          dummy.position.set(p.x, p.y, p.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(p.scale);
+          dummy.updateMatrix();
+          spriteMesh.setMatrixAt(i, dummy.matrix);
+
+          if (shadowMesh) {
+            dummy.position.set(p.x, p.y + 0.02, p.z);
+            dummy.rotation.set(-Math.PI / 2, 0, 0);
+            dummy.scale.setScalar(p.scale);
+            dummy.updateMatrix();
+            shadowMesh.setMatrixAt(i, dummy.matrix);
+          }
+        }
+        spriteMesh.instanceMatrix.needsUpdate = true;
+        if (shadowMesh) shadowMesh.instanceMatrix.needsUpdate = true;
+
+        return { spriteMesh, shadowMesh, transforms: placements, hasSway };
       },
     };
   }
