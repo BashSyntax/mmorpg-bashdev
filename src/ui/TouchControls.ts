@@ -10,6 +10,9 @@ import { applyIconToElement, renderIconHtml } from './IconMapper';
 export interface TouchControlsCallbacks {
   onTalkNPC: () => void;
   onClimbLadder?: () => void;
+  onUseHpPotion?: () => void;
+  onToggleAutoCombat?: () => void;
+  onCycleCompanion?: () => void;
 }
 
 interface TouchSkillUI {
@@ -41,6 +44,8 @@ export class TouchControls {
   private readonly attackIcon: HTMLElement;
   private readonly attackChargeRing: HTMLDivElement;
   private readonly skillBtns: [TouchSkillUI, TouchSkillUI, TouchSkillUI];
+  private readonly skill4Btn: HTMLButtonElement;
+  private readonly skill4Icon: HTMLElement;
   private readonly dashBtn: HTMLButtonElement;
   private readonly dashCdSweep: HTMLDivElement;
   private readonly dashCdText: HTMLSpanElement;
@@ -48,6 +53,13 @@ export class TouchControls {
   private readonly talkBtn: HTMLButtonElement;
   private readonly talkIconEl: HTMLSpanElement;
   private readonly talkLabelEl: HTMLSpanElement;
+  private readonly utilHpBtn: HTMLButtonElement;
+  private readonly utilHpCount: HTMLSpanElement;
+  private readonly utilHpCdSweep: HTMLDivElement;
+  private readonly utilHpCdText: HTMLSpanElement;
+  private readonly utilAutoBtn: HTMLButtonElement;
+  private readonly utilCompanionBtn: HTMLButtonElement;
+  private readonly utilCompanionTag: HTMLSpanElement;
   private activeContextAction: 'npc' | 'ladder' | null = null;
 
   private visible = false;
@@ -76,15 +88,36 @@ export class TouchControls {
         </div>
       </div>
 
-      <!-- CONTEXTUAL INTERACT / CLIMB BUTTON (ABOVE-LEFT OF SKILL ARC, ONLY WHEN IN RANGE) -->
+      <!-- ZONE D: CONTEXTUAL INTERACT / CLIMB PILL (CENTERED ABOVE UTILITY PILL, ONLY WHEN IN RANGE) -->
       <button class="touch-talk-btn hidden" id="touch-btn-talk" type="button" aria-label="Interact">
         <span class="touch-talk-icon" id="touch-talk-icon" aria-hidden="true">💬</span>
         <span class="touch-talk-label" id="touch-talk-label">Talk</span>
       </button>
 
-      <!-- RIGHT SIDE: ERGONOMIC RIGHT-THUMB COMBAT CLUSTER -->
+      <!-- ZONE C: BOTTOM-CENTER LOW-RISK UTILITY PILL (HP POTION · AUTO-BATTLE · COMPANION) -->
+      <div class="touch-util-pill" id="touch-util-pill" aria-label="Utility Controls">
+        <button class="touch-util-btn touch-util-hp" id="touch-util-hp" type="button" aria-label="Drink HP Potion">
+          ${renderIconHtml('potion_hp', 'touch-util-art')}
+          <span class="touch-util-count" id="touch-util-hp-count">0</span>
+          <div class="touch-cd-radial hidden" id="touch-util-hp-cd">
+            <span class="touch-cd-text" id="touch-util-hp-cd-text"></span>
+          </div>
+        </button>
+
+        <button class="touch-util-btn touch-util-auto" id="touch-util-auto" type="button" aria-label="Toggle Auto-Battle" aria-pressed="false">
+          <span class="touch-util-glyph" aria-hidden="true">⚔️</span>
+          <span class="touch-util-lbl">AUTO</span>
+        </button>
+
+        <button class="touch-util-btn touch-util-companion" id="touch-util-companion" type="button" aria-label="Toggle AI Companion">
+          <span class="touch-util-glyph" aria-hidden="true">🛡️</span>
+          <span class="touch-util-lbl" id="touch-util-companion-tag">ALLY</span>
+        </button>
+      </div>
+
+      <!-- ZONE B: BOTTOM-RIGHT ERGONOMIC RIGHT-THUMB COMBAT CLUSTER -->
       <div class="touch-action-cluster" id="touch-action-cluster" aria-label="Combat Actions">
-        <!-- Skill 1 (9:30 along upper-left perimeter of Basic Attack) -->
+        <!-- Skill 1 (Outer Arc Slot 1) -->
         <button class="touch-btn touch-btn-skill touch-skill-0" id="touch-skill-0" type="button" aria-label="Skill 1">
           <span class="pixel-icon touch-skill-art" id="touch-skill-0-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-0-mp"></span>
@@ -93,7 +126,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 2 (10:30 along upper-left perimeter of Basic Attack) -->
+        <!-- Skill 2 (Outer Arc Slot 2) -->
         <button class="touch-btn touch-btn-skill touch-skill-1" id="touch-skill-1" type="button" aria-label="Skill 2">
           <span class="pixel-icon touch-skill-art" id="touch-skill-1-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-1-mp"></span>
@@ -102,7 +135,7 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Skill 3 / Ultimate (11:30 along upper-left perimeter of Basic Attack) -->
+        <!-- Skill 3 / Ultimate (Outer Arc Slot 3) -->
         <button class="touch-btn touch-btn-skill touch-skill-2" id="touch-skill-2" type="button" aria-label="Ultimate Skill">
           <span class="pixel-icon touch-skill-art" id="touch-skill-2-icon"></span>
           <span class="touch-skill-mp" id="touch-skill-2-mp"></span>
@@ -111,7 +144,13 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Dash / Dodge (48×48 — 8 o'clock, directly left of Basic Attack) -->
+        <!-- Skill 4 / Weapon Strike (Outer Arc Slot 4) -->
+        <button class="touch-btn touch-btn-skill touch-skill-3" id="touch-skill-3" type="button" aria-label="Weapon Strike">
+          <span class="pixel-icon touch-skill-art" id="touch-skill-3-icon"></span>
+          <span class="touch-skill-mp">STRIKE</span>
+        </button>
+
+        <!-- Dash / Dodge (48×48 — 8 o'clock, instant reflex left of Basic Attack) -->
         <button class="touch-btn touch-btn-dash" id="touch-btn-dash" type="button" aria-label="Dash">
           ${renderIconHtml('dash', 'touch-skill-art')}
           <div class="touch-cd-radial hidden" id="touch-dash-cd">
@@ -119,13 +158,13 @@ export class TouchControls {
           </div>
         </button>
 
-        <!-- Jump (44×44 — 1 o'clock, directly above-right of Basic Attack for Jump → Attack swipe) -->
+        <!-- Jump (44×44 — 1 o'clock, above-right of Attack for swipe-down Air Attack) -->
         <button class="touch-btn touch-btn-jump" id="touch-btn-jump" type="button" aria-label="Jump">
           <span class="touch-jump-glyph" aria-hidden="true">⤴</span>
           <span class="touch-jump-lbl">JUMP</span>
         </button>
 
-        <!-- Basic Attack (64×64 Primary Anchor, Tap = Combo / Hold 0.65s = Charge Heavy) -->
+        <!-- Basic Attack (66×66 Primary Visual Anchor, Tap = Combo / Hold 0.65s = Charge Attack) -->
         <button class="touch-btn touch-btn-attack" id="touch-btn-attack" type="button" aria-label="Basic Attack">
           <div class="touch-charge-ring hidden" id="touch-attack-charge-ring" aria-hidden="true"></div>
           <span class="pixel-icon touch-attack-sprite" id="touch-attack-icon"></span>
@@ -150,6 +189,8 @@ export class TouchControls {
       cdText: this.root.querySelector<HTMLSpanElement>(`#touch-skill-${i}-cd-text`)!,
     })) as [TouchSkillUI, TouchSkillUI, TouchSkillUI];
 
+    this.skill4Btn = this.root.querySelector('#touch-skill-3')!;
+    this.skill4Icon = this.root.querySelector('#touch-skill-3-icon')!;
     this.dashBtn = this.root.querySelector('#touch-btn-dash')!;
     this.dashCdSweep = this.root.querySelector('#touch-dash-cd')!;
     this.dashCdText = this.root.querySelector('#touch-dash-cd-text')!;
@@ -157,6 +198,13 @@ export class TouchControls {
     this.talkBtn = this.root.querySelector('#touch-btn-talk')!;
     this.talkIconEl = this.root.querySelector('#touch-talk-icon')!;
     this.talkLabelEl = this.root.querySelector('#touch-talk-label')!;
+    this.utilHpBtn = this.root.querySelector('#touch-util-hp')!;
+    this.utilHpCount = this.root.querySelector('#touch-util-hp-count')!;
+    this.utilHpCdSweep = this.root.querySelector('#touch-util-hp-cd')!;
+    this.utilHpCdText = this.root.querySelector('#touch-util-hp-cd-text')!;
+    this.utilAutoBtn = this.root.querySelector('#touch-util-auto')!;
+    this.utilCompanionBtn = this.root.querySelector('#touch-util-companion')!;
+    this.utilCompanionTag = this.root.querySelector('#touch-util-companion-tag')!;
 
     this.bindJoystick();
     this.bindButtons();
@@ -294,14 +342,20 @@ export class TouchControls {
     this.attackBtn.addEventListener('pointercancel', releaseAttack);
     this.attackBtn.addEventListener('lostpointercapture', releaseAttack);
 
-    // 3 Active Skill Slots (90° Quarter-Circle Arc)
+    // 4 Active Skill Slots (Outer Arc)
     ([0, 1, 2] as const).forEach((idx) => {
       bindIsolatedTap(this.skillBtns[idx].btn, () => this.input.triggerVirtualSkill(idx));
     });
+    bindIsolatedTap(this.skill4Btn, () => this.input.triggerVirtualAttack());
 
-    // Dash / Battle Spell ("Flicker" outer-left of Skill 1)
+    // Dash (8 o'clock) & Jump (1 o'clock)
     bindIsolatedTap(this.dashBtn, () => this.input.triggerVirtualDash());
     bindIsolatedTap(this.jumpBtn, () => this.input.triggerVirtualJump());
+
+    // Zone C Bottom-Center Utility Pill (HP Potion, Auto-Battle, Companion)
+    bindIsolatedTap(this.utilHpBtn, () => this.callbacks.onUseHpPotion?.());
+    bindIsolatedTap(this.utilAutoBtn, () => this.callbacks.onToggleAutoCombat?.());
+    bindIsolatedTap(this.utilCompanionBtn, () => this.callbacks.onCycleCompanion?.());
 
     // Contextual NPC Talk Button (safely above bottom-center Quick-Slot Dock)
     bindIsolatedTap(this.talkBtn, () => {
@@ -333,6 +387,8 @@ export class TouchControls {
     progression: ProgressionSystem,
     nearbyNpc: WorldNPC | null = null,
     nearbyLadder: NearbyLadderInfo | null = null,
+    autoCombatActive = false,
+    companionMode: 'off' | 'cleric' | 'knight' = 'off',
   ): void {
     if (!this.visible || !player) return;
 
@@ -359,6 +415,7 @@ export class TouchControls {
     if (attackIconId !== this.lastAttackIconId) {
       this.lastAttackIconId = attackIconId;
       applyIconToElement(this.attackIcon, attackIconId);
+      applyIconToElement(this.skill4Icon, attackIconId);
     }
 
     const charge = player.chargeProgress;
@@ -466,6 +523,32 @@ export class TouchControls {
       this.dashCdSweep.classList.add('hidden');
       this.dashCdText.textContent = '';
     }
+
+    // 4. Zone C Bottom-Center Utility Pill (HP Potion, Auto-Battle, Companion)
+    let totalHpPots = 0;
+    for (const stack of progression.inventory) {
+      const def = getItemDef(stack.itemId);
+      if (def && def.category === 'consumable' && (def.healHp || def.healHpPct)) {
+        totalHpPots += stack.quantity;
+      }
+    }
+    this.utilHpCount.textContent = `${totalHpPots}`;
+    this.utilHpBtn.classList.toggle('is-empty', totalHpPots <= 0);
+    if (player.hpPotionCooldown > 0) {
+      const deg = Math.min(360, (player.hpPotionCooldown / 3.0) * 360);
+      this.utilHpCdSweep.classList.remove('hidden');
+      this.utilHpCdSweep.style.background = `conic-gradient(rgba(12, 7, 4, 0.84) ${deg.toFixed(1)}deg, transparent 0deg)`;
+      this.utilHpCdText.textContent = `${player.hpPotionCooldown.toFixed(1)}`;
+    } else {
+      this.utilHpCdSweep.classList.add('hidden');
+      this.utilHpCdText.textContent = '';
+    }
+
+    this.utilAutoBtn.classList.toggle('is-active', autoCombatActive);
+    this.utilAutoBtn.setAttribute('aria-pressed', autoCombatActive ? 'true' : 'false');
+    this.utilCompanionBtn.classList.toggle('is-active', companionMode !== 'off');
+    this.utilCompanionTag.textContent =
+      companionMode === 'cleric' ? 'CLERIC' : companionMode === 'knight' ? 'KNIGHT' : 'ALLY';
   }
 
   dispose(): void {

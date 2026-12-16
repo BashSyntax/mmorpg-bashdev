@@ -71,7 +71,7 @@ export class SkillsModal {
           </button>
           <button class="md-menu-tab is-active" data-tab="skills" type="button">
             ${renderIconHtml('arcane_focus', 'md-tab-icon')}
-            <span>Skills</span><span class="kb-only"> [V]</span>
+            <span>Skills</span><span class="kb-only"> [K]</span>
             <span class="sk-tab-sp-badge hidden" id="sk-tab-sp-badge">0</span>
           </button>
         </nav>

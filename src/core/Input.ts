@@ -195,29 +195,29 @@ export class InputManager {
     return yaw;
   }
 
-  /** Instant rising-edge Basic Attack tap: J, Left Click (PC), Hotbar click, or Touch Attack press */
+  /** Instant rising-edge Basic Attack tap: Left Click (PC), Digit4, Hotbar click, or Touch Attack press */
   consumeAttack(): boolean {
     return (
-      this.wasPressed('KeyJ') ||
       this.mouseLeftPressed ||
+      this.wasPressed('Digit4') ||
       this.virtualAttackPressed
     );
   }
 
-  /** True while Basic Attack button (J / Left Mouse / Touch Attack) is continuously held for Charge Heavy Attack */
+  /** True while Basic Attack button (Left Mouse / Digit4 / Touch Attack) is continuously held for Charge Heavy Attack */
   isAttackHeld(): boolean {
-    return this.isDown('KeyJ') || this.mouseLeftDown || this.touchAttackHeld;
+    return this.mouseLeftDown || this.isDown('Digit4') || this.touchAttackHeld;
   }
 
-  /** Active Skill Slots: 0 = [K] / RMB, 1 = [L], 2 = [U] (Ultimate) */
+  /** Active Skill Slots: 0 = [1] / RMB, 1 = [2], 2 = [3] (Ultimate) */
   consumeSkillSlot(slotIndex: 0 | 1 | 2): boolean {
     if (slotIndex === 0) {
-      return this.wasPressed('KeyK') || this.mouseRightPressed || this.virtualSkillsPressed[0];
+      return this.wasPressed('Digit1') || this.mouseRightPressed || this.virtualSkillsPressed[0];
     }
     if (slotIndex === 1) {
-      return this.wasPressed('KeyL') || this.virtualSkillsPressed[1];
+      return this.wasPressed('Digit2') || this.virtualSkillsPressed[1];
     }
-    return this.wasPressed('KeyU') || this.virtualSkillsPressed[2];
+    return this.wasPressed('Digit3') || this.virtualSkillsPressed[2];
   }
 
   /** Jump: V (PC) or Touch Jump button (Mobile) — never triggered by Space */
@@ -258,12 +258,17 @@ export class InputManager {
   }
 
   consumeQuickSlotKey(): 0 | 1 | 2 | 3 | 4 | null {
-    if (this.wasPressed('Digit1')) return 0;
-    if (this.wasPressed('Digit2')) return 1;
-    if (this.wasPressed('Digit3')) return 2;
-    if (this.wasPressed('Digit4')) return 3;
-    if (this.wasPressed('Digit5')) return 4;
     return null;
+  }
+
+  /** Quick HP Potion shortcut: 5 or H */
+  consumeHpPotion(): boolean {
+    return this.wasPressed('Digit5') || this.wasPressed('KeyH');
+  }
+
+  /** Companion Toggle shortcut: G */
+  consumeCompanionToggle(): boolean {
+    return this.wasPressed('KeyG');
   }
 
   triggerVirtualDash(): void {
@@ -279,7 +284,7 @@ export class InputManager {
   }
 
   consumeInventoryToggle(): boolean {
-    return this.wasPressed('KeyI');
+    return this.wasPressed('KeyI') || this.wasPressed('KeyB');
   }
 
   consumeCharacterToggle(): boolean {
@@ -287,11 +292,11 @@ export class InputManager {
   }
 
   consumeSkillsToggle(): boolean {
-    return this.wasPressed('KeyB');
+    return this.wasPressed('KeyK');
   }
 
   consumeQuestsToggle(): boolean {
-    return this.wasPressed('KeyN');
+    return this.wasPressed('KeyJ');
   }
 
   consumeMapToggle(): boolean {

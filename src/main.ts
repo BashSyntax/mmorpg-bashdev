@@ -160,6 +160,14 @@ class HD2DActionRPG {
           this.input.triggerVirtualDash();
         }
       },
+      onHotbarJump: () => {
+        if (!this.isAnyModalOpen()) {
+          this.cancelAutoNavigation(false);
+          this.input.triggerVirtualJump();
+        }
+      },
+      onHotbarUseHpPotion: () => this.handleUseBestHpPotion(),
+      onToggleAutoCombat: () => this.handleToggleAutoCombat(),
       onOpenAutoSettings: () => this.openAutoSettingsModal(),
       onOpenSettings: () => this.openSettingsModal(),
       onCycleCompanion: () => {
@@ -219,6 +227,19 @@ class HD2DActionRPG {
     this.touchControls = new TouchControls(hudRoot, this.input, {
       onTalkNPC: () => this.handleTalkToNearbyNPC(),
       onClimbLadder: () => this.handleClimbNearbyLadder(),
+      onUseHpPotion: () => this.handleUseBestHpPotion(),
+      onToggleAutoCombat: () => this.handleToggleAutoCombat(),
+      onCycleCompanion: () => {
+        const next = this.settings.cycleCompanionMode();
+        this.audio.playSwitch();
+        const msg =
+          next === 'cleric'
+            ? 'Companion Joined: Cleric Lyra (Healer)'
+            : next === 'knight'
+              ? 'Companion Joined: Vanguard Cedric (Knight)'
+              : 'Companion Dismissed (Solo Mode)';
+        this.hud.showBannerToast(msg, 'info', 2.2);
+      },
     });
 
     this.mobileGate = new MobileFullscreenGate(hudRoot, {
@@ -886,7 +907,7 @@ class HD2DActionRPG {
       !this.playerDefeated &&
       this.player !== null;
     this.touchControls.setVisible(this.settings.isMobileMode && gameplayActive);
-    this.quickSlotBar.setVisible(gameplayActive);
+    this.quickSlotBar.setVisible(false);
   }
 
   private syncVitalsToProgression(): void {
@@ -1018,6 +1039,27 @@ class HD2DActionRPG {
   }
 
   /** Execute a configured slot from the 5×3 Quick-Slot Bar (Item, Active Skill, or 1-tap Equipment Quick-Swap) */
+  private handleUseBestHpPotion(): void {
+    let bestId: string | null = null;
+    let bestScore = -1;
+    for (const stack of this.progression.inventory) {
+      if (stack.quantity <= 0) continue;
+      const def = getItemDef(stack.itemId);
+      if (!def || def.category !== 'consumable') continue;
+      const score = (def.healHp ?? 0) + (def.healHpPct ?? 0) * 1000;
+      if (score > 0 && score > bestScore) {
+        bestScore = score;
+        bestId = stack.itemId;
+      }
+    }
+    if (!bestId) {
+      this.audio.playDenied();
+      this.hud.showBannerToast('No HP Potions left!', 'danger', 1.8);
+      return;
+    }
+    this.handleActivateQuickSlot(0, { type: 'item', id: bestId });
+  }
+
   private handleActivateQuickSlot(_slotIndex: number, entry: QuickSlotEntry): void {
     if (
       !this.player ||
@@ -1749,10 +1791,20 @@ class HD2DActionRPG {
     }
 
     if (!uiOpen) {
-      const quickCol = this.input.consumeQuickSlotKey();
-      if (quickCol !== null) this.quickSlotBar.triggerActiveRowCol(quickCol);
+      if (this.input.consumeHpPotion()) this.handleUseBestHpPotion();
       if (this.input.consumeInteract()) this.handleInteract();
       if (this.input.consumeAutoCombatToggle()) this.handleToggleAutoCombat();
+      if (this.input.consumeCompanionToggle()) {
+        const next = this.settings.cycleCompanionMode();
+        this.audio.playSwitch();
+        const msg =
+          next === 'cleric'
+            ? 'Companion Joined: Cleric Lyra (Healer)'
+            : next === 'knight'
+              ? 'Companion Joined: Vanguard Cedric (Knight)'
+              : 'Companion Dismissed (Solo Mode)';
+        this.hud.showBannerToast(msg, 'info', 2.2);
+      }
     }
 
     const dayNightState = this.dayNight.update(rawDt);
@@ -1972,12 +2024,15 @@ class HD2DActionRPG {
       this.progression,
       this.autoCombat.isEnabled,
     );
+    this.hud.updateAutoCombatState(this.autoCombat.isEnabled);
     this.touchControls.update(
       this.player,
       brokenTargetNearby,
       this.progression,
       nearbyNpc,
       nearbyLadder,
+      this.autoCombat.isEnabled,
+      this.settings.companionMode,
     );
     this.engine.render(rawDt);
 
