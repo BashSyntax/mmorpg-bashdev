@@ -152,9 +152,21 @@ export class Engine {
     this.hemiLight.intensity = this.baseHemiIntensity * this.ambientDimFactor;
     this.rimLight.intensity = this.baseRimIntensity * this.ambientDimFactor;
 
-    // Keep moving sun/moon arc & shadow frustum tightly centered on the player/arena
-    this.sunLight.position.copy(this.currentLookAt).add(this.sunOffset);
-    this.sunLight.target.position.copy(this.currentLookAt);
+    // Keep moving sun/moon arc & shadow frustum tightly centered on the player/arena,
+    // snapping to shadow-map texel increments so building & tree shadow edges never shimmer
+    const shadowSpan = 56; // shadowBound (28) * 2
+    const mapSize = Math.max(1, this.sunLight.shadow.mapSize.width);
+    const texelSize = shadowSpan / mapSize;
+    const snapX = Math.round(this.currentLookAt.x / texelSize) * texelSize;
+    const snapY = Math.round(this.currentLookAt.y / texelSize) * texelSize;
+    const snapZ = Math.round(this.currentLookAt.z / texelSize) * texelSize;
+
+    this.sunLight.target.position.set(snapX, snapY, snapZ);
+    this.sunLight.position.set(
+      snapX + this.sunOffset.x,
+      snapY + this.sunOffset.y,
+      snapZ + this.sunOffset.z,
+    );
     this.sunLight.target.updateMatrixWorld();
 
     this.rimLight.position.copy(this.currentLookAt).add(this.rimOffset);
@@ -242,12 +254,21 @@ export class Engine {
     this.syncDirectionalLights();
   }
 
-  /** Project a 3D world position into viewport pixel coordinates */
-  projectToScreen(worldPos: THREE.Vector3): { x: number; y: number; visible: boolean } {
+  /** Project a 3D world position into viewport pixel coordinates (reuses `out` when provided) */
+  projectToScreen(
+    worldPos: THREE.Vector3,
+    out?: { x: number; y: number; visible: boolean },
+  ): { x: number; y: number; visible: boolean } {
     const v = _projVec.copy(worldPos).project(this.camera);
     const visible = v.z >= -1 && v.z <= 1;
     const x = (v.x * 0.5 + 0.5) * window.innerWidth;
     const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    if (out) {
+      out.x = x;
+      out.y = y;
+      out.visible = visible;
+      return out;
+    }
     return { x, y, visible };
   }
 
@@ -270,8 +291,9 @@ export class Engine {
     this.graphicsQuality = quality;
     this.postProcessing.setQuality(quality);
 
-    // Keep shadows rich on all tiers; drop shadow map from 2048 -> 1024 on medium/low for mobile GPU headroom
-    const targetShadowSize = quality === 'high' ? 2048 : 1024;
+    // Scale shadow map resolution across presets: 2048 (High) -> 1024 (Medium) -> 512 (Low)
+    const targetShadowSize = quality === 'high' ? 2048 : quality === 'medium' ? 1024 : 512;
+    this.sunLight.shadow.radius = quality === 'low' ? 1.0 : 2.4;
     if (this.sunLight.shadow.mapSize.width !== targetShadowSize) {
       this.sunLight.shadow.mapSize.width = targetShadowSize;
       this.sunLight.shadow.mapSize.height = targetShadowSize;

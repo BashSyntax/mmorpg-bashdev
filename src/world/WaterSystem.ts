@@ -45,6 +45,9 @@ function createSoftMistTexture(): THREE.CanvasTexture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
 }
@@ -807,9 +810,9 @@ export class WaterSystem {
     this.sharedUniforms.uSkyColor.value.copy(dayNight.skyColor);
   }
 
-  /** Gracefully simplify ripples, mist particles, and reeds on Graphics: Low while keeping curved riverbed */
+  /** Gracefully simplify ripples, mist particles, and reeds across High / Medium / Low */
   setQuality(quality: GraphicsQuality): void {
-    this.sharedUniforms.uQualityLow.value = quality === 'low' ? 1.0 : 0.0;
+    this.sharedUniforms.uQualityLow.value = quality === 'low' ? 1.0 : quality === 'medium' ? 0.4 : 0.0;
     const reedRatio = quality === 'high' ? 1.0 : quality === 'medium' ? 0.6 : 0.25;
     if (this.reedMesh) {
       this.reedMesh.count = Math.floor(this.reedMaxCount * reedRatio);
@@ -817,8 +820,9 @@ export class WaterSystem {
     if (this.lilyMesh) {
       this.lilyMesh.count = quality === 'low' ? Math.floor(this.lilyMaxCount * 0.5) : this.lilyMaxCount;
     }
+    const mistRatio = quality === 'high' ? 1.0 : quality === 'medium' ? 0.7 : 0.45;
     for (const em of this.mistEmitters) {
-      const activeCount = quality === 'low' ? Math.floor(em.maxCount * 0.45) : em.maxCount;
+      const activeCount = Math.floor(em.maxCount * mistRatio);
       em.points.geometry.setDrawRange(0, activeCount);
     }
   }
@@ -830,7 +834,8 @@ export class WaterSystem {
     for (let e = 0; e < this.mistEmitters.length; e++) {
       const em = this.mistEmitters[e];
       const attr = em.points.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < attr.count; i++) {
+      const activeCount = Math.min(attr.count, em.points.geometry.drawRange.count);
+      for (let i = 0; i < activeCount; i++) {
         const phase = em.seeds[i * 3];
         const ox = em.seeds[i * 3 + 1];
         const oz = em.seeds[i * 3 + 2];

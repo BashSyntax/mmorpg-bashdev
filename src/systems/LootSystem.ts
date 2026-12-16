@@ -484,6 +484,9 @@ export class LootSystem {
         }
         const tagTex = new THREE.CanvasTexture(tagCanvas);
         tagTex.colorSpace = THREE.SRGBColorSpace;
+        tagTex.minFilter = THREE.LinearFilter;
+        tagTex.magFilter = THREE.LinearFilter;
+        tagTex.generateMipmaps = false;
         const tagSprite = new THREE.Sprite(
           new THREE.SpriteMaterial({
             map: tagTex,
@@ -667,6 +670,9 @@ export class LootSystem {
     drop.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         (obj.material as THREE.Material).dispose();
+      } else if (obj instanceof THREE.Sprite) {
+        obj.material.map?.dispose();
+        obj.material.dispose();
       }
     });
   }

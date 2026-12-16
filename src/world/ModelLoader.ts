@@ -35,6 +35,16 @@ class ModelLoader {
   private readonly loader = new GLTFLoader();
   private readonly templateCache = new Map<string, THREE.Group>();
   private readonly pendingLoads = new Map<string, Promise<THREE.Group | null>>();
+  private readonly cachedGeometries = new Set<THREE.BufferGeometry>();
+  private readonly cachedMaterials = new Set<THREE.Material>();
+
+  isCachedGeometry(geo: THREE.BufferGeometry): boolean {
+    return this.cachedGeometries.has(geo);
+  }
+
+  isCachedMaterial(mat: THREE.Material): boolean {
+    return this.cachedMaterials.has(mat);
+  }
 
   /** Loads and caches a single `.glb` template (deduplicates concurrent requests) */
   loadTemplate(url: string): Promise<THREE.Group | null> {
@@ -57,9 +67,11 @@ class ModelLoader {
             if (obj instanceof THREE.Mesh) {
               obj.castShadow = true;
               obj.receiveShadow = true;
+              if (obj.geometry) this.cachedGeometries.add(obj.geometry);
               const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
               for (const mat of mats) {
                 if (!mat) continue;
+                this.cachedMaterials.add(mat);
                 if (mat instanceof THREE.MeshStandardMaterial) {
                   if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
                   const isEmissive =

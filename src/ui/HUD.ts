@@ -202,6 +202,11 @@ export class HUD {
   private menuOpen = false;
   private currentControlSetting: ControlModeSetting = 'auto';
   private lastTimePhase: TimePhaseId | null = null;
+  private readonly activeEnemyIds = new Set<string>();
+  private readonly activeNpcIds = new Set<string>();
+  private readonly activePortalKeys = new Set<string>();
+  private readonly projScratch = { x: 0, y: 0, visible: false };
+  private lastPromptKey = '';
 
   private readonly toastEl: HTMLDivElement;
   private toastTimer = 0;
@@ -1717,7 +1722,8 @@ export class HUD {
     }
 
     // 4. World-projected minion HP + Break bars
-    const activeIds = new Set<string>();
+    const activeIds = this.activeEnemyIds;
+    activeIds.clear();
     for (const enemy of enemies) {
       if (enemy.isBoss || !enemy.alive) continue;
       activeIds.add(enemy.id);
@@ -1740,23 +1746,26 @@ export class HUD {
         this.minionBars.set(enemy.id, bar);
       }
 
-      const proj = this.engine.projectToScreen(
-        _barPos.copy(enemy.position).add(new THREE.Vector3(0, enemy.height + 0.25, 0)),
-      );
+      _barPos.set(enemy.position.x, enemy.position.y + enemy.height + 0.25, enemy.position.z);
+      const proj = this.engine.projectToScreen(_barPos, this.projScratch);
       if (proj.visible) {
         bar.root.style.display = 'block';
         bar.root.style.transform = `translate3d(${proj.x}px, ${proj.y}px, 0) translate(-50%, -100%)`;
         const lvlDiff = player ? enemy.level - player.level : 0;
         const tierClass = lvlDiff >= 5 ? 'lvl-skull' : lvlDiff >= 1 ? 'lvl-caution' : 'lvl-safe';
-        bar.lvlTag.className = `minion-lvl-tag ${tierClass}`;
-        bar.lvlTag.textContent = lvlDiff >= 5 ? `💀 Lv.${enemy.level}` : `Lv.${enemy.level}`;
-        bar.hpFill.style.width = `${Math.max(0, (enemy.hp / enemy.maxHp) * 100)}%`;
+        const nextClass = `minion-lvl-tag ${tierClass}`;
+        if (bar.lvlTag.className !== nextClass) bar.lvlTag.className = nextClass;
+        const nextText = lvlDiff >= 5 ? `💀 Lv.${enemy.level}` : `Lv.${enemy.level}`;
+        if (bar.lvlTag.textContent !== nextText) bar.lvlTag.textContent = nextText;
+        const hpWidth = `${Math.max(0, (enemy.hp / enemy.maxHp) * 100).toFixed(1)}%`;
+        if (bar.hpFill.style.width !== hpWidth) bar.hpFill.style.width = hpWidth;
         const brkPct = enemy.isBroken
           ? (enemy.breakTimer / enemy.breakDuration) * 100
           : (enemy.breakGauge / enemy.maxBreak) * 100;
-        bar.brkFill.style.width = `${Math.max(0, brkPct)}%`;
+        const brkWidth = `${Math.max(0, brkPct).toFixed(1)}%`;
+        if (bar.brkFill.style.width !== brkWidth) bar.brkFill.style.width = brkWidth;
         bar.root.classList.toggle('minion-broken', enemy.isBroken);
-      } else {
+      } else if (bar.root.style.display !== 'none') {
         bar.root.style.display = 'none';
       }
     }
@@ -1769,7 +1778,8 @@ export class HUD {
     }
 
     // 4b. World-projected NPC Overhead Nameplates & Dynamic Per-NPC Quest Markers (only when visible in Town)
-    const activeNpcIds = new Set<string>();
+    const activeNpcIds = this.activeNpcIds;
+    activeNpcIds.clear();
     for (const npc of npcs) {
       if (!npc.group.visible) continue;
       activeNpcIds.add(npc.id);
@@ -1804,29 +1814,30 @@ export class HUD {
         ui.badgeEl.classList.remove('hidden');
       }
 
+      let nextMarkerText = ui.markerEl.textContent ?? '';
+      let nextMarkerClass = 'npc-quest-marker hidden';
       if (markerState === 'claim') {
-        ui.markerEl.textContent = '?';
-        ui.markerEl.className = 'npc-quest-marker marker-claim';
+        nextMarkerText = '?';
+        nextMarkerClass = 'npc-quest-marker marker-claim';
       } else if (markerState === 'talk' || markerState === 'available') {
-        ui.markerEl.textContent = '!';
-        ui.markerEl.className = 'npc-quest-marker marker-avail';
+        nextMarkerText = '!';
+        nextMarkerClass = 'npc-quest-marker marker-avail';
       } else if (markerState === 'progress') {
-        ui.markerEl.textContent = '?';
-        ui.markerEl.className = 'npc-quest-marker marker-progress';
-      } else {
-        ui.markerEl.className = 'npc-quest-marker hidden';
+        nextMarkerText = '?';
+        nextMarkerClass = 'npc-quest-marker marker-progress';
       }
+      if (ui.markerEl.className !== nextMarkerClass) ui.markerEl.className = nextMarkerClass;
+      if (ui.markerEl.textContent !== nextMarkerText) ui.markerEl.textContent = nextMarkerText;
 
       const isNearby = nearbyNpc?.id === npc.id && !uiOpen;
       ui.root.classList.toggle('is-nearby', isNearby);
 
-      const proj = this.engine.projectToScreen(
-        _barPos.copy(npc.position).add(new THREE.Vector3(0, npc.height + 0.16, 0)),
-      );
+      _barPos.set(npc.position.x, npc.position.y + npc.height + 0.16, npc.position.z);
+      const proj = this.engine.projectToScreen(_barPos, this.projScratch);
       if (proj.visible && player && !uiOpen) {
-        ui.root.style.display = 'flex';
+        if (ui.root.style.display !== 'flex') ui.root.style.display = 'flex';
         ui.root.style.transform = `translate3d(${proj.x}px, ${proj.y}px, 0) translate(-50%, -100%)`;
-      } else {
+      } else if (ui.root.style.display !== 'none') {
         ui.root.style.display = 'none';
       }
     }
@@ -1839,7 +1850,8 @@ export class HUD {
     }
 
     // 4b-2. World-projected Directional Zone Portal Signposts
-    const activePortalKeys = new Set<string>();
+    const activePortalKeys = this.activePortalKeys;
+    activePortalKeys.clear();
     if (world) {
       for (const portal of world.portals) {
         const key = `${world.currentZone.key}:${portal.direction}`;
@@ -1862,16 +1874,15 @@ export class HUD {
           };
           this.portalLabels.set(key, pl);
         }
-        pl.mainEl.textContent = portal.label;
-        pl.subEl.textContent = portal.subLabel;
+        if (pl.mainEl.textContent !== portal.label) pl.mainEl.textContent = portal.label;
+        if (pl.subEl.textContent !== portal.subLabel) pl.subEl.textContent = portal.subLabel;
 
-        const proj = this.engine.projectToScreen(
-          _barPos.copy(portal.position).add(new THREE.Vector3(0, 3.25, 0)),
-        );
+        _barPos.set(portal.position.x, portal.position.y + 3.25, portal.position.z);
+        const proj = this.engine.projectToScreen(_barPos, this.projScratch);
         if (proj.visible && player && !uiOpen) {
-          pl.root.style.display = 'flex';
+          if (pl.root.style.display !== 'flex') pl.root.style.display = 'flex';
           pl.root.style.transform = `translate3d(${proj.x}px, ${proj.y}px, 0) translate(-50%, -100%)`;
-        } else {
+        } else if (pl.root.style.display !== 'none') {
           pl.root.style.display = 'none';
         }
       }
@@ -1890,12 +1901,21 @@ export class HUD {
       canShowPrompt && !this.activePromptNpc && !player.isClimbing ? nearbyLadder : null;
 
     if (this.activePromptNpc) {
-      this.npcPromptTextEl.innerHTML = `Talk to <b id="hud-npc-prompt-name">${this.activePromptNpc.name}</b>`;
+      const nextKey = `npc:${this.activePromptNpc.id}:${this.activePromptNpc.name}`;
+      if (this.lastPromptKey !== nextKey) {
+        this.lastPromptKey = nextKey;
+        this.npcPromptTextEl.innerHTML = `Talk to <b id="hud-npc-prompt-name">${this.activePromptNpc.name}</b>`;
+      }
       this.npcPromptBtn.classList.remove('hidden');
     } else if (this.activePromptLadder) {
-      this.npcPromptTextEl.innerHTML = `<b>${this.activePromptLadder.promptText}</b>`;
+      const nextKey = `ladder:${this.activePromptLadder.promptText}`;
+      if (this.lastPromptKey !== nextKey) {
+        this.lastPromptKey = nextKey;
+        this.npcPromptTextEl.innerHTML = `<b>${this.activePromptLadder.promptText}</b>`;
+      }
       this.npcPromptBtn.classList.remove('hidden');
     } else {
+      if (this.lastPromptKey !== '') this.lastPromptKey = '';
       this.npcPromptBtn.classList.add('hidden');
     }
 
@@ -1912,7 +1932,7 @@ export class HUD {
         continue;
       }
 
-      const proj = this.engine.projectToScreen(item.worldPos);
+      const proj = this.engine.projectToScreen(item.worldPos, this.projScratch);
       if (proj.visible) {
         const fade = t > 0.68 ? 1 - (t - 0.68) / 0.32 : 1;
         const popScale = t < 0.12 ? 0.7 + (t / 0.12) * 0.45 : 1.15 - Math.min(0.15, (t - 0.12) * 0.4);

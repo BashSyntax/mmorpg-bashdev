@@ -15,8 +15,6 @@ interface AmbientBird {
   species: BirdSpecies;
   mesh: THREE.Mesh;
   tex: THREE.Texture;
-  shadow: THREE.Mesh;
-  shadowMat: THREE.MeshBasicMaterial;
   pos: THREE.Vector3;
   vel: THREE.Vector3;
   state: BirdState;
@@ -83,6 +81,7 @@ function createSoftOvalShadowTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   return tex;
 }
 
@@ -101,6 +100,8 @@ export class AmbientBirdSystem {
   private readonly shadowTex: THREE.CanvasTexture;
   private readonly birdGeo: THREE.PlaneGeometry;
   private readonly shadowGeo: THREE.PlaneGeometry;
+  private readonly shadowMat: THREE.MeshBasicMaterial;
+  private readonly shadowInstanced: THREE.InstancedMesh;
   private readonly petalMesh: THREE.InstancedMesh;
   private readonly petals: DriftingPetal[] = [];
   private readonly dummy = new THREE.Object3D();
@@ -128,6 +129,16 @@ export class AmbientBirdSystem {
     this.birdGeo.translate(0, 0.31, 0);
     this.shadowGeo = new THREE.PlaneGeometry(0.62, 0.38);
     this.shadowGeo.rotateX(-Math.PI / 2);
+    this.shadowMat = new THREE.MeshBasicMaterial({
+      map: this.shadowTex,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    });
+    this.shadowInstanced = new THREE.InstancedMesh(this.shadowGeo, this.shadowMat, TOTAL_BIRDS);
+    this.shadowInstanced.renderOrder = 4;
+    this.shadowInstanced.frustumCulled = false;
+    this.group.add(this.shadowInstanced);
 
     this.spawnBirds();
     this.petalMesh = this.createDriftingPetals();
@@ -169,17 +180,7 @@ export class AmbientBirdSystem {
       mesh.scale.setScalar(scale);
       mesh.renderOrder = 8;
 
-      const shadowMat = new THREE.MeshBasicMaterial({
-        map: this.shadowTex,
-        transparent: true,
-        opacity: 0.36,
-        depthWrite: false,
-      });
-      const shadow = new THREE.Mesh(this.shadowGeo, shadowMat);
-      shadow.renderOrder = 4;
-
       this.group.add(mesh);
-      this.group.add(shadow);
 
       // Distribute initial roles: 5 PERCHED_GROUND, 3 PERCHED_PROP, 4 FLYING
       let state: BirdState;
@@ -205,8 +206,6 @@ export class AmbientBirdSystem {
         species,
         mesh,
         tex,
-        shadow,
-        shadowMat,
         pos,
         vel: new THREE.Vector3(),
         state,
@@ -275,8 +274,8 @@ export class AmbientBirdSystem {
       const visible = i < this.activeBirdLimit;
       this.birds[i].active = visible;
       this.birds[i].mesh.visible = visible;
-      this.birds[i].shadow.visible = visible;
     }
+    this.shadowInstanced.count = this.activeBirdLimit;
     this.petalMesh.count = this.activePetalLimit;
   }
 
@@ -503,13 +502,16 @@ export class AmbientBirdSystem {
       b.mesh.position.copy(b.pos);
       b.mesh.rotation.y = cameraYaw;
 
-      // Grounded shadow oval directly below bird's (x, z), shrinking & softening with altitude
+      // Grounded shadow oval directly below bird's (x, z), shrinking smoothly with altitude (batched in 1 InstancedMesh)
       const alt = Math.max(0, b.pos.y - 0.02);
-      const shadowScale = Math.max(0.45, 1.0 - alt * 0.11);
-      b.shadow.position.set(b.pos.x, 0.032, b.pos.z);
-      b.shadow.scale.set(shadowScale, 1, shadowScale);
-      b.shadowMat.opacity = Math.max(0.12, 0.36 - alt * 0.055);
+      const shadowScale = Math.max(0.35, 1.0 - alt * 0.14);
+      this.dummy.position.set(b.pos.x, 0.032, b.pos.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(shadowScale, 1, shadowScale);
+      this.dummy.updateMatrix();
+      this.shadowInstanced.setMatrixAt(i, this.dummy.matrix);
     }
+    this.shadowInstanced.instanceMatrix.needsUpdate = true;
 
     // Update drifting morning petals
     for (let i = 0; i < this.activePetalLimit; i++) {
@@ -539,12 +541,12 @@ export class AmbientBirdSystem {
   dispose(): void {
     this.birdGeo.dispose();
     this.shadowGeo.dispose();
+    this.shadowMat.dispose();
     this.baseTex.dispose();
     this.shadowTex.dispose();
     for (const b of this.birds) {
       b.tex.dispose();
       (b.mesh.material as THREE.Material).dispose();
-      b.shadowMat.dispose();
     }
     this.petalMesh.geometry.dispose();
     (this.petalMesh.material as THREE.Material).dispose();

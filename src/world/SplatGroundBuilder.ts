@@ -262,6 +262,7 @@ function createSplatGroundMaterial(opts: {
     metalness: 0.0,
   });
 
+  mat.userData.ownedTextures = [opts.grassTex, opts.dirtTex, opts.cobbleTex];
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSplatMap = { value: opts.splatTexture };
     shader.uniforms.uDirtMap = { value: opts.dirtTex };

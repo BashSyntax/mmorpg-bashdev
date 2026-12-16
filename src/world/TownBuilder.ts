@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import type { GameAssets } from '../assets/PixelArtGenerator';
 import { CLASS_FX_PALETTES, type PixelFxBakeOptions, type PixelFxId } from '../vfx/PixelFxManager';
-import type { DirectionalEnvSprite } from './EnvironmentAssetLoader';
+import type {
+  DirectionalEnvSprite,
+  InstancedEnvBatch,
+  InstancedEnvPlacement,
+} from './EnvironmentAssetLoader';
 import { GAME_MODEL_PATHS, modelLoader } from './ModelLoader';
+import { mergeGroupByMaterial } from './GeometryBatcher';
 import { pixelTextureFactory } from './PixelTextureFactory';
 import { buildAetheriaTownSplatGround, type SplatGroundResult } from './SplatGroundBuilder';
 import { TownFountain } from './TownFountain';
@@ -40,6 +45,7 @@ export interface TownBuildContext {
   boxObstacles: BoxObstacle[];
   minimapBuildings: MinimapBuildingRect[];
   billboardProps: THREE.Mesh[];
+  instancedBillboards: InstancedEnvBatch[];
   directionalEnvSprites: DirectionalEnvSprite[];
   swayingFoliage: Array<{ mesh: THREE.Mesh; phase: number; amp: number }>;
   lanterns: Array<{
@@ -138,6 +144,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
+  concentricMat.userData.ownedTextures = [concentricTex];
   const plazaDisc = new THREE.Mesh(new THREE.CircleGeometry(8.25, 64), concentricMat);
   plazaDisc.rotation.x = -Math.PI / 2;
   plazaDisc.position.y = 0.024;
@@ -154,6 +161,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   const curbGap = 0.22; // clean 3.5m opening at each cardinal walkway (N, S, E, W)
   const quadrantArcLen = Math.PI * 0.5 - curbGap * 2;
   const curbArcGeo = new THREE.TorusGeometry(8.25, 0.13, 6, 18, quadrantArcLen);
+  const curbsGroup = new THREE.Group();
   for (let q = 0; q < 4; q++) {
     const arc = new THREE.Mesh(curbArcGeo, curbMat);
     arc.rotation.x = Math.PI / 2;
@@ -161,8 +169,9 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     arc.position.set(0, 0.045, 0);
     arc.receiveShadow = true;
     arc.castShadow = true;
-    zg.add(arc);
+    curbsGroup.add(arc);
   }
+  zg.add(mergeGroupByMaterial(curbsGroup, 'PlazaCurbsMerged'));
 
   // Soft dappled morning tree-leaf canopy shadows resting naturally on the green meadow & plaza verge
   const canopyShadowTex = createDappledCanopyShadowTexture();
@@ -175,6 +184,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
+  canopyShadowMat.userData.ownedTextures = [canopyShadowTex];
   const canopySpots: ReadonlyArray<[number, number, number]> = [
     [-12.5, -10.5, 0.3],
     [12.5, -10.5, 1.5],
@@ -214,6 +224,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     Math.PI * 1.62,
     Math.PI * 1.88,
   ];
+  const benchesGroup = new THREE.Group();
   benchAngles.forEach((ang) => {
     const bx = Math.cos(ang) * 7.1;
     const bz = Math.sin(ang) * 7.1;
@@ -221,10 +232,11 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     const bench = createMedievalWoodenBench(oakWarmMat, oakDarkMat, wroughtIronMat);
     bench.position.set(bx, 0.015, bz);
     bench.rotation.y = facingInwardYaw;
-    zg.add(bench);
+    benchesGroup.add(bench);
     zg.add(envManual.createGroundShadow(bx, bz, 1.1, 0.28, 0.015));
     obstacles.push({ x: bx, z: bz, radius: 0.85 });
   });
+  zg.add(mergeGroupByMaterial(benchesGroup, 'PlazaBenchesMerged'));
 
   // ============================================================================
   // 4 CARVED STONE PLANTER FLOWERBEDS NESTLED IN THE LIVING GRASS OUTSIDE THE CURB
@@ -236,6 +248,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     ['#f7d0bc', '#fff4dc'],
   ];
   const flowerAngles = [Math.PI * 0.26, Math.PI * 0.74, Math.PI * 1.25, Math.PI * 1.75];
+  const plantersGroup = new THREE.Group();
   flowerAngles.forEach((ang, idx) => {
     const fx = Math.cos(ang) * 10.6;
     const fz = Math.sin(ang) * 10.6;
@@ -243,10 +256,11 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     const planter = createStoneFlowerbed(carvedStoneLightMat, carvedStoneDarkMat, pA, pB);
     planter.position.set(fx, 0.015, fz);
     planter.rotation.y = ang;
-    zg.add(planter);
+    plantersGroup.add(planter);
     zg.add(envManual.createGroundShadow(fx, fz, 2.3, 0.28, 0.014));
     obstacles.push({ x: fx, z: fz, radius: 1.95 });
   });
+  zg.add(mergeGroupByMaterial(plantersGroup, 'PlazaPlantersMerged'));
 
   // Crisp 3D Wooden Wayfinding Signpost right on the circular plaza rim
   const plazaSign = createWoodenSignpostMesh(carvedStoneDarkMat, oakWarmMat, oakDarkMat, wroughtIronMat);
@@ -256,7 +270,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   zg.add(envManual.createGroundShadow(5.4, 5.4, 0.55, 0.25, 0.015));
   obstacles.push({ x: 5.4, z: 5.4, radius: 0.45 });
 
-  // Warm Wrought-Iron Streetlamps framing the Grand Plaza & Main Avenues
+  // Warm Wrought-Iron Streetlamps framing the Grand Plaza & Main Avenues (batched into ~3 draw calls)
   const lampCoords: Array<[number, number]> = [
     [-7.2, -5.8],
     [7.2, -5.8],
@@ -271,11 +285,102 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     [-8.5, 20],
     [8.5, 20],
   ];
-  lampCoords.forEach(([lx, lz], i) => ctx.addLanternPost(zg, lx, lz, i, true));
+  const lampGlassTex = ptf.getLanternGlass();
+  const lampGlassMat = new THREE.MeshStandardMaterial({
+    map: lampGlassTex,
+    color: new THREE.Color('#ffd97a'),
+    emissive: new THREE.Color('#ffaa36'),
+    emissiveMap: lampGlassTex,
+    emissiveIntensity: 1.15,
+    roughness: 0.25,
+  });
+  const lampsGroup = new THREE.Group();
+  const lampPedGeo = new THREE.CylinderGeometry(0.22, 0.3, 0.3, 6);
+  const lampPostGeo = new THREE.CylinderGeometry(0.065, 0.1, 2.7, 6);
+  const lampCollarGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.12, 6);
+  const lampFinialGeo = new THREE.ConeGeometry(0.1, 0.22, 6);
+  const lampArmGeo = new THREE.BoxGeometry(0.62, 0.07, 0.07);
+  const lampBraceGeo = new THREE.BoxGeometry(0.46, 0.05, 0.05);
+  const lampHookGeo = new THREE.BoxGeometry(0.04, 0.16, 0.04);
+  const lampHoodGeo = new THREE.ConeGeometry(0.24, 0.18, 4);
+  const lampBoxGeo = new THREE.BoxGeometry(0.28, 0.36, 0.28);
+  const lampBotGeo = new THREE.ConeGeometry(0.18, 0.12, 4);
+  lampCoords.forEach(([lx, lz], i) => {
+    const inward = lx < 0 ? 1 : -1;
+    const g = new THREE.Group();
+    g.position.set(lx, 0.015, lz);
+    g.rotation.y = inward > 0 ? 0 : Math.PI;
+
+    const ped = new THREE.Mesh(lampPedGeo, carvedStoneDarkMat);
+    ped.position.y = 0.15;
+    ped.castShadow = true;
+    g.add(ped);
+
+    const post = new THREE.Mesh(lampPostGeo, wroughtIronMat);
+    post.position.y = 1.62;
+    post.castShadow = true;
+    g.add(post);
+
+    const collar = new THREE.Mesh(lampCollarGeo, wroughtIronMat);
+    collar.position.y = 1.18;
+    g.add(collar);
+
+    const finial = new THREE.Mesh(lampFinialGeo, wroughtIronMat);
+    finial.position.y = 3.06;
+    g.add(finial);
+
+    const arm = new THREE.Mesh(lampArmGeo, wroughtIronMat);
+    arm.position.set(0.32, 2.86, 0);
+    arm.castShadow = true;
+    g.add(arm);
+
+    const brace = new THREE.Mesh(lampBraceGeo, wroughtIronMat);
+    brace.position.set(0.2, 2.66, 0);
+    brace.rotation.z = 0.68;
+    g.add(brace);
+
+    const hook = new THREE.Mesh(lampHookGeo, wroughtIronMat);
+    hook.position.set(0.56, 2.78, 0);
+    g.add(hook);
+
+    const hood = new THREE.Mesh(lampHoodGeo, wroughtIronMat);
+    hood.rotation.y = Math.PI / 4;
+    hood.position.set(0.56, 2.64, 0);
+    g.add(hood);
+
+    const lanternBox = new THREE.Mesh(lampBoxGeo, lampGlassMat);
+    lanternBox.position.set(0.56, 2.38, 0);
+    g.add(lanternBox);
+
+    const bottomCap = new THREE.Mesh(lampBotGeo, wroughtIronMat);
+    bottomCap.rotation.y = Math.PI / 4;
+    bottomCap.rotation.x = Math.PI;
+    bottomCap.position.set(0.56, 2.14, 0);
+    g.add(bottomCap);
+
+    lampsGroup.add(g);
+    zg.add(envManual.createGroundShadow(lx, lz, 0.5, 0.24, 0.015));
+
+    // Only attach active PointLights on 2 key plaza lamps (scaled to 0 on Low in WorldManager)
+    if (i < 2) {
+      const light = new THREE.PointLight('#ffb854', 1.6, 14, 1.5);
+      light.position.set(lx + inward * 0.56, 2.38, lz);
+      zg.add(light);
+      ctx.lanterns.push({
+        glassMat: i === 0 ? lampGlassMat : undefined,
+        light,
+        phase: i * 2.1 + 0.5,
+        alwaysWarm: true,
+      });
+    }
+    obstacles.push({ x: lx, z: lz, radius: 0.38 });
+  });
+  zg.add(mergeGroupByMaterial(lampsGroup, 'TownStreetlampsMerged'));
 
   // ============================================================================
   // 4. NORTH-WEST MARKET SQUARE — MERCHANT ELARA AT (-26, 0.08, -18)
   // ============================================================================
+  const stallsGroup = new THREE.Group();
   const placeMarketStall = (
     sx: number,
     sz: number,
@@ -286,7 +391,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     const stall = createMarketStallMesh(oakWarmMat, oakDarkMat, wroughtIronMat, awningHex);
     stall.position.set(sx, 0.015, sz);
     stall.rotation.y = rotY;
-    zg.add(stall);
+    stallsGroup.add(stall);
     boxObstacles.push({ minX: sx - 2.4, maxX: sx + 2.4, minZ: sz - 1.3, maxZ: sz + 1.3 });
     if (label) {
       minimapBuildings.push({ x: sx, z: sz, w: 6.5, d: 3.4, color: '#39a37d', label });
@@ -295,6 +400,7 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
   placeMarketStall(-26, -26.5, 0, '#c43638', 'Market');
   placeMarketStall(-34.2, -21.5, Math.PI * 0.35, '#258264');
   placeMarketStall(-17.8, -24.5, -Math.PI * 0.22, '#cf8824');
+  zg.add(mergeGroupByMaterial(stallsGroup, 'TownMarketStallsMerged'));
 
   // Crisp Pixel-Art Wooden Crates & Iron-Hooped Oak Barrels
   const crateMat = makePixelMat(ptf.getCrateFace(), { roughness: 0.86 });
@@ -669,15 +775,29 @@ export function buildGrandAetheriaTown(ctx: TownBuildContext): void {
     });
 
   if (manualParkTree) {
-    for (const [tx, tz, sc] of treeCoords) {
-      const treeYaw = ((tx * 0.73 + tz * 0.41) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-      const built = manualParkTree.spawn(tx, tz, sc, 0, treeYaw);
-      zg.add(built.mesh);
-      if (built.shadowMesh) zg.add(built.shadowMesh);
-      ctx.billboardProps.push(built.mesh);
-      if (built.directional) ctx.directionalEnvSprites.push(built.directional);
-      ctx.swayingFoliage.push({ mesh: built.mesh, phase: tx * 0.4, amp: 0.014 });
-      obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
+    if (!manualParkTree.is8Dir) {
+      const placements: InstancedEnvPlacement[] = [];
+      for (const [tx, tz, sc] of treeCoords) {
+        placements.push({ x: tx, y: 0, z: tz, scale: sc, phase: tx * 0.4, swayAmp: 0.014 });
+        obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
+      }
+      const batch = manualParkTree.spawnInstancedBatch(placements);
+      if (batch) {
+        zg.add(batch.spriteMesh);
+        if (batch.shadowMesh) zg.add(batch.shadowMesh);
+        ctx.instancedBillboards.push(batch);
+      }
+    } else {
+      for (const [tx, tz, sc] of treeCoords) {
+        const treeYaw = ((tx * 0.73 + tz * 0.41) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+        const built = manualParkTree.spawn(tx, tz, sc, 0, treeYaw);
+        zg.add(built.mesh);
+        if (built.shadowMesh) zg.add(built.shadowMesh);
+        ctx.billboardProps.push(built.mesh);
+        if (built.directional) ctx.directionalEnvSprites.push(built.directional);
+        ctx.swayingFoliage.push({ mesh: built.mesh, phase: tx * 0.4, amp: 0.014 });
+        obstacles.push({ x: tx, z: tz, radius: 0.9 * sc });
+      }
     }
   } else {
     const treeGeo = new THREE.PlaneGeometry(4.4, 5.6);
@@ -1578,6 +1698,7 @@ function createDappledCanopyShadowTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
   return tex;
 }
 

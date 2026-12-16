@@ -71,6 +71,17 @@ interface CoreServices {
   progression: ProgressionSystem;
 }
 
+const IDLE_NAV_STEP: {
+  moveDir: null;
+  aimDir?: undefined;
+  triggerBasicAttack?: undefined;
+  triggerSkillSlot?: undefined;
+  toastMessage?: undefined;
+  objectiveCompleted?: undefined;
+  arrivedNpcRole?: undefined;
+  arrivedQuestId?: undefined;
+} = { moveDir: null };
+
 class HD2DActionRPG {
   private readonly engine: Engine;
   private readonly input: InputManager;
@@ -117,6 +128,8 @@ class HD2DActionRPG {
   private vitalsSaveTimer = 0;
   private isTransitioningZone = false;
   private portalCooldownTimer = 0;
+  private readonly singlePlayerArr: Player[] = [];
+  private readonly charSelectLookAt = new THREE.Vector3(0, 0.08, 7.2);
 
   constructor(core: CoreServices, assets: GameAssets) {
     this.assets = assets;
@@ -792,7 +805,7 @@ class HD2DActionRPG {
   }
 
   public renderFirstFrame(): void {
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
+    const focusPos = this.player ? this.player.position : this.charSelectLookAt;
     this.engine.updateCamera(focusPos, 0.016, this.world.boxObstacles);
     for (const npc of this.npcs) {
       npc.update(0.016, this.engine.camera, this.engine.cameraController.currentYaw, this.player?.position);
@@ -1957,7 +1970,7 @@ class HD2DActionRPG {
         const navStep =
           !uiOpen && this.player.alive && this.autoNav.isActive
             ? this.autoNav.step(simDt, this.player, this.world, this.enemies, this.quests, this.loot, autoCfg)
-            : { moveDir: null };
+            : IDLE_NAV_STEP;
 
         if (navStep.toastMessage) {
           this.hud.showBannerToast(navStep.toastMessage, 'info', 2.8);
@@ -2018,10 +2031,12 @@ class HD2DActionRPG {
         }
 
         // 2. Update Enemies & Status Ticks (targeting only the single player + social aggro & boids surround!)
-        const playerArr = [this.player];
-        for (const enemy of [...this.enemies]) {
-          if (!enemy.alive) continue;
-          const enemyAtk = enemy.updateEnemy(simDt, playerArr, this.engine.camera, this.world, this.enemies);
+        this.singlePlayerArr[0] = this.player;
+        const enemiesLen = this.enemies.length;
+        for (let ei = 0; ei < enemiesLen; ei++) {
+          const enemy = this.enemies[ei];
+          if (!enemy || !enemy.alive) continue;
+          const enemyAtk = enemy.updateEnemy(simDt, this.singlePlayerArr, this.engine.camera, this.world, this.enemies);
           if (enemy.consumeAggroAlert()) {
             this.hud.spawnFloatingNumber({
               worldPos: enemy.position.clone().add(new THREE.Vector3(0, enemy.height + 0.45, 0)),
@@ -2101,7 +2116,7 @@ class HD2DActionRPG {
       npc.setHighlighted(!uiOpen && nearbyNpc?.id === npc.id);
     }
 
-    const focusPos = this.player ? this.player.position : new THREE.Vector3(0, 0.08, 7.2);
+    const focusPos = this.player ? this.player.position : this.charSelectLookAt;
     this.engine.updateCamera(focusPos, rawDt, this.world.boxObstacles);
     const syncedCamYaw = this.engine.cameraController.currentYaw;
     if (this.player && this.player.alive && !this.inCharacterSelect) {

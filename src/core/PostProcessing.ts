@@ -132,13 +132,18 @@ export class PostProcessingPipeline {
     this.composer.addPass(this.renderPass);
 
     // Subtle HDR bloom targeting portals, Mage staff tips, glowing runes, lanterns & fire VFX
+    const dpr = renderer.getPixelRatio();
+    const halfW = Math.max(1, Math.floor(w * dpr * 0.5));
+    const halfH = Math.max(1, Math.floor(h * dpr * 0.5));
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+      new THREE.Vector2(halfW, halfH),
       0.26, // strength: subtle halo, never washes out sprites or text
       0.42, // radius
       0.88, // threshold: only bright emissive / additive VFX cross this
     );
     this.composer.addPass(this.bloomPass);
+    // Explicitly enforce half-resolution internal FBOs after composer.addPass
+    this.bloomPass.setSize(halfW, halfH);
 
     // Diorama tilt-shift depth-of-field + gentle warm vignette
     this.tiltShiftPass = new ShaderPass(DioramaTiltShiftShader);
@@ -196,7 +201,10 @@ export class PostProcessingPipeline {
     const h = Math.max(1, height);
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(w, h);
-    this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    // composer.setSize() resizes bloomPass to full physical resolution; explicitly restore half-res FBOs
+    const halfW = Math.max(1, Math.floor(w * pixelRatio * 0.5));
+    const halfH = Math.max(1, Math.floor(h * pixelRatio * 0.5));
+    this.bloomPass.setSize(halfW, halfH);
     this.tiltShiftPass.uniforms.uTexelSize.value.set(1 / w, 1 / h);
   }
 

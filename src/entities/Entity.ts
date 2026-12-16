@@ -237,6 +237,8 @@ export class Entity {
   }
 
   dispose(): void {
+    this.contactShadow.geometry.dispose();
+    (this.contactShadow.material as THREE.Material).dispose();
     this.status.dispose();
     this.sprite.dispose();
   }

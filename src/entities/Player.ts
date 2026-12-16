@@ -1657,6 +1657,27 @@ export class Player extends Entity {
     (this.selectionRing.material as THREE.Material).dispose();
     this.holyShieldMesh.geometry.dispose();
     (this.holyShieldMesh.material as THREE.Material).dispose();
+    this.chargeRingMesh.geometry.dispose();
+    this.chargeRingMat.dispose();
+    this.chargeSparkMesh.geometry.dispose();
+    this.chargeSparkMat.dispose();
+    this.enhanceAuraMesh.geometry.dispose();
+    this.enhanceAuraMat.dispose();
+    const orbitDisposedGeos = new Set<THREE.BufferGeometry>();
+    const orbitDisposedMats = new Set<THREE.Material>();
+    this.enhanceOrbitGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        if (obj.geometry && !orbitDisposedGeos.has(obj.geometry)) {
+          orbitDisposedGeos.add(obj.geometry);
+          obj.geometry.dispose();
+        }
+        const m = obj.material as THREE.Material;
+        if (m && !orbitDisposedMats.has(m)) {
+          orbitDisposedMats.add(m);
+          m.dispose();
+        }
+      }
+    });
     super.dispose();
   }
 }

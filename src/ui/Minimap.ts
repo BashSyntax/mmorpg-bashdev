@@ -24,12 +24,25 @@ export interface MinimapBossInfo {
  * - Camera reset (`↺`) tucked inside top-left corner and expand (`⤢`) inside bottom-right corner
  * - Smoothly collapsible into a slim clickable zone pill with `localStorage` persistence
  */
+const MINIMAP_BG_MAP: Record<string, string> = {
+  town: '#2c2218',
+  meadow: '#1c2f1e',
+  woods: '#162925',
+  crimson: '#2e1918',
+  highlands: '#221f33',
+};
+const MINIMAP_DASH_PATTERN = [4, 3];
+const MINIMAP_SOLID_PATTERN: number[] = [];
+
 export class Minimap {
   public readonly root: HTMLDivElement;
   private readonly frameEl: HTMLDivElement;
   private readonly collapseBtn: HTMLButtonElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly staticCanvas: HTMLCanvasElement;
+  private readonly staticCtx: CanvasRenderingContext2D;
+  private staticCacheKey = '';
   private readonly zoneNameEl: HTMLSpanElement;
   private readonly zoneLvlEl: HTMLSpanElement;
   private readonly onHiddenChange?: (hidden: boolean) => void;
@@ -95,6 +108,10 @@ export class Minimap {
     this.collapseBtn = this.root.querySelector('#minimap-collapse-btn')!;
     this.canvas = this.root.querySelector('#hud-minimap-canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
+    this.staticCanvas = document.createElement('canvas');
+    this.staticCanvas.width = this.canvas.width;
+    this.staticCanvas.height = this.canvas.height;
+    this.staticCtx = this.staticCanvas.getContext('2d')!;
     this.zoneNameEl = this.root.querySelector('#minimap-zone-name')!;
     this.zoneLvlEl = this.root.querySelector('#minimap-zone-lvl')!;
 
@@ -206,122 +223,119 @@ export class Minimap {
     const ctx = this.ctx;
     const size = this.canvas.width;
     const half = world.arenaHalfSize + 1.0;
-    const toMap = (coord: number) => ((coord + half) / (half * 2)) * size;
-    const toSize = (len: number) => (len / (half * 2)) * size;
+    const invSpan = size / (half * 2);
+    const toMap = (coord: number) => (coord + half) * invSpan;
+    const toSize = (len: number) => len * invSpan;
 
-    ctx.clearRect(0, 0, size, size);
-
-    // 1. Zone-themed parchment / terrain radar backdrop
-    const bgMap: Record<string, string> = {
-      town: '#2c2218',
-      meadow: '#1c2f1e',
-      woods: '#162925',
-      crimson: '#2e1918',
-      highlands: '#221f33',
-    };
-    ctx.fillStyle = bgMap[zone.theme] ?? '#221a14';
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle map grid lines
-    ctx.strokeStyle = 'rgba(216, 169, 86, 0.12)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i < 4; i++) {
-      const p = (size / 4) * i;
-      ctx.beginPath();
-      ctx.moveTo(p, 0);
-      ctx.lineTo(p, size);
-      ctx.moveTo(0, p);
-      ctx.lineTo(size, p);
-      ctx.stroke();
-    }
-
-    // 2. Town Plaza, Grand Avenues, Diagonal Promenades & District Buildings
-    if (zone.theme === 'town') {
-      ctx.fillStyle = 'rgba(212, 184, 134, 0.28)';
-      const roadW = toSize(7.2);
-      ctx.fillRect((size - roadW) * 0.5, 4, roadW, size - 8);
-      ctx.fillRect(4, (size - roadW) * 0.5, size - 8, roadW);
-
-      // Diagonal walkways to NW Market Square & NE Blacksmith Quarter
-      ctx.strokeStyle = 'rgba(212, 184, 134, 0.3)';
-      ctx.lineWidth = Math.max(2.5, toSize(3.6));
-      ctx.beginPath();
-      ctx.moveTo(size * 0.5, size * 0.5);
-      ctx.lineTo(toMap(-26), toMap(-18));
-      ctx.moveTo(size * 0.5, size * 0.5);
-      ctx.lineTo(toMap(26), toMap(-18));
-      ctx.stroke();
-
-      // Central Grand Alun-Alun circle
-      const plazaR = toSize(14.5);
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, plazaR, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(232, 200, 140, 0.32)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(242, 200, 91, 0.6)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-
-      // Central Fountain cyan core
-      ctx.beginPath();
-      ctx.arc(size * 0.5, size * 0.5, Math.max(3.5, toSize(3.4)), 0, Math.PI * 2);
-      ctx.fillStyle = '#5cd9ff';
-      ctx.fill();
-
-      // Distinct Town Buildings
-      for (const b of world.minimapBuildings) {
-        const bx = toMap(b.x - b.w * 0.5);
-        const bz = toMap(b.z - b.d * 0.5);
-        const bw = Math.max(3, toSize(b.w));
-        const bd = Math.max(3, toSize(b.d));
-        ctx.fillStyle = b.color;
-        ctx.fillRect(bx, bz, bw, bd);
-        ctx.strokeStyle = '#f2d084';
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(bx, bz, bw, bd);
+    // 1–3. Static zone terrain, roads, buildings, boss arenas & portals cached per zone
+    const cacheKey = `${zone.key}:${size}:${world.portals.length}:${world.minimapBuildings.length}`;
+    if (this.staticCacheKey !== cacheKey) {
+      this.staticCacheKey = cacheKey;
+      if (this.staticCanvas.width !== size || this.staticCanvas.height !== size) {
+        this.staticCanvas.width = size;
+        this.staticCanvas.height = size;
       }
-    } else {
-      // Biome landmarks & Boss Arenas
-      if (zone.key === '0,1') {
-        ctx.beginPath();
-        ctx.arc(toMap(0), toMap(14), toSize(17.5), 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(200, 62, 74, 0.2)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255, 110, 98, 0.5)';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-      } else if (zone.key === '-1,0') {
-        ctx.beginPath();
-        ctx.arc(toMap(-18), toMap(0), toSize(17.5), 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(130, 88, 224, 0.22)';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(130, 228, 255, 0.55)';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
+      const sctx = this.staticCtx;
+      sctx.clearRect(0, 0, size, size);
+
+      sctx.fillStyle = MINIMAP_BG_MAP[zone.theme] ?? '#221a14';
+      sctx.fillRect(0, 0, size, size);
+
+      // Subtle map grid lines
+      sctx.strokeStyle = 'rgba(216, 169, 86, 0.12)';
+      sctx.lineWidth = 1;
+      for (let i = 1; i < 4; i++) {
+        const p = (size / 4) * i;
+        sctx.beginPath();
+        sctx.moveTo(p, 0);
+        sctx.lineTo(p, size);
+        sctx.moveTo(0, p);
+        sctx.lineTo(size, p);
+        sctx.stroke();
+      }
+
+      if (zone.theme === 'town') {
+        sctx.fillStyle = 'rgba(212, 184, 134, 0.28)';
+        const roadW = toSize(7.2);
+        sctx.fillRect((size - roadW) * 0.5, 4, roadW, size - 8);
+        sctx.fillRect(4, (size - roadW) * 0.5, size - 8, roadW);
+
+        sctx.strokeStyle = 'rgba(212, 184, 134, 0.3)';
+        sctx.lineWidth = Math.max(2.5, toSize(3.6));
+        sctx.beginPath();
+        sctx.moveTo(size * 0.5, size * 0.5);
+        sctx.lineTo(toMap(-26), toMap(-18));
+        sctx.moveTo(size * 0.5, size * 0.5);
+        sctx.lineTo(toMap(26), toMap(-18));
+        sctx.stroke();
+
+        const plazaR = toSize(14.5);
+        sctx.beginPath();
+        sctx.arc(size * 0.5, size * 0.5, plazaR, 0, Math.PI * 2);
+        sctx.fillStyle = 'rgba(232, 200, 140, 0.32)';
+        sctx.fill();
+        sctx.strokeStyle = 'rgba(242, 200, 91, 0.6)';
+        sctx.lineWidth = 1.1;
+        sctx.stroke();
+
+        sctx.beginPath();
+        sctx.arc(size * 0.5, size * 0.5, Math.max(3.5, toSize(3.4)), 0, Math.PI * 2);
+        sctx.fillStyle = '#5cd9ff';
+        sctx.fill();
+
+        for (const b of world.minimapBuildings) {
+          const bx = toMap(b.x - b.w * 0.5);
+          const bz = toMap(b.z - b.d * 0.5);
+          const bw = Math.max(3, toSize(b.w));
+          const bd = Math.max(3, toSize(b.d));
+          sctx.fillStyle = b.color;
+          sctx.fillRect(bx, bz, bw, bd);
+          sctx.strokeStyle = '#f2d084';
+          sctx.lineWidth = 0.9;
+          sctx.strokeRect(bx, bz, bw, bd);
+        }
       } else {
-        ctx.beginPath();
-        ctx.arc(size * 0.5, size * 0.5, size * 0.34, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        if (zone.key === '0,1') {
+          sctx.beginPath();
+          sctx.arc(toMap(0), toMap(14), toSize(17.5), 0, Math.PI * 2);
+          sctx.fillStyle = 'rgba(200, 62, 74, 0.2)';
+          sctx.fill();
+          sctx.strokeStyle = 'rgba(255, 110, 98, 0.5)';
+          sctx.lineWidth = 1.1;
+          sctx.stroke();
+        } else if (zone.key === '-1,0') {
+          sctx.beginPath();
+          sctx.arc(toMap(-18), toMap(0), toSize(17.5), 0, Math.PI * 2);
+          sctx.fillStyle = 'rgba(130, 88, 224, 0.22)';
+          sctx.fill();
+          sctx.strokeStyle = 'rgba(130, 228, 255, 0.55)';
+          sctx.lineWidth = 1.1;
+          sctx.stroke();
+        } else {
+          sctx.beginPath();
+          sctx.arc(size * 0.5, size * 0.5, size * 0.34, 0, Math.PI * 2);
+          sctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+          sctx.lineWidth = 1;
+          sctx.stroke();
+        }
+      }
+
+      // Glowing N/E/S/W Portal Markers
+      for (const p of world.portals) {
+        const px = Math.max(7, Math.min(size - 7, toMap(p.position.x)));
+        const pz = Math.max(7, Math.min(size - 7, toMap(p.position.z)));
+        sctx.beginPath();
+        sctx.arc(px, pz, 5.2, 0, Math.PI * 2);
+        sctx.fillStyle = p.targetZoneKey === '0,0' ? 'rgba(255, 224, 107, 0.42)' : 'rgba(98, 217, 255, 0.38)';
+        sctx.fill();
+        sctx.beginPath();
+        sctx.arc(px, pz, 3.0, 0, Math.PI * 2);
+        sctx.fillStyle = p.targetZoneKey === '0,0' ? '#ffe06b' : '#62e4ff';
+        sctx.fill();
       }
     }
 
-    // 3. Glowing N/E/S/W Portal Markers
-    for (const p of world.portals) {
-      const px = Math.max(7, Math.min(size - 7, toMap(p.position.x)));
-      const pz = Math.max(7, Math.min(size - 7, toMap(p.position.z)));
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(px, pz, 5.2, 0, Math.PI * 2);
-      ctx.fillStyle = p.targetZoneKey === '0,0' ? 'rgba(255, 224, 107, 0.42)' : 'rgba(98, 217, 255, 0.38)';
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(px, pz, 3.0, 0, Math.PI * 2);
-      ctx.fillStyle = p.targetZoneKey === '0,0' ? '#ffe06b' : '#62e4ff';
-      ctx.fill();
-      ctx.restore();
-    }
+    ctx.drawImage(this.staticCanvas, 0, 0);
 
     // 4. Town NPC Distinct Role Markers (🪙 Shop, ⚒️ Blacksmith, !/? Quests)
     if (zone.isSafeZone) {
@@ -421,7 +435,7 @@ export class Minimap {
       ctx.save();
       ctx.strokeStyle = isHunting ? '#ffb84d' : '#ffe066';
       ctx.lineWidth = 1.8;
-      ctx.setLineDash([4, 3]);
+      ctx.setLineDash(MINIMAP_DASH_PATTERN);
       ctx.beginPath();
       ctx.moveTo(toMap(player.position.x), toMap(player.position.z));
       const pts = autoNavState.waypoints;
@@ -432,7 +446,7 @@ export class Minimap {
       ctx.stroke();
 
       // Target beacon halo around active portal, NPC, or hunted monster
-      ctx.setLineDash([]);
+      ctx.setLineDash(MINIMAP_SOLID_PATTERN);
       ctx.beginPath();
       ctx.arc(gx, gz, isHunting ? 6.2 : 7.2, 0, Math.PI * 2);
       ctx.strokeStyle = isHunting ? '#ff7b47' : '#ffe878';
