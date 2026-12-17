@@ -414,6 +414,7 @@ export class Player extends Entity {
 
   private readonly dashDir = new THREE.Vector3(0, 0, -1);
   private actionAnimTimer = 0;
+  private actionAnimMotion: 'attack' | 'skill' = 'attack';
   private attackFacingLockTimer = 0;
   private onDamagedListener: ((attacker: Enemy, amount: number) => void) | null = null;
   private readonly selectionRing: THREE.Mesh;
@@ -797,7 +798,13 @@ export class Player extends Entity {
     this.dashTimer = 0;
     this.velocity.set(0, 0, 0);
     this.selectionRing.visible = false;
-    this.group.visible = false;
+    if (this.sprite.hasMotion('death')) {
+      this.group.visible = true;
+      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      this.sprite.play('death', { fps: 7, loop: false, restart: true });
+    } else {
+      this.group.visible = false;
+    }
   }
 
   /**
@@ -1289,8 +1296,9 @@ export class Player extends Entity {
         );
         this.attackCooldown = 0.3 / this.attackSpeedMult;
         this.actionAnimTimer = 0.36;
+        this.actionAnimMotion = this.sprite.hasMotion('skill') ? 'skill' : 'attack';
         this.attackFacingLockTimer = 0.3;
-        this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+        this.sprite.play(this.actionAnimMotion, { fps: 12, loop: false, restart: true });
 
         const targetPos = target
           ? target.position.clone()
@@ -1362,8 +1370,9 @@ export class Player extends Entity {
                 );
                 this.attackCooldown = 0.3 / this.attackSpeedMult;
                 this.actionAnimTimer = 0.36;
+                this.actionAnimMotion = this.sprite.hasMotion('skill') ? 'skill' : 'attack';
                 this.attackFacingLockTimer = 0.3;
-                this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+                this.sprite.play(this.actionAnimMotion, { fps: 12, loop: false, restart: true });
 
                 const targetPos = target
                   ? target.position.clone()
@@ -1416,6 +1425,7 @@ export class Player extends Entity {
       );
       this.attackCooldown = 0.24 / this.attackSpeedMult;
       this.actionAnimTimer = 0.28;
+      this.actionAnimMotion = 'attack';
       this.attackFacingLockTimer = 0.22;
       this.sprite.play('attack', { fps: 16, loop: false, restart: true });
       actions.push({
@@ -1451,6 +1461,7 @@ export class Player extends Entity {
         );
         this.attackCooldown = 0.42 / this.attackSpeedMult;
         this.actionAnimTimer = 0.4;
+        this.actionAnimMotion = 'attack';
         this.attackFacingLockTimer = 0.34;
         this.sprite.play('attack', { fps: 13, loop: false, restart: true });
         if (this.isMeleeRole) {
@@ -1596,6 +1607,7 @@ export class Player extends Entity {
       } else {
         this.attackCooldown = 0.24 / this.attackSpeedMult;
         this.actionAnimTimer = 0.22;
+        this.actionAnimMotion = 'attack';
         this.attackFacingLockTimer = 0.18;
         this.sprite.play('attack', { fps: 16, loop: false, restart: true });
         actions.push({
@@ -1642,7 +1654,10 @@ export class Player extends Entity {
 
   private selectMotionAnimation(walkFps: number, idleFps: number): void {
     if (this.actionAnimTimer > 0) {
-      this.sprite.play('attack', { fps: 13, loop: false });
+      this.sprite.play(this.actionAnimMotion, {
+        fps: this.actionAnimMotion === 'skill' ? 12 : 13,
+        loop: false,
+      });
     } else if (this.hurtAnimTimer > 0) {
       this.sprite.play('hurt', { fps: 8, loop: false });
     } else if (this.velocity.lengthSq() > 0.25) {
