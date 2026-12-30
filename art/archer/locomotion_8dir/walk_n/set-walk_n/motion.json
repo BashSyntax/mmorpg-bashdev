@@ -1,0 +1,68 @@
+{
+  "schema": "generate2dsprite.painted_motion.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "name": "walk_n",
+  "frameSize": [
+    79,
+    100
+  ],
+  "anchor": [
+    42,
+    99
+  ],
+  "durationsMs": [
+    83,
+    50,
+    67,
+    83,
+    50,
+    67
+  ],
+  "loopPolicy": "cycle",
+  "drawings": [
+    "a1",
+    "a2",
+    "a3",
+    "s1",
+    "s2",
+    "s3"
+  ],
+  "ticks": [
+    5,
+    3,
+    4,
+    5,
+    3,
+    4
+  ],
+  "loop": true,
+  "events": {
+    "step_r": 0,
+    "step_l": 3
+  },
+  "advance": 0,
+  "paintings": {
+    "a": {
+      "path": "gen-a/generated.jpg",
+      "sha256": "42ba07d822d059f7fc19d8836ebc2bd55972a02a3db865aface3af7dd51db056",
+      "bytes": 409629
+    },
+    "s": {
+      "path": "gen-s/generated.jpg",
+      "sha256": "89d463f7c2a9d47a65ecbfabef2f8b645bd6bac0841ec37eb9622b8b5f48f0ff",
+      "bytes": 395149
+    }
+  },
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

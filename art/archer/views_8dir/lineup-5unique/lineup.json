@@ -1,0 +1,48 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "/Users/bash/game-dev/mmorpg/art/archer/pixel-sprite/archer.png",
+ "masterHeight": 95,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/view-s/archer_s.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    94
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/view-e/archer_e.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    96
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/view-ne/archer_ne.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    94
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/view-n/archer_n.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    94
+   ],
+   "firstDiffersBy": -1
+  }
+ ],
+ "firstDrawingDiffers": [],
+ "verdict": "same",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

@@ -1,0 +1,178 @@
+{
+  "schema": "generate2dsprite.painted_motion_check.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "move": "walk_n",
+  "order": [
+    "a1",
+    "a2",
+    "a3",
+    "s1",
+    "s2",
+    "s3"
+  ],
+  "drawings": [
+    {
+      "name": "a1",
+      "high": 94,
+      "air": 0,
+      "head": [
+        0.5,
+        78.5
+      ],
+      "stands": [
+        [
+          -3,
+          6
+        ]
+      ],
+      "hangsOn": "sprite",
+      "right leg": [
+        4.6,
+        21.4
+      ],
+      "left leg": [
+        -3.4,
+        19.7
+      ]
+    },
+    {
+      "name": "a2",
+      "high": 93,
+      "air": 0,
+      "head": [
+        0.5,
+        77.5
+      ],
+      "stands": [
+        [
+          5,
+          16
+        ]
+      ],
+      "hangsOn": "sprite",
+      "right leg": [
+        9.6,
+        12.7
+      ],
+      "left leg": [
+        -7.1,
+        20.0
+      ]
+    },
+    {
+      "name": "a3",
+      "high": 98,
+      "air": 0,
+      "head": [
+        -0.5,
+        82.5
+      ],
+      "stands": [
+        [
+          8,
+          16
+        ]
+      ],
+      "hangsOn": "sprite",
+      "right leg": [
+        11.0,
+        15.6
+      ],
+      "left leg": [
+        -9.8,
+        22.0
+      ]
+    },
+    {
+      "name": "s1",
+      "high": 94,
+      "air": 0,
+      "head": [
+        0.5,
+        78.5
+      ],
+      "stands": [
+        [
+          -9,
+          3
+        ]
+      ],
+      "hangsOn": "a1",
+      "right leg": [
+        9.5,
+        17.7
+      ],
+      "left leg": [
+        -3.9,
+        16.5
+      ]
+    },
+    {
+      "name": "s2",
+      "high": 93,
+      "air": 0,
+      "head": [
+        0.5,
+        77.5
+      ],
+      "stands": [
+        [
+          -13,
+          -1
+        ]
+      ],
+      "hangsOn": "a2",
+      "right leg": [
+        6.8,
+        17.1
+      ],
+      "left leg": [
+        -6.5,
+        16.1
+      ]
+    },
+    {
+      "name": "s3",
+      "high": 95,
+      "air": 0,
+      "head": [
+        -0.5,
+        79.5
+      ],
+      "stands": [
+        [
+          -18,
+          -12
+        ]
+      ],
+      "hangsOn": "a3",
+      "right leg": [
+        11.9,
+        16.3
+      ],
+      "left leg": [
+        -12.0,
+        17.0
+      ]
+    }
+  ],
+  "slips": [],
+  "marks": {
+    "right leg": "mark-1.png",
+    "left leg": "mark-2.png"
+  },
+  "qa": {
+    "status": "warn",
+    "warnings": [
+      "a1: the right leg (lime) is there twice"
+    ],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

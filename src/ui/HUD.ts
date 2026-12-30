@@ -1219,22 +1219,45 @@ export class HUD {
     this.portalLabels.clear();
   }
 
-  /** Draws the crisp front-facing (Row 0 South, Col 0) pixel-art sprite portrait for the active job */
+  /** Draws the crisp pixel-art portrait (dedicated bust `portrait.png` if present, else Row 0 South Col 0) */
   private renderPlayerPortrait(role: PlayerClass): void {
     const ctx = this.avatarCanvas.getContext('2d');
     if (!ctx) return;
-    const atlas = this.assets.sprites[role].idle;
+    const atlasSet = this.assets.sprites[role];
+    const portraitImg = atlasSet.portrait?.image as
+      | (CanvasImageSource & { width?: number; height?: number })
+      | undefined;
+
+    ctx.clearRect(0, 0, this.avatarCanvas.width, this.avatarCanvas.height);
+    ctx.imageSmoothingEnabled = false;
+
+    if (portraitImg && portraitImg.width && portraitImg.height) {
+      const cw = this.avatarCanvas.width;
+      const ch = this.avatarCanvas.height;
+      const aspect = portraitImg.width / Math.max(1, portraitImg.height);
+      let destW = cw;
+      let destH = Math.round(destW / Math.max(0.01, aspect));
+      if (destH > ch) {
+        destH = ch;
+        destW = Math.round(destH * aspect);
+      }
+      const dx = Math.round((cw - destW) / 2);
+      const dy = Math.round((ch - destH) / 2);
+      ctx.drawImage(portraitImg, 0, 0, portraitImg.width, portraitImg.height, dx, dy, destW, destH);
+      this.lastAvatarRole = role;
+      return;
+    }
+
+    const atlas = atlasSet.idle;
     const img = atlas.texture.image as CanvasImageSource | undefined;
     if (!img) return;
 
-    ctx.clearRect(0, 0, this.avatarCanvas.width, this.avatarCanvas.height);
     const destH = this.avatarCanvas.height - 4;
     const aspect = atlas.frameWidth / Math.max(1, atlas.frameHeight);
     const destW = Math.round(destH * aspect);
     const dx = Math.round((this.avatarCanvas.width - destW) / 2);
     const dy = 2;
 
-    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, 0, 0, atlas.frameWidth, atlas.frameHeight, dx, dy, destW, destH);
     this.lastAvatarRole = role;
   }

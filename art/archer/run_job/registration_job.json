@@ -1,0 +1,139 @@
+{
+  "schema": "video2dsprite.registration_job.v1",
+  "tool": {
+    "name": "prepare_i2v_input",
+    "version": "1.1.3"
+  },
+  "action": "run",
+  "actionKind": "loop",
+  "returnsToRest": true,
+  "master": {
+    "path": "master.png",
+    "sha256": "06e911d343aeb657c25ca6668c3bbe8ecb84020f4b4ad798d6529dab9d6c9a5e",
+    "size": [
+      75,
+      96
+    ],
+    "anchor": [
+      23.0,
+      96.0
+    ],
+    "sourceName": "archer.png"
+  },
+  "sourceSize": [
+    75,
+    96
+  ],
+  "sourceAnchor": [
+    23.0,
+    96.0
+  ],
+  "anchorMode": "explicit",
+  "referenceCanvas": [
+    1280,
+    720
+  ],
+  "referenceScale": 5,
+  "referenceOffset": [
+    525,
+    140
+  ],
+  "referenceRoot": [
+    640.0,
+    620.0
+  ],
+  "pixelArt": true,
+  "placementResampler": "nearest",
+  "keyColor": "magenta",
+  "keyChoice": {
+    "requested": "magenta",
+    "status": "ok",
+    "candidates": [
+      {
+        "key": "magenta",
+        "overlapShare": 0.0,
+        "rejected": false
+      }
+    ],
+    "rule": "reject a key when more than 0.5% of subject pixels have key dominance >= 40; first acceptable candidate wins"
+  },
+  "workRegion": [
+    525,
+    140,
+    900,
+    620
+  ],
+  "workRegionClipped": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "margin": 20.0,
+  "padding": [
+    0,
+    0,
+    0,
+    0
+  ],
+  "durationS": 6.0,
+  "calmSpanS": 0.4,
+  "timeline": [
+    {
+      "startS": 0.0,
+      "endS": 0.4,
+      "text": "hold exactly the supplied reference pose, nothing moves yet"
+    },
+    {
+      "startS": 0.4,
+      "endS": 5.0,
+      "text": "a steady run in place, one full left-right pair of strides about every 0.5 seconds"
+    },
+    {
+      "startS": 5.0,
+      "endS": 5.6,
+      "text": "slow to a stop and bring the feet back into the starting stance"
+    },
+    {
+      "startS": 5.6,
+      "endS": 6.0,
+      "text": "hold exactly the starting pose, position and scale"
+    }
+  ],
+  "prompt": {
+    "path": "prompt.txt",
+    "sha256": "ae536236d011910187ad8f198516c0e34e7334982da8ade7b684a4f3a488c1b4"
+  },
+  "lint": [
+    {
+      "rule": "weak-amplitude",
+      "message": "'tiny' shrinks the generated motion until it is invisible at game size; ask for clearly visible motion with a cycle length instead",
+      "match": "tiny"
+    },
+    {
+      "rule": "weak-amplitude",
+      "message": "'tiny' shrinks the generated motion until it is invisible at game size; ask for clearly visible motion with a cycle length instead",
+      "match": "tiny"
+    }
+  ],
+  "warnings": [
+    "lint weak-amplitude: 'tiny' shrinks the generated motion until it is invisible at game size; ask for clearly visible motion with a cycle length instead",
+    "lint weak-amplitude: 'tiny' shrinks the generated motion until it is invisible at game size; ask for clearly visible motion with a cycle length instead"
+  ],
+  "facing": "right",
+  "motionTemplate": "run",
+  "subject": "young male Gale-Clockwork Falconer archer with champagne-blonde tousled hair, antique brass turquoise-lensed goggles on forehead, deep royal navy-indigo gold-trimmed one-shoulder capelet, warm-ivory tunic with leather cross-straps, crimson-trimmed hip quiver, dark leather boots, ornate brass-and-ivory mechanical recurve bow with glowing pale-turquoise ether gear in his forward left hand, and tiny brass clockwork falcon perched on his forward forearm",
+  "input": {
+    "path": "input.png",
+    "sha256": "e3c00ee06991e6d6cc42151987a0d998744e2c7e78d5aceb0b4fccbb1e6bf5a2",
+    "size": [
+      1280,
+      720
+    ]
+  },
+  "reviewGuide": {
+    "path": "review-guide.png",
+    "sha256": "7fe73c935889e618b5c67f9a98100979cb37f839e0347394bfc264e66ad47b6a",
+    "note": "review aid only; never send it to the provider"
+  }
+}

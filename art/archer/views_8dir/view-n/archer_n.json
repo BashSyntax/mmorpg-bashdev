@@ -1,0 +1,137 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "archer_n",
+ "size": [
+  75,
+  94
+ ],
+ "cells": 3492,
+ "colours": 46,
+ "palette": [
+  "#28150c",
+  "#2c2843",
+  "#351d1c",
+  "#353151",
+  "#3c375a",
+  "#3e2420",
+  "#464564",
+  "#4a2d27",
+  "#4e4e71",
+  "#59362b",
+  "#5c5e7b",
+  "#609d92",
+  "#62949a",
+  "#683c2c",
+  "#6c8c8b",
+  "#6f122c",
+  "#734934",
+  "#781930",
+  "#7c2234",
+  "#7f182f",
+  "#835139",
+  "#851830",
+  "#883838",
+  "#956142",
+  "#9accc4",
+  "#a26f4b",
+  "#a78e76",
+  "#aa5244",
+  "#ad2f3c",
+  "#b23340",
+  "#b68259",
+  "#b79c84",
+  "#c13c42",
+  "#c26550",
+  "#c53d43",
+  "#c64646",
+  "#c69365",
+  "#c8af97",
+  "#d1a06b",
+  "#daac75",
+  "#dcc6aa",
+  "#e09676",
+  "#eec18c",
+  "#f2e4c4",
+  "#f6ead2",
+  "#f7d19e"
+ ],
+ "feet": {
+  "middle": 40.0,
+  "row": 93
+ },
+ "anchor": [
+  40.5,
+  94
+ ],
+ "view": "back",
+ "lattice": {
+  "cell": 14.913,
+  "offset": [
+   -8.0,
+   -0.0
+  ],
+  "equal": 3518,
+  "cells": 3523,
+  "share": 0.9986
+ },
+ "rulerEqualShare": 0.9986,
+ "heightRows": 94,
+ "masterHeightRows": 95,
+ "solesBelowMasters": -2.03,
+ "ownLattice": {
+  "shift": [
+   -3.5,
+   -0.5
+  ],
+  "flat": 9767,
+  "flatUnshifted": 8541,
+  "cells": 9944
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 40,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 10,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 8,
+  "bareCells": 7,
+  "lineCellsAdded": 7,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/gen-n/generated.jpg",
+  "sha256": "b39dbac684de47d830710840bbeb4ab2f460421b36d5a5a56f841addc7057e7d"
+ },
+ "files": {
+  "sprite": "archer_n.png",
+  "how": "archer_n-how.png",
+  "review": "archer_n-review.png",
+  "grounds": "archer_n-grounds.png"
+ }
+}

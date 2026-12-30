@@ -1,0 +1,68 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "k",
+  "kind": "keys",
+  "cell": 4.506,
+  "drawings": {
+    "k1": {
+      "file": "k1.png",
+      "cell": 4.529,
+      "fits": 0.957,
+      "bulk": 0.992,
+      "up": 0
+    },
+    "k2": {
+      "file": "k2.png",
+      "cell": 4.439,
+      "fits": 0.904,
+      "bulk": 1.007,
+      "up": 0
+    },
+    "k3": {
+      "file": "k3.png",
+      "cell": 4.506,
+      "fits": 0.819,
+      "bulk": 0.986,
+      "up": 2
+    },
+    "k4": {
+      "file": "k4.png",
+      "cell": 4.506,
+      "fits": 0.866,
+      "bulk": 1.051,
+      "up": 0
+    },
+    "k5": {
+      "file": "k5.png",
+      "cell": 4.529,
+      "fits": 0.937,
+      "bulk": 1.034,
+      "up": 22
+    },
+    "k6": {
+      "file": "k6.png",
+      "cell": 4.461,
+      "fits": 0.957,
+      "bulk": 0.993,
+      "up": 22
+    }
+  },
+  "painting": {
+    "path": "gen-k/generated.jpg",
+    "sha256": "76d7aaeaf95e395e1d96b0005b6ce18b41d06e460a72935b2ca0afcd2db06fbe",
+    "bytes": 675272
+  },
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

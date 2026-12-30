@@ -1,0 +1,204 @@
+{
+  "schema": "generate2dsprite.painted_motion_ask.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "s",
+  "kind": "swap",
+  "key": "magenta",
+  "size": [
+    1536,
+    1024
+  ],
+  "references": [
+    "1-half.png",
+    "2-sprite.png"
+  ],
+  "marks": {
+    "right leg": "lime",
+    "left leg": "violet"
+  },
+  "dyes": {
+    "right leg": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          149,
+          97,
+          66
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          89,
+          54,
+          43
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          62,
+          36,
+          32
+        ]
+      ]
+    ],
+    "left leg": [
+      [
+        [
+          217,
+          166,
+          255
+        ],
+        [
+          149,
+          97,
+          66
+        ]
+      ],
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          89,
+          54,
+          43
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ],
+      [
+        [
+          74,
+          21,
+          128
+        ],
+        [
+          62,
+          36,
+          32
+        ]
+      ]
+    ]
+  },
+  "cell": 4,
+  "places": [
+    {
+      "name": "s1",
+      "of": "a1",
+      "origin": [
+        78,
+        177
+      ],
+      "box": [
+        -40,
+        36,
+        0,
+        94
+      ],
+      "link": "a1",
+      "at": -40
+    },
+    {
+      "name": "s2",
+      "of": "a2",
+      "origin": [
+        192,
+        177
+      ],
+      "box": [
+        -40,
+        36,
+        0,
+        93
+      ],
+      "link": "a2",
+      "at": -40
+    },
+    {
+      "name": "s3",
+      "of": "a3",
+      "origin": [
+        307,
+        177
+      ],
+      "box": [
+        -41,
+        36,
+        0,
+        98
+      ],
+      "link": "a3",
+      "at": -41
+    }
+  ],
+  "next": "generate2dmedia/scripts/route_media.py image --prompt-file <this folder>/prompt.txt --reference <this folder>/1-half.png --reference <this folder>/2-sprite.png --size 1536x1024 --out-dir NEW, then painted_motion.py read --plan <the plan> --ask <this folder> --painting NEW/generated.png --output-dir <beside the plan>/s",
+  "qa": {
+    "status": "pass",
+    "warnings": []
+  }
+}

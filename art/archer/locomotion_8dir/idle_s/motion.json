@@ -1,0 +1,48 @@
+{
+ "schema": "video2dsprite.pixel_motion.v1",
+ "tool": {
+  "name": "pixel_motion",
+  "version": "1.1.3"
+ },
+ "name": "archer_idle_s",
+ "frames": null,
+ "picked": {
+  "mode": "breath",
+  "rowTakenOut": 69,
+  "cost": 6,
+  "cellsThatChange": 2077
+ },
+ "videoFrames": [],
+ "flipped": false,
+ "trimmedTo": null,
+ "madeFrom": {
+  "sprite": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/view-s/archer_s.png",
+  "sha256": "7e106cded13924be6989cd1fcd60612cfa2d0af175a45c8bc02f664d51029de9"
+ },
+ "durationsMs": [
+  620,
+  520
+ ],
+ "totalMs": 1140,
+ "loopPolicy": "cycle",
+ "events": [],
+ "frameSize": [
+  78,
+  96
+ ],
+ "anchor": [
+  36.5,
+  95.0
+ ],
+ "strip": "strip.png",
+ "differenceToNext": [
+  2077,
+  2077
+ ],
+ "package": {
+  "path": "package",
+  "manifest": "package/animation.json",
+  "qa": "needs-visual-review",
+  "residueOverridden": false
+ }
+}

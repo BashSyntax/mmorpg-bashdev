@@ -1,0 +1,53 @@
+{
+  "sprite": "../../views_8dir/view-e/archer_e.png",
+  "key": "magenta",
+  "who": "a young male Gale-Clockwork Falconer archer in compact 32-bit HD-2D JRPG proportions (about 2.8 to 3 heads tall) seen in pure right side profile: tousled champagne-blonde hair (no hood), antique brass aviator goggles with a bright pale-turquoise lens on his forehead and dark brown leather strap wrapping around the side of his head, asymmetrical deep royal navy-indigo one-shoulder capelet with antique gold trim trailing behind him to the left, warm-ivory tunic with dark brown leather strap and belt, crimson-trimmed dark leather hip quiver packed with pale-fletched arrows at his near hip, dark brown leather gloves, dark brown trousers and cuffed leather boots, holding an ornate brass-and-ivory mechanical recurve bow with a glowing pale-turquoise ether gear near the grip ahead in his far left hand, and a compact antique-brass-and-bronze clockwork falcon with a glowing turquoise eye perched on his far leather forearm",
+  "view": "pure side profile in a slightly elevated 3/4 slanted top-down JRPG camera (about 35 degrees), facing straight RIGHT",
+  "limbs": "two arms (the far left arm holds the brass-and-ivory mechanical recurve bow low and steady ahead to the right with the compact brass clockwork falcon perched tightly on the forearm; the near right dark-brown-gloved arm swings subtly in rhythm beside his crimson-trimmed hip quiver) and two sturdy legs from hip to cuffed boot sole: the near right leg (LIME, drawn in front of the body) and the far left leg (VIOLET, drawn behind the near leg)",
+  "keep": "compact 32-bit JRPG proportions about 2.8 to 3 heads tall with short sturdy legs (do NOT stretch or lengthen the legs), pure side-right profile face and goggle strap looking straight RIGHT, the ornate brass-and-ivory mechanical recurve bow keeps its exact length (about two heads tall from upper tip to lower tip) with its glowing pale-turquoise ether gear near the grip held steady low-forward ahead, one compact brass clockwork falcon perched tightly on his far forearm, champagne-blonde tousled hair with brass turquoise-lensed goggles (no hood), deep royal navy-indigo gold-trimmed capelet streaming behind to the LEFT, crimson-trimmed hip quiver with pale-fletched arrows at his near hip",
+  "measure": [10, 0, 41, 31],
+  "marks": {
+    "near right leg": {
+      "area": [[23, 63], [31, 63], [31, 95], [18, 95], [18, 76], [23, 72]],
+      "colors": ["#59362b", "#4a2d27", "#734934", "#683c2c", "#3e2420", "#351d1c", "#835139", "#956142"],
+      "signal": "lime"
+    },
+    "far left leg": {
+      "area": [[32, 62], [38, 62], [40, 91], [32, 91]],
+      "colors": ["#59362b", "#4a2d27", "#734934", "#683c2c", "#3e2420", "#351d1c", "#835139", "#956142"],
+      "signal": "violet"
+    }
+  },
+  "moves": {
+    "walk_e": {
+      "what": "one agile forward-leaning JRPG run stride straight to the RIGHT in pure side profile (first half of a two-step run cycle, before the legs exchange places)",
+      "loop": true,
+      "legs": ["far left leg", "near right leg"],
+      "beat": 4,
+      "ticks": [3, 6],
+      "room": [108, 108],
+      "order": "a1 a2 a3 s1 s2 s3",
+      "events": {
+        "step_r": "a1",
+        "step_l": "s1"
+      },
+      "keys": [
+        "CONTACT / LANDING: leaning slightly forward into an agile sprint straight to the RIGHT in pure side profile with hips medium-low, {near right leg} (whole thigh, knee, calf and cuffed boot) reaches far FORWARD ahead of his hips with its cuffed boot planting firmly flat on the ground line, while {far left leg} (whole thigh, knee, calf and cuffed boot) stretches BACKWARD behind his hips with its knee bent and cuffed boot lifted cleanly off the ground in the air; his far left arm holds the brass-and-ivory mechanical recurve bow low and steady ahead to the right with the compact brass clockwork falcon crouched tightly on his forearm, his near right dark-brown-gloved arm swings back past his crimson-trimmed hip quiver, his tousled champagne-blonde hair and navy-indigo gold-trimmed capelet stream dynamically back to the LEFT, head in crisp profile looking straight RIGHT",
+        "DOWN / PASSING: lowest energetic bounce beat of the run (torso and head dipping 2 to 3 dots lower, leaning briskly forward RIGHT in side profile), {near right leg} (whole thigh, knee, calf and cuffed boot) stands planted firmly flat on the ground line directly beneath his hips supporting his full weight, while {far left leg} (whole thigh, knee, calf and cuffed boot) bends its knee sharply and drives forward past the standing leg with its cuffed boot lifted cleanly well off the ground in mid-air; his far left arm holds the mechanical recurve bow steady ahead with the compact brass clockwork falcon perched tightly on his forearm, his near right leather-gloved arm passes down beside his crimson hip quiver, his navy-indigo gold-trimmed capelet billows swiftly back to the LEFT, head in crisp profile looking straight RIGHT",
+        "PUSH-OFF / DRIVE: highest springing drive beat of the run (torso rising slightly as he drives forward RIGHT in side profile), {near right leg} (whole thigh, knee, calf and cuffed boot) extends straight and diagonally BACKWARD behind his hips pushing off powerfully from the toe and ball of its boot still planted on the ground line, while {far left leg} (whole thigh, knee, calf and cuffed boot) drives its thigh high and reaches its shin and cuffed boot far FORWARD ahead of his hips clearly lifted off the ground in the air ready to land next; his far left arm holds the mechanical recurve bow steady ahead with the compact brass clockwork falcon perched tightly on his forearm, his near right leather-gloved arm pumps slightly forward near his waist, his navy-indigo gold-trimmed capelet whips briskly back to the LEFT, head in crisp profile looking straight RIGHT"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "walk_e"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "s": {
+      "swap": ["a1", "a2", "a3"],
+      "say": "{near right leg} and {far left leg} exchange places completely from hip to cuffed boot sole"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the attached image.
+
+One image is attached: on its left half stands a pixel-art game sprite on a flat magenta (#FF00FF) background, shown enlarged. Every square of 9 px in it is one pixel of the sprite. The right half is empty.
+
+Reproduce the attached image: the same figure on the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty right half, add a SECOND figure: the SAME character turned to a true side view, a profile, facing the viewer's right, standing upright: we see its right side.
+
+The second figure is drawn by the same pixel artist on the same pixel grid, with pixels exactly as large as the first figure's. It is exactly as tall as the first figure: its highest point and the soles of its feet are on the same two horizontal lines as the first figure's. It has the same head size, the same body and legs, the same colours, the same kind of outline and the same kind of shading. It is not taller, not thinner and not more detailed than the first figure.
+
+In this view: Slightly elevated 3/4 slanted top-down JRPG camera (about 35 degrees), clean pure side profile facing straight to the viewer's right. Tousled champagne-blonde hair in crisp side profile (NO hood), antique brass aviator goggles with a bright pale-turquoise lens on his forehead and dark brown leather goggle strap wrapping back around the side of his head, sharp determined profile eye looking straight right. Asymmetrical deep royal navy-indigo gold-trimmed one-shoulder capelet draped over his near right shoulder and trailing neatly to the viewer's left behind him; warm-ivory tunic with leather strap and waist belt in side profile; crimson-trimmed dark leather hip quiver packed with pale-fletched arrows hanging clearly at his near hip beside his near dark-brown gloved right hand. His far left arm reaches forward to the viewer's right gripping the ornate brass-and-ivory mechanical recurve bow upright ahead of him (showing its glowing pale-turquoise ether gear cleanly near the grip) with the tiny antique-brass clockwork falcon perched neatly on his extended forearm just behind the bow hand. Both dark brown cuffed leather boots planted in a compact balanced side stance on the exact same horizontal ground line as the first figure.
+
+The two figures stand well apart and do not touch. The background stays the same flat pure magenta (#FF00FF) everywhere, with no shadow, no floor, no text and nothing else in the picture.

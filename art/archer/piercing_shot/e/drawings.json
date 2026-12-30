@@ -1,0 +1,153 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "e",
+  "kind": "between",
+  "marks": {
+    "near right draw hand": "lime",
+    "far left bow hand": "violet"
+  },
+  "dyes": {
+    "near right draw hand": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          238,
+          193,
+          140
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          104,
+          60,
+          44
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ]
+    ],
+    "far left bow hand": [
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          247,
+          209,
+          158
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          194,
+          101,
+          80
+        ]
+      ]
+    ]
+  },
+  "painting": {
+    "path": "gen-e/generated.jpg",
+    "sha256": "27173eeaecb8042669c012246558dffd1eac46b8d919d1f509b3b1c4994875de",
+    "bytes": 1137456
+  },
+  "squares": {
+    "asked": 8,
+    "painted": [
+      8.053,
+      8.001
+    ]
+  },
+  "drawings": {
+    "e1": {
+      "file": "e1.png",
+      "unrest": 11.4,
+      "off": 0.02,
+      "link": "a4",
+      "dx": 3,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        87,
+        95
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

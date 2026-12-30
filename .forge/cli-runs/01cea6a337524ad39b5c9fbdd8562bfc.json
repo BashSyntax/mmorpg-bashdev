@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 2,
+  "provider": "openai",
+  "kind": "image",
+  "route": "codex-cli",
+  "requestedModel": "codex-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "ed726e58ed77eb322a0e44f8ce598a9e7e2ef606dd45af400ddef14e5ff8e0f9",
+  "references": [
+    {
+      "sha256": "67220686dc2be14683d87fb8bb4081ed46ee841ede5a8b3976e645811ae8cf12",
+      "bytes": 33246
+    },
+    {
+      "sha256": "5fc1eb17b7099fe5a79c92944634cb9bf4cf9475545d4402044b92a4af21156e",
+      "bytes": 14973
+    }
+  ],
+  "fingerprint": "5db55bd3b9c0776b2d641003d693c3af32702210b70fb4aff65ced5c9f2890c5",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "openai",
+    "model": "codex-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "codex-cli",
+    "quota": true,
+    "account": "the user's own Codex sign-in (ChatGPT)",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "failed",
+  "outputDir": "../../art/archer/locomotion_8dir/walk_nw/gen-s",
+  "receipt": {
+    "startedAt": "2026-12-29T15:32:21.047Z",
+    "submittedAt": "2026-12-29T15:32:21.048Z",
+    "completedAt": "2026-12-29T15:32:25.363Z",
+    "wallMs": 4316,
+    "providerMs": 4311,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.3",
+    "outcomeCode": "RATE_LIMIT"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "b1d6ff80fcff45f5a38e39ebb0866702",
+    "status": "failed"
+  },
+  "cliRun": {
+    "tool": "codex",
+    "runId": "01cea6a337524ad39b5c9fbdd8562bfc",
+    "cwd": "<tmp>/forge-cli-01cea6a33752-4118eaae",
+    "startedAt": "2026-12-29T15:32:21.047Z",
+    "version": "0.180.0",
+    "versionText": "codex-cli 0.180.0",
+    "recipe": "codex-exec-imagegen/1",
+    "home": "CODEX_HOME",
+    "verifiedBefore": false,
+    "threadId": "01a2c26e-590f-7d83-9be1-2f218e8b8b44"
+  },
+  "error": {
+    "code": "RATE_LIMIT",
+    "message": "the Codex CLI reports a quota or rate limit, or that nothing is free right now"
+  },
+  "errorType": "CliMediaError"
+}

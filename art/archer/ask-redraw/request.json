@@ -1,0 +1,50 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "redraw",
+ "key": "green",
+ "cell": 8,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  2,
+  45
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "9c5a22d917ce360c1390a2b35ce1289ccfe7a4466e793325f351723b5687ff72",
+  "size": [
+   61,
+   79
+  ]
+ },
+ "references": [
+  "reference.png",
+  "design.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --reference design.png --size 1536x1024 --out-dir <take>; then pixel_look.py redraw --image <take>/generated.png --request <this folder>",
+ "subject": "young male Gale-Clockwork Falconer archer in compact 32-bit JRPG proportions with tousled champagne-blonde hair, antique brass goggles with pale-turquoise lenses on his forehead (no hood), asymmetrical deep royal navy-indigo one-shoulder capelet with gold trim, warm-ivory tunic with dark leather cross-straps, crimson-trimmed hip quiver, dark leather gloves and boots, ornate brass-and-ivory mechanical recurve bow with a glowing pale-turquoise ether gear near the grip in his forward left hand, and a tiny brass-and-bronze clockwork falcon perched on his forward forearm",
+ "sameHeight": true,
+ "ruler": {
+  "finish": "pixel",
+  "colors": 24,
+  "size": [
+   61,
+   79
+  ],
+  "colours": 21,
+  "targetHeight": 80,
+  "heightAsked": 80,
+  "heightMade": 79,
+  "lowered": []
+ },
+ "line": "#311818",
+ "design": {
+  "path": "/Users/bash/game-dev/mmorpg/art/archer/master",
+  "sha256": "9bca7516a1f82b5a5f4248ea848d8810d9a0689245a5e281a40bc5cd3bd92f50"
+ },
+ "outline": "rule"
+}

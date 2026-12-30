@@ -1,0 +1,102 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "art/archer/pixel-sprite/archer.png",
+ "masterHeight": 95,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "art/archer/piercing_shot/set-piercing_gale_gear_shot-final",
+   "kind": "set",
+   "drawings": 10,
+   "heights": [
+    96,
+    95,
+    90,
+    90,
+    86,
+    90,
+    90,
+    95,
+    95,
+    96
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/archer/combat_8dir/shot_s/set-shot_s",
+   "kind": "set",
+   "drawings": 10,
+   "heights": [
+    94,
+    94,
+    94,
+    92,
+    91,
+    92,
+    94,
+    94,
+    94,
+    94
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "art/archer/combat_8dir/shot_e/set-shot_e",
+   "kind": "set",
+   "drawings": 10,
+   "heights": [
+    96,
+    97,
+    88,
+    98,
+    97,
+    97,
+    93,
+    88,
+    84,
+    96
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/archer/combat_8dir/shot_nw/set-shot_nw",
+   "kind": "set",
+   "drawings": 10,
+   "heights": [
+    94,
+    94,
+    93,
+    92,
+    104,
+    101,
+    102,
+    105,
+    95,
+    94
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "art/archer/combat_8dir/shot_n/set-shot_n",
+   "kind": "set",
+   "drawings": 10,
+   "heights": [
+    94,
+    108,
+    108,
+    117,
+    119,
+    130,
+    108,
+    108,
+    95,
+    94
+   ],
+   "firstDiffersBy": -1
+  }
+ ],
+ "firstDrawingDiffers": [],
+ "verdict": "same",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

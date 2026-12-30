@@ -1,0 +1,135 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "archer_s",
+ "size": [
+  76,
+  94
+ ],
+ "cells": 3581,
+ "colours": 44,
+ "palette": [
+  "#28150c",
+  "#2c2843",
+  "#351d1c",
+  "#353151",
+  "#3c375a",
+  "#3e2420",
+  "#464564",
+  "#4a2d27",
+  "#4e4e71",
+  "#59362b",
+  "#5c5e7b",
+  "#6486aa",
+  "#667d95",
+  "#683c2c",
+  "#6c8c8b",
+  "#734934",
+  "#76655a",
+  "#7f7a7a",
+  "#835139",
+  "#883838",
+  "#956142",
+  "#9accc4",
+  "#a23739",
+  "#a26f4b",
+  "#a53736",
+  "#a78e76",
+  "#aa5244",
+  "#b68259",
+  "#b79c84",
+  "#bcbdbd",
+  "#c26550",
+  "#c69365",
+  "#c6dfcf",
+  "#c8af97",
+  "#d1a06b",
+  "#daac75",
+  "#dcc6aa",
+  "#e09676",
+  "#eec18c",
+  "#f2e4c4",
+  "#f6ead2",
+  "#f7a880",
+  "#f7d19e",
+  "#f8a781"
+ ],
+ "feet": {
+  "middle": 35.0,
+  "row": 93
+ },
+ "anchor": [
+  35.5,
+  94
+ ],
+ "view": "front",
+ "lattice": {
+  "cell": 14.888,
+  "offset": [
+   -7.19,
+   0.8
+  ],
+  "equal": 3511,
+  "cells": 3523,
+  "share": 0.9966
+ },
+ "rulerEqualShare": 0.9966,
+ "heightRows": 94,
+ "masterHeightRows": 95,
+ "solesBelowMasters": -1.97,
+ "ownLattice": {
+  "shift": [
+   4.5,
+   0.5
+  ],
+  "flat": 9644,
+  "flatUnshifted": 8131,
+  "cells": 9944
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 4,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 8,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 6,
+  "bareCells": 5,
+  "lineCellsAdded": 5,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/gen-s/generated.jpg",
+  "sha256": "f1497ae6c73d62d78631cfe9ed364438be7dffa0a91a254cd3bc8ca2ae893876"
+ },
+ "files": {
+  "sprite": "archer_s.png",
+  "how": "archer_s-how.png",
+  "review": "archer_s-review.png",
+  "grounds": "archer_s-grounds.png"
+ }
+}

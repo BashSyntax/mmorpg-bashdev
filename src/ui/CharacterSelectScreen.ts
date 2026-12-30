@@ -222,12 +222,13 @@ export class CharacterSelectScreen {
   }
 
   /**
-   * Draw uniform front-facing (Row 0 South) animated idle frames for all 6 classes.
-   * Dynamically respects each sheet's exact `cols`, `frameWidth`, and `frameHeight` so
-   * wide-frame sheets (e.g. Archer 286×186) render with zero flickering or clipping.
+   * Draw uniform animated idle frames for all 6 classes.
+   * Respects each sheet's exact `cols`, variable `frameDurationsMs` (for ASF breath loops),
+   * and tight `contentBounds` (for padded flip-strip cells) so every class renders at matching scale.
    */
   private drawAnimatedSprites(): void {
     const baseTick = Math.floor(this.animTime * 4.8);
+    const timeMs = this.animTime * 1000;
 
     for (const role of CLASSES) {
       const canvas = this.previewCanvases.get(role);
@@ -241,15 +242,34 @@ export class CharacterSelectScreen {
       if (!img) continue;
 
       const cols = Math.max(1, atlas.cols);
-      const col = baseTick % cols;
+      let col = baseTick % cols;
+      const durs = atlas.frameDurationsMs;
+      if (durs && durs.length === cols) {
+        let total = 0;
+        for (let i = 0; i < durs.length; i++) total += Math.max(16, durs[i]);
+        let rem = total > 0 ? timeMs % total : 0;
+        col = 0;
+        for (let i = 0; i < durs.length; i++) {
+          const d = Math.max(16, durs[i]);
+          if (rem < d) {
+            col = i;
+            break;
+          }
+          rem -= d;
+        }
+      }
+
       const fw = atlas.frameWidth;
       const fh = atlas.frameHeight;
-      const sx = Math.round(col * fw);
-      const sy = 0; // Row 0 South (front-facing)
+      const bounds = atlas.contentBounds;
+      const sx = Math.round(col * fw + (bounds ? bounds[0] : 0));
+      const sy = bounds ? bounds[1] : 0; // Row 0 South (or 1-row flip-strip)
+      const sw = Math.round(bounds ? bounds[2] : fw);
+      const sh = Math.round(bounds ? bounds[3] : fh);
 
       const maxH = canvas.height - 8;
       const maxW = canvas.width - 4;
-      const aspect = fw / Math.max(1, fh);
+      const aspect = sw / Math.max(1, sh);
       let destH = maxH;
       let destW = Math.round(destH * aspect);
       if (destW > maxW) {
@@ -260,7 +280,7 @@ export class CharacterSelectScreen {
       const dy = Math.round(canvas.height - destH - 4);
 
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, sx, sy, Math.round(fw), Math.round(fh), dx, dy, destW, destH);
+      ctx.drawImage(img, sx, sy, sw, sh, dx, dy, destW, destH);
     }
   }
 }

@@ -1,0 +1,88 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "a",
+  "kind": "fit",
+  "marks": {},
+  "dyes": {},
+  "painting": {
+    "path": "ask-a/1-rough.png",
+    "sha256": "8db055acc396d721fae84480a454516641aae1e9a6a6820222ce30055533449a",
+    "bytes": 35863
+  },
+  "squares": {
+    "asked": 4,
+    "painted": [
+      4.005,
+      4.016
+    ]
+  },
+  "drawings": {
+    "a1": {
+      "file": "a1.png",
+      "unrest": 0.0,
+      "off": 0.0,
+      "against": [
+        0,
+        0
+      ],
+      "link": null,
+      "dx": -44,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        79,
+        110
+      ]
+    },
+    "a2": {
+      "file": "a2.png",
+      "unrest": 0.0,
+      "off": 0.0,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a1",
+      "dx": -9,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        93,
+        117
+      ]
+    },
+    "a3": {
+      "file": "a3.png",
+      "unrest": 0.0,
+      "off": 0.0,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a2",
+      "dx": -3,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        93,
+        119
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

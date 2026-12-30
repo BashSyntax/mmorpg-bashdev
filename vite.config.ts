@@ -70,27 +70,38 @@ function environmentManifestPlugin(): Plugin {
   };
 }
 
-function scanSpritePngs(publicDir: string): Record<string, string[]> {
+function scanSpriteManifest(publicDir: string): {
+  folders: Record<string, string[]>;
+  clipManifests: Record<string, string>;
+} {
   const spritesRoot = path.join(publicDir, 'sprites');
   const folders: Record<string, string[]> = {};
-  if (!fs.existsSync(spritesRoot)) return folders;
+  const clipManifests: Record<string, string> = {};
+  if (!fs.existsSync(spritesRoot)) return { folders, clipManifests };
 
   for (const entry of fs.readdirSync(spritesRoot, { withFileTypes: true })) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const dir = path.join(spritesRoot, entry.name);
-    const pngs = fs
-      .readdirSync(dir)
+    const entries = fs.readdirSync(dir);
+    const pngs = entries
       .filter((f) => f.toLowerCase().endsWith('.png') && !f.endsWith('.tmp.png'))
       .sort();
     folders[entry.name] = pngs;
+
+    const preferredClipJson = `${entry.name}_clips.json`;
+    if (entries.includes(preferredClipJson)) {
+      clipManifests[entry.name] = preferredClipJson;
+    } else if (entries.includes('clips.json')) {
+      clipManifests[entry.name] = 'clips.json';
+    }
   }
-  return folders;
+  return { folders, clipManifests };
 }
 
 /**
  * Dynamically serves `/sprites/manifest.json` during `vite dev` (scanning `public/sprites/<folder>/`
- * live on every request so newly added NPC/Monster PNGs appear immediately on reload with zero 404 errors)
- * and emits `dist/sprites/manifest.json` during `vite build`.
+ * live on every request so newly added NPC/Monster PNGs and clip manifests appear immediately on
+ * reload with zero 404 errors) and emits `dist/sprites/manifest.json` during `vite build`.
  */
 function spriteManifestPlugin(): Plugin {
   let publicDir = path.resolve(process.cwd(), 'public');
@@ -101,18 +112,18 @@ function spriteManifestPlugin(): Plugin {
     },
     configureServer(server) {
       server.middlewares.use('/sprites/manifest.json', (_req, res) => {
-        const folders = scanSpritePngs(publicDir);
+        const manifest = scanSpriteManifest(publicDir);
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
-        res.end(JSON.stringify({ folders }));
+        res.end(JSON.stringify(manifest));
       });
     },
     generateBundle() {
-      const folders = scanSpritePngs(publicDir);
+      const manifest = scanSpriteManifest(publicDir);
       this.emitFile({
         type: 'asset',
         fileName: 'sprites/manifest.json',
-        source: JSON.stringify({ folders }, null, 2),
+        source: JSON.stringify(manifest, null, 2),
       });
     },
   };

@@ -1,0 +1,155 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "master",
+ "name": "archer",
+ "size": [
+  75,
+  96
+ ],
+ "cells": 3523,
+ "colours": 40,
+ "palette": [
+  "#28150c",
+  "#2c2843",
+  "#351d1c",
+  "#353151",
+  "#3c375a",
+  "#3e2420",
+  "#464564",
+  "#4a2d27",
+  "#4e4e71",
+  "#59362b",
+  "#5c5e7b",
+  "#609d92",
+  "#625a52",
+  "#62949a",
+  "#683c2c",
+  "#6c8c8b",
+  "#734934",
+  "#76655a",
+  "#835139",
+  "#86bab8",
+  "#883838",
+  "#956142",
+  "#9accc4",
+  "#a26f4b",
+  "#a78e76",
+  "#aa5244",
+  "#b68259",
+  "#b79c84",
+  "#c26550",
+  "#c69365",
+  "#c6dfcf",
+  "#c8af97",
+  "#d1a06b",
+  "#daac75",
+  "#dcc6aa",
+  "#e09676",
+  "#eec18c",
+  "#f2e4c4",
+  "#f6ead2",
+  "#f7d19e"
+ ],
+ "feet": {
+  "middle": 22.5,
+  "row": 95
+ },
+ "anchor": [
+  23.0,
+  96
+ ],
+ "key": "magenta",
+ "howZoom": 10,
+ "read": {
+  "method": "redrawn beside its ruler",
+  "cellPx": [
+   6.5,
+   6.5
+  ],
+  "lattice": {
+   "cell": 6.5,
+   "offset": [
+    0.0,
+    0.0
+   ],
+   "equal": 3371,
+   "cells": 3413,
+   "share": 0.9877
+  },
+  "ownLattice": {
+   "shift": [
+    0.0,
+    0.0
+   ],
+   "flat": 13953,
+   "flatUnshifted": 13953,
+   "cells": 14592
+  },
+  "key": [
+   255,
+   2,
+   253
+  ],
+  "edge": {
+   "keyMixed": {
+    "removed": 0,
+    "darkened": 0
+   },
+   "keyTinted": 2,
+   "keyNear": 0,
+   "keyHoles": 0,
+   "keyInked": 2,
+   "keySpill": {
+    "removed": 0,
+    "recoloured": 0
+   },
+   "islandCells": 0
+  },
+  "outline": {
+   "line": [
+    40,
+    21,
+    12
+   ],
+   "specks": 1,
+   "bareCells": 97,
+   "lineCellsAdded": 115,
+   "closed": true,
+   "offset": [
+    0,
+    1
+   ],
+   "mode": "rule"
+  }
+ },
+ "rulerEqualShare": 0.9877,
+ "heightRows": 95,
+ "masterHeightRows": 94,
+ "solesBelowMasters": 0.0,
+ "warnings": [],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/archer/redraw-96-take/generated.png",
+  "sha256": "d3d5e8cc5e211ccacb38e06f29d384f534e452e65ac42e24ac9527c475948776"
+ },
+ "files": {
+  "sprite": "archer.png",
+  "how": "archer-how.png",
+  "review": "archer-review.png",
+  "grounds": "archer-grounds.png"
+ },
+ "note": "Redrawn beside its ruler, which was made from the approved design at the planned height: one pixel of this sprite is one pixel of the game. Look at the review picture and at the sprite's edge on every ground before anything is made from it.",
+ "ruler": {
+  "finish": "hibit",
+  "colors": 32,
+  "size": [
+   74,
+   95
+  ],
+  "colours": 33,
+  "targetHeight": 96,
+  "heightAsked": 96,
+  "heightMade": 95,
+  "lowered": []
+ }
+}

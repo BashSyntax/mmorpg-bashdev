@@ -1,0 +1,27 @@
+{
+  "schema": "generate2dsprite.key_poses_design.v1",
+  "tool": {
+    "name": "key_poses",
+    "version": "1.1.3"
+  },
+  "painting": {
+    "path": "golem_monolith/generated.jpg",
+    "sha256": "3b032dc65866f755b571b4ef4fe66211aa608380c9d726122604fa7e70c7b764",
+    "bytes": 667005
+  },
+  "sprite": "sprite.png",
+  "size": [
+    185,
+    210
+  ],
+  "cellPx": 4.795,
+  "colors": 40,
+  "key": "magenta",
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That the face, hands and small parts read at this size: look at look.png (left the painting, right the sprite) and at the sprite at the game's own size."
+    ]
+  }
+}

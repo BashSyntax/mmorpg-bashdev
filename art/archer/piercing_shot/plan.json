@@ -1,0 +1,80 @@
+{
+  "sprite": "../pixel-sprite/archer.png",
+  "key": "magenta",
+  "loose": true,
+  "who": "a young male Gale-Clockwork Falconer archer in compact 32-bit HD-2D JRPG proportions (about 2.8 to 3 heads tall) with tousled champagne-blonde hair, antique brass aviator goggles with pale-turquoise lenses on his forehead (no hood), asymmetrical deep royal navy-indigo one-shoulder capelet with antique gold trim, warm-ivory tunic with dark brown leather cross-chest straps and brass buckle, crimson-trimmed leather hip quiver with pale-fletched arrows, dark brown trousers and cuffed leather boots, holding an ornate brass-and-ivory mechanical recurve bow with a glowing pale-turquoise ether gear near the grip, and a tiny antique-brass-and-bronze clockwork falcon with a glowing turquoise eye perched on his forward leather forearm",
+  "view": "3/4 slanted top-down JRPG view (slightly elevated camera angled down about 35 degrees), clearly facing RIGHT",
+  "limbs": "two arms (the forward left arm wears a dark brown leather falconer's bracer with the tiny brass clockwork falcon perched on the forearm and grips the mechanical recurve bow; the near right arm wears a dark brown leather gauntlet and draws and releases the bowstring) and two sturdy legs in dark brown trousers and cuffed boots (rear left-side leg on viewer's left, forward right-side leg on viewer's right)",
+  "keep": "compact 32-bit JRPG proportions about 2.8 to 3 heads tall with short sturdy legs (do NOT stretch or lengthen the legs), the ornate brass-and-ivory mechanical recurve bow keeps its exact length (about two heads tall from upper tip to lower tip) with the pale-turquoise ether gear mounted cleanly near the grip, one tiny brass clockwork falcon perched on the forward leather forearm, champagne-blonde tousled hair with brass turquoise-lensed goggles on forehead, no hood, asymmetrical navy-indigo gold-trimmed one-shoulder capelet, warm-ivory tunic with leather cross-straps, crimson-trimmed hip quiver with arrows",
+  "measure": [19, 1, 51, 31],
+  "marks": {
+    "near right draw hand": {
+      "area": [17, 58, 24, 67],
+      "without": ["#2c2843", "#883838", "#aa5244"],
+      "signal": "lime"
+    },
+    "far left bow hand": {
+      "area": [61, 45, 66, 52],
+      "colors": ["#f7d19e", "#e09676", "#c26550", "#eec18c"],
+      "hand": "a bare hand gripping the ornate brass-and-ivory mechanical recurve bow handle tightly with fingers curled around the grip",
+      "signal": "violet"
+    }
+  },
+  "moves": {
+    "piercing_gale_gear_shot": {
+      "what": "one Piercing Gale-Gear Shot bow attack aimed to the RIGHT: raising the mechanical recurve bow, pulling back a glowing pale-turquoise-and-gold energy arrow while the ether gear spins, releasing a crisp turquoise-gold arrow burst, and returning cleanly to idle stance",
+      "room": [112, 112],
+      "keys": [
+        "RAISE BOW AND NOCK AT GEAR: standing nearly upright with boots still close to his idle stance on the ground line, his forward left arm lifts {far left bow hand} and the brass-and-ivory mechanical recurve bow halfway up to chest height tilted slightly diagonally forward-up (the tiny brass clockwork falcon crouches steadily on his rising leather forearm), while his near right arm reaches FORWARD across his chest so {near right draw hand} touches the bowstring right beside the glowing pale-turquoise ether gear to conjure a small bright turquoise-gold arrow spark (bowstring NOT pulled back yet, NO long drawn arrow yet), head and gaze locked RIGHT, navy capelet shifting gently behind him",
+        "HALF-DRAW AND ETHER GEAR SPIN: widening his stance and shifting his hips slightly back onto his planted rear boot with knees bent, his forward left arm extends straight RIGHT holding {far left bow hand} on the raised mechanical recurve bow as the pale-turquoise ether gear near the grip spins brightly with crisp golden-turquoise glow, while his near right arm bends its elbow out to the left and pulls {near right draw hand}, the taut bowstring, and a glowing pale-turquoise-and-gold energy arrow HALFWAY back to the center of his chest (distinctly in front of his shoulder, half draw), the tiny clockwork falcon leaning forward on his extended forearm with wings half-spread, navy capelet flaring back to the LEFT",
+        "FULL PEAK DRAW AND OVERCHARGE: coiled deep into maximum archer's lunge with weight loaded back onto his braced rear boot and chest angled three-quarters, his forward left arm locks dead straight RIGHT holding {far left bow hand} on the straining mechanical recurve bow while the pale-turquoise ether gear blazes at full spin with crisp golden-turquoise clockwork spokes, his near right elbow drives high and far back behind his shoulder pulling {near right draw hand} ALL THE WAY back past his cheek at maximum full draw with the long glowing pale-turquoise-and-gold energy arrow nocked across the bow and its sharp glowing golden-turquoise arrowhead jutting cleanly past the bow riser, the tiny clockwork falcon crouching tight on his extended forearm, tousled blonde bangs and navy capelet blown sharply back to the LEFT",
+        "RELEASE AND CRISP ARROW BURST: snapping weight explosively forward over his planted forward boot (rear leg stretched back with heel lifting slightly, mouth open in a focused battle shout), his forward left arm thrusts firmly RIGHT holding {far left bow hand} on the recoiling mechanical recurve bow as the turquoise ether gear flashes bright turquoise-gold and fires a crisp, blazing pale-turquoise-and-gold piercing energy arrow bursting straight forward out of the front of the bow riser with a compact sharp turquoise-gold gale chevron ring right around the bow front, while his near right arm snaps cleanly back past his shoulder with {near right draw hand} flung open behind his cheek, the tiny clockwork falcon flaring its brass wings wide on his forearm, navy capelet whipping dramatically back to the LEFT",
+        "HIGH BOW RECOIL AND FOLLOW-THROUGH: stepping his torso upright from the lunge with both boots settling flat on the ground line, his forward left arm kicks distinctly UPWARD above shoulder height holding {far left bow hand} and the empty mechanical recurve bow tilted upward-right from shot recoil (no arrow remaining, ether gear cooling back to steady pale-turquoise glow), while his near right arm lowers halfway down away from his shoulder with {near right draw hand} held relaxed out at waist-chest height clearly away from his hip quiver, the tiny clockwork falcon half-folding its brass wings down on his high forearm, and his navy capelet still billowing softly back to the LEFT",
+        "RETURN TO IDLE STANCE: standing calm and upright back in his balanced 3/4 JRPG battle-ready idle stance with both boots planted squarely on the ground line, his forward left arm lowered all the way down to front-right waist ready rest holding {far left bow hand} on the ornate brass-and-ivory mechanical recurve bow upright-angled at waist height with its steady glowing pale-turquoise ether gear and the tiny brass clockwork falcon perched calmly with folded wings on his forearm, while his near right arm hangs completely relaxed at his side with {near right draw hand} resting down beside his crimson-trimmed hip quiver and his navy capelet drapes smoothly down behind his rear shoulder"
+      ],
+      "order": "sprite:5 a1:5 d1:3 a2:4 a3:10 a4:8 e1:4 a5:5 a6:5 sprite:5",
+      "events": {
+        "hit": "a4",
+        "release": "a4"
+      }
+    }
+  },
+  "put": {
+    "a5": 14,
+    "a6": -2
+  },
+  "sheets": {
+    "k": {
+      "keys": "piercing_gale_gear_shot"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "d": {
+      "between": [
+        {
+          "from": "a1",
+          "to": "a2",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a1, upright bow-raise) and AFTER (a2, wider half-draw): his forward boot steps halfway out from BEFORE toward AFTER while his rear boot stays planted, his forward left arm and {far left bow hand} lift the mechanical recurve bow halfway up from chest-diagonal toward horizontal shoulder aim as the pale-turquoise ether gear brightens, while his near right arm pulls {near right draw hand} only slightly back from the bow riser (still clearly in front of his chest, NOT as far back as AFTER) drawing a short glowing pale-turquoise-and-gold energy arrow across the bow, the tiny brass clockwork falcon just beginning to lift its wings on his forearm (less spread than AFTER), navy capelet starting to flare back LEFT"
+        }
+      ]
+    },
+    "e": {
+      "between": [
+        {
+          "from": "a4",
+          "to": "a5",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a4, forward lunge release) and AFTER (a5, upright high bow recoil): shifting weight halfway back from his forward lunge toward an upright stance as both boots settle onto the ground line, his forward left arm and {far left bow hand} kick the empty mechanical recurve bow upward halfway toward its high recoil tilt (the arrow burst is completely gone, ether gear cooling back to steady pale-turquoise), while his near right arm sweeps {near right draw hand} downward halfway from behind his cheek down across his mid-chest, the tiny brass clockwork falcon halfway folding its flared brass wings down on his forearm, navy capelet easing halfway down"
+        }
+      ]
+    },
+    "f": {
+      "even": ["a1", "a2"],
+      "say": [
+        "strictly halfway between the first drawing and the third drawing: his forward boot steps halfway out toward the wider stance while his rear boot stays planted, his forward left arm and {far left bow hand} lift the ornate brass-and-ivory mechanical recurve bow halfway up from its low diagonal toward horizontal shoulder aim as the pale-turquoise ether gear glows brighter, while his near right arm pulls {near right draw hand} halfway back in front of the center of his chest (clearly farther back than the first drawing and clearly farther forward than the third drawing) drawing a medium glowing pale-turquoise-and-gold energy arrow, the tiny brass clockwork falcon just beginning to open its wings on his forearm, navy capelet lifting halfway out to the LEFT"
+      ]
+    }
+  }
+}

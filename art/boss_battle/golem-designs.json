@@ -1,0 +1,31 @@
+{
+  "folder": "golem_designs",
+  "manner": {
+    "words": "Crisp dark-tinted outline pixel art: every figure, weathered stone block, carved course, and foliage cluster ends in a continuous one-cell dark espresso-indigo outline, with four hue-shifted flat tones per material (cool slate shadows shifting cleanly to warm cream stone highlights), zero dithering, large calm carved stone faces contrasting with tight mossy root clusters, and crisp dark contours.",
+    "picture": "look/crisp_jrpg_outline/generated.jpg",
+    "without": "lanterns, wooden crates, barrels, banners, torches, iron fences, mushrooms, thatched roofs, wooden bridges, waterfalls, extra bystanders, smoke plumes, text, UI, letters, borders, frames"
+  },
+  "paintings": {
+    "golem_bulwark": {
+      "kind": "figure",
+      "facing": "left",
+      "key": "magenta",
+      "shows": "Ancient Moss-Stone Golem Guardian (hunched wide-shouldered bastion build), an ancient meadow ruin sentinel built of heavy weathered warm-beige and slate-grey carved stone boulders bound together by dark olive root-like moss. Exactly two arms and two thick stepped-stone legs planted solidly in a grounded combat stance, with a low blocky flat-topped stone head tucked between broad sloping shoulders. Three unmistakable silhouette marks: (1) strapped high across its near-side left shoulder (viewer right) is a massive, broad faceted glowing pale-turquoise crystal shoulder-shield bound with moss-covered stone brackets that juts prominently above the shoulder and stands apart cleanly so it can break off; (2) on its leading forward right arm (viewer left) is a colossal, oversized boulder-thick carved mossy stone gauntlet covered in ancient spiral stone engravings and moss roots, made purely of weathered stone with zero crystal anywhere on the arm or fist; (3) recessed dead-center in its broad stone chest is a sealed circular carved dark-slate rune core plate (unlit stone). Its rear left arm below the crystal shield is a sturdy plain mossy stone arm and fist with no crystal.",
+      "shines": "only the bright pale-turquoise faceted crystal surface of the left shoulder-shield and two small pale-turquoise eye slits in the stone face"
+    },
+    "golem_monolith": {
+      "kind": "figure",
+      "facing": "left",
+      "key": "magenta",
+      "shows": "Ancient Moss-Stone Golem Guardian (tall upright crowned monolith build), an ancient temple-archway guardian built of stacked weathered warm-sandstone and cool grey-stone megalith blocks draped with dark olive moss strands. Exactly two arms and two stout carved stone legs standing upright with a narrower stone waist and hanging mossy stone hip plates, topped by a tall notched stone keystone head crest rising cleanly above the shoulders. Three unmistakable silhouette marks: (1) mounted prominently on its near-side left shoulder (viewer right) is a large sweeping twin-pointed glowing pale-turquoise crystal shoulder-shield clamped in carved stone and mossy vine straps that projects sharply upward and outward clear of the head so it can break off cleanly; (2) on its leading forward right arm (viewer left) is a massive squared heavy carved stone gauntlet with angular temple-masonry reliefs and moss cracks, made purely of weathered stone with zero crystal anywhere on the arm or fist; (3) recessed dead-center in its stone breastplate is a sealed hexagonal carved dark-slate rune core plate (unlit stone). Its rear left arm under the crystal shield is a sturdy plain carved stone arm and fist with no crystal.",
+      "shines": "only the bright pale-turquoise crystal shards of the left shoulder-shield and two tiny pale-turquoise eye slits"
+    },
+    "golem_sentinel": {
+      "kind": "figure",
+      "facing": "left",
+      "key": "magenta",
+      "shows": "Ancient Moss-Stone Golem Guardian (broad inverted-triangle juggernaut build), a heavy ancient clearing guardian crafted from chiseled weathered limestone slabs and dark green-olive moss bands, with a compact carved stone mask head framed by a wide mossy stone collar and overhanging stepped stone shoulder ledges. Exactly two arms and two wide-footed carved stone legs planted firmly in a guard stance. Three unmistakable silhouette marks: (1) bolted onto its near-side left shoulder (viewer right) is a wide hexagonal stone-rimmed shoulder-shield holding a large faceted glowing pale-turquoise crystal centerpiece that angles boldly off the shoulder and stands apart cleanly so it can break off; (2) on its leading forward right arm (viewer left) is an enormous cylindrical carved ruin-pillar stone gauntlet etched with bold concentric geometric rings and moss seams, made purely of weathered stone with zero crystal anywhere on the arm or fist; (3) recessed dead-center in its wide chest slab is a sealed carved dark-slate rune core disc (unlit stone). Its rear left arm beneath the shield is a compact plain mossy stone arm and fist with no crystal.",
+      "shines": "only the bright pale-turquoise crystal centerpiece of the left shoulder-shield and two narrow pale-turquoise eye slits"
+    }
+  }
+}

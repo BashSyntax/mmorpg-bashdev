@@ -1,0 +1,16 @@
+Create exactly ONE image of 1536 x 1024 pixels.
+
+One single figure for a game, the whole body in the picture: Ancient Moss-Stone Golem Guardian (tall upright crowned monolith build), an ancient temple-archway guardian built of stacked weathered warm-sandstone and cool grey-stone megalith blocks draped with dark olive moss strands. Exactly two arms and two stout carved stone legs standing upright with a narrower stone waist and hanging mossy stone hip plates, topped by a tall notched stone keystone head crest rising cleanly above the shoulders. Three unmistakable silhouette marks: (1) mounted prominently on its near-side left shoulder (viewer right) is a large sweeping twin-pointed glowing pale-turquoise crystal shoulder-shield clamped in carved stone and mossy vine straps that projects sharply upward and outward clear of the head so it can break off cleanly; (2) on its leading forward right arm (viewer left) is a massive squared heavy carved stone gauntlet with angular temple-masonry reliefs and moss cracks, made purely of weathered stone with zero crystal anywhere on the arm or fist; (3) recessed dead-center in its stone breastplate is a sealed hexagonal carved dark-slate rune core plate (unlit stone). Its rear left arm under the crystal shield is a sturdy plain carved stone arm and fist with no crystal.
+It is seen from the side and a little from the front and faces left. All feet stand on one ground line near the lower edge, with empty space on every side; nothing is cut off. No ground, no shadow, no other figure. Behind it is one flat colour, pure magenta (255, 0, 255).
+
+The light is completely even over the whole picture: no cast shadows, no glow, no reflections, no bright and no dark zones. The game makes the light itself. Only this is light itself and is painted bright, in flat colours: only the bright pale-turquoise crystal shards of the left shoulder-shield and two tiny pale-turquoise eye slits.
+
+Real pixel art: square pixels, all equally big, on ONE regular grid; the whole picture is about 300 of them wide and 200 high (about 5.1 image pixels each). No blur, no noise, no smooth gradients, no half-transparent pixels. Nothing that matters is thinner than two of these pixels.
+
+Manner of drawing: Crisp dark-tinted outline pixel art: every figure, weathered stone block, carved course, and foliage cluster ends in a continuous one-cell dark espresso-indigo outline, with four hue-shifted flat tones per material (cool slate shadows shifting cleanly to warm cream stone highlights), zero dithering, large calm carved stone faces contrasting with tight mossy root clusters, and crisp dark contours.
+
+The attached picture shows a place of the same world: take the manner of drawing and the range of colours from it, not its things and not its light.
+
+Nowhere in the picture: lanterns, wooden crates, barrels, banners, torches, iron fences, mushrooms, thatched roofs, wooden bridges, waterfalls, extra bystanders, smoke plumes, text, UI, letters, borders, frames.
+
+No pink and no violet anywhere in the painting itself. No letters, no writing, no frame.

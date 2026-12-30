@@ -1,0 +1,53 @@
+{
+  "sprite": "../../views_8dir/view-s/archer_s.png",
+  "key": "magenta",
+  "who": "a young male Gale-Clockwork Falconer archer in compact 32-bit HD-2D JRPG proportions (about 2.8 to 3 heads tall) seen straight from the front facing directly toward the viewer: tousled champagne-blonde hair (no hood), antique brass aviator goggles with bright pale-turquoise lenses on his forehead, determined dark blue anime eyes looking straight forward, warm-ivory fitted tunic with dark brown leather cross-chest straps and brass waist buckle, asymmetrical deep royal navy-indigo gold-trimmed one-shoulder capelet draped over his right shoulder (viewer's left) and flaring behind him, crimson-trimmed dark leather hip quiver packed with pale-fletched arrows at his right hip (viewer's left) beside his right dark-brown gloved hand, dark brown trousers and cuffed leather boots, his left arm (viewer's right) wearing a leather falconer's bracer with the tiny brass clockwork falcon perched on his forearm and holding the ornate brass-and-ivory mechanical recurve bow with its glowing pale-turquoise ether gear upright comfortably at his side",
+  "view": "straight front view in a slightly elevated 3/4 slanted top-down JRPG camera (about 35 degrees), facing directly TOWARD the viewer",
+  "limbs": "two arms (his left arm on viewer's right holds the brass-and-ivory mechanical recurve bow upright-angled comfortably at his side with the compact brass clockwork falcon perched tightly on his forearm; his right dark-brown-gloved arm on viewer's left pumps naturally beside his crimson-trimmed hip quiver) and two sturdy legs from hip to cuffed boot sole: his right leg on viewer's left (LIME) and his left leg on viewer's right (VIOLET)",
+  "keep": "compact 32-bit JRPG proportions about 2.8 to 3 heads tall with short sturdy legs (do NOT stretch or lengthen the legs), keep the exact front-facing anime face, determined dark blue eyes, tousled champagne-blonde bangs, and brass turquoise-lensed goggles looking straight at the viewer, keep the ornate brass-and-ivory mechanical recurve bow (with pale-turquoise ether gear) and perched tiny brass clockwork falcon steady on his left arm (viewer's right) without crossing over his face or chest, warm-ivory tunic with cross-chest leather straps, crimson-trimmed hip quiver at viewer's left hip, navy-indigo gold-trimmed capelet fluttering behind shoulders",
+  "measure": [20, 0, 51, 31],
+  "marks": {
+    "right leg": {
+      "area": [[23, 61], [35, 61], [35, 72], [32, 82], [29, 93], [18, 93], [19, 74], [23, 72]],
+      "colors": ["#59362b", "#4a2d27", "#734934", "#683c2c", "#3e2420", "#351d1c", "#835139", "#956142"],
+      "signal": "lime"
+    },
+    "left leg": {
+      "area": [[36, 61], [49, 61], [52, 93], [38, 93], [36, 72]],
+      "colors": ["#59362b", "#4a2d27", "#734934", "#683c2c", "#3e2420", "#351d1c", "#835139", "#956142"],
+      "signal": "violet"
+    }
+  },
+  "moves": {
+    "walk_s": {
+      "what": "one agile JRPG front-view run stride directly TOWARD the viewer (first half of a two-step run cycle, before the two legs exchange places)",
+      "loop": true,
+      "room": [108, 108],
+      "order": "a1:5 a2:3 a3:4 s1:5 s2:3 s3:4",
+      "events": {
+        "step_r": "a1",
+        "step_l": "s1"
+      },
+      "keys": [
+        "CONTACT / LANDING: running eagerly straight TOWARD the viewer with torso leaning slightly forward, {right leg} (whole thigh, knee, calf and cuffed boot on viewer's left) steps forward toward the viewer with its knee slightly bent and cuffed boot planted firmly flat on the ground line directly beneath his right hip, while {left leg} (whole thigh, knee, calf and cuffed boot on viewer's right) trails slightly back behind his left hip with knee bent and cuffed boot lifted 3 to 4 dots higher off the ground; his right dark-brown-gloved arm (viewer's left) swings slightly back beside his crimson-trimmed hip quiver, his left arm (viewer's right) holds the mechanical recurve bow and perched tiny clockwork falcon steady beside his torso, his navy-indigo gold-trimmed capelet flares softly out behind his shoulders, face and determined eyes looking straight at the viewer",
+        "DOWN / PASSING: lowest energetic bounce beat of the front run (head and torso dipping 2 to 3 dots lower), {right leg} (whole thigh, knee, calf and cuffed boot on viewer's left) stands planted straight and solid flat on the ground line supporting his full weight, while {left leg} (whole thigh, knee, calf and cuffed boot on viewer's right) lifts its bent knee sharply upward toward the viewer so its cuffed boot hangs cleanly 5 to 6 dots high off the ground in mid-stride; his right gloved arm passes close beside his crimson quiver, his left arm holds the mechanical recurve bow and perched clockwork falcon steady at viewer's right, navy capelet puffing gently behind his shoulders, face and goggles crisp and straight ahead",
+        "PUSH-OFF / DRIVE: highest springing drive beat of the front run (head and torso rising 2 dots as he springs toward the viewer), {right leg} (whole thigh, knee, calf and cuffed boot on viewer's left) pushes off straight from the toe of its cuffed boot still touching the ground line, while {left leg} (whole thigh, knee, calf and cuffed boot on viewer's right) reaches its bent knee and shin forward-down toward the viewer with its cuffed boot lifted cleanly 3 dots off the ground ready to land next; his right gloved arm pumps slightly forward at waist height, his left arm keeps the mechanical recurve bow and tiny clockwork falcon steady at viewer's right, navy capelet billowing behind him, face and eyes focused straight toward the viewer"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "walk_s"
+    },
+    "a": {
+      "fit": "k",
+      "wrong": {
+        "a3": "in drawing 3 the boot heights were inverted: keep the LIME right leg (viewer's left) extending straight down pushing off from its cuffed boot toe firmly ON the ground line (lowest foot), and lift the VIOLET left leg (viewer's right) knee and cuffed boot cleanly 3 to 4 dots ABOVE the ground line stepping forward ready to land next"
+      }
+    },
+    "s": {
+      "swap": ["a1", "a2", "a3"],
+      "say": "{right leg} and {left leg} exchange places completely from hip to cuffed boot sole"
+    }
+  }
+}

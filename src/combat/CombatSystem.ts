@@ -409,7 +409,7 @@ export class CombatSystem {
         this.spawnPixelSparks(origin, actor.spec.ringColor, 6, 4.6);
         const fxPalette =
           actor.role === 'archer'
-            ? CLASS_FX_PALETTES.archerWind
+            ? CLASS_FX_PALETTES.archerGaleGold
             : actor.role === 'support'
               ? CLASS_FX_PALETTES.supportHoly
               : CLASS_FX_PALETTES.mageArcane;
@@ -510,7 +510,7 @@ export class CombatSystem {
         this.spawnPixelSparks(origin, actor.spec.ringColor, 10, 6.2);
         const fxPalette =
           actor.role === 'archer'
-            ? CLASS_FX_PALETTES.archerWind
+            ? CLASS_FX_PALETTES.archerGaleGold
             : actor.role === 'support'
               ? CLASS_FX_PALETTES.supportHoly
               : CLASS_FX_PALETTES.mageArcane;
@@ -661,8 +661,9 @@ export class CombatSystem {
     if (action.type === 'archer-shot') {
       const dir = action.direction.clone().setY(0).normalize();
       this.audio.playArrow();
-      const projFx = this.createPixelFxProjectileMesh('projectiles/arrow', 'archer-wind', 0.72, {
-        palette: CLASS_FX_PALETTES.archerWind,
+      this.spawnPixelSparks(action.origin, 0x72ded4, 4, 4.0);
+      const projFx = this.createPixelFxProjectileMesh('projectiles/arrow', 'archer-gale-gold', 0.78, {
+        palette: CLASS_FX_PALETTES.archerGaleGold,
         fps: 16,
         maxFrames: 10,
       });
@@ -677,7 +678,7 @@ export class CombatSystem {
         damage: Math.round(actor.effectiveAtk * 1.05),
         breakDamage: 14,
         radius: 0.38,
-        color: 0xb3ff66,
+        color: 0x72ded4,
         piercing: false,
         hitEnemyIds: new Set<string>(),
         statusEffect: { type: 'poison', chance: 0.42, duration: 5.0 },
@@ -1259,7 +1260,27 @@ export class CombatSystem {
     });
   }
 
-  /** Archer Active 1: Piercing Shot (high-velocity multi-enemy energy disc + lightning on hit) */
+  /** Spawns a crisp turquoise-and-gold Gale-Clockwork release burst synced to Archer's `a4` frame */
+  private spawnArcherGaleReleaseBurst(
+    origin: THREE.Vector3,
+    direction: THREE.Vector3,
+    scale = 1.0,
+  ): void {
+    this.spawnPixelFx('impacts/crit-hit', origin.clone(), {
+      variant: 'archer-gale-release-burst',
+      palette: CLASS_FX_PALETTES.archerGaleGold,
+      worldHeight: 1.85 * scale,
+      duration: 0.32,
+      direction,
+      usePivot: false,
+      fps: 18,
+      maxFrames: 10,
+    });
+    this.spawnPixelSparks(origin, 0x72ded4, Math.round(6 * scale), 5.6);
+    this.spawnPixelSparks(origin, 0xf2cf78, Math.round(5 * scale), 4.8);
+  }
+
+  /** Archer Active 1: Piercing Shot (Gale-Clockwork turquoise-and-gold piercing release burst + bolt) */
   private executePiercingShot(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
     const stats = actor.getScaledSkillStats('piercing_shot');
     const powerMult = stats?.powerMult ?? 1;
@@ -1269,9 +1290,10 @@ export class CombatSystem {
     this.audio.playArrow();
     this.audio.playSwing(1);
     this.engine.addScreenShake(0.18, 10);
+    this.spawnArcherGaleReleaseBurst(origin, dir, 1.05);
 
-    const projFx = this.createPixelFxProjectileMesh('projectiles/energy-disc', 'archer-energy-disc', 1.2, {
-      palette: CLASS_FX_PALETTES.archerWind,
+    const projFx = this.createPixelFxProjectileMesh('projectiles/energy-disc', 'archer-gale-disc', 1.25, {
+      palette: CLASS_FX_PALETTES.archerGaleGold,
       fps: 16,
       maxFrames: 12,
     });
@@ -1286,7 +1308,7 @@ export class CombatSystem {
       damage: Math.round(actor.effectiveAtk * 2.25 * powerMult),
       breakDamage: 32,
       radius: 0.5,
-      color: 0x9eff6b,
+      color: 0x72ded4,
       piercing: true,
       hitEnemyIds: new Set<string>(),
       statusEffect: { type: 'poison', chance: 0.65, duration: poisonDuration },
@@ -1296,13 +1318,13 @@ export class CombatSystem {
       fxFps: 16,
       fxDirectional: true,
       fxImpactId: 'lightning/lightning-strike',
-      fxImpactVariant: 'archer-pierce-impact',
-      fxImpactPalette: CLASS_FX_PALETTES.archerWind,
+      fxImpactVariant: 'archer-gale-pierce-impact',
+      fxImpactPalette: CLASS_FX_PALETTES.archerGaleGold,
       disposableGeo: true,
     });
   }
 
-  /** Archer Active 2: Cyclone Shot (target-zone swirling wind-vortex + poison) */
+  /** Archer Active 2: Cyclone Shot (turquoise-and-gold release burst + target-zone swirling gale vortex) */
   private executeRainOfArrows(actor: Player, targetPos: THREE.Vector3, enemies: Enemy[]): void {
     const stats = actor.getScaledSkillStats('rain_of_arrows');
     const powerMult = stats?.powerMult ?? 1;
@@ -1312,11 +1334,19 @@ export class CombatSystem {
     this.audio.playArrow();
     this.audio.playSwing(2);
     this.engine.addScreenShake(0.24, 9);
+    const castDir = targetPos.clone().sub(actor.position).setY(0);
+    if (castDir.lengthSq() > 0.001) castDir.normalize();
+    else castDir.copy(actor.facingDir);
+    const bowOrigin = actor.position
+      .clone()
+      .add(new THREE.Vector3(0, 1.06, 0))
+      .addScaledVector(castDir, 0.78);
+    this.spawnArcherGaleReleaseBurst(bowOrigin, castDir, 1.15);
 
     const floor = targetPos.clone().setY(0.16);
     this.spawnPixelFx('nature/leaf-storm', floor, {
-      variant: 'archer-leaf-storm',
-      palette: CLASS_FX_PALETTES.archerWind,
+      variant: 'archer-gale-cyclone',
+      palette: CLASS_FX_PALETTES.archerGaleGold,
       worldHeight: 6.2 * areaMult,
       duration: 1.15,
       fps: 14,
@@ -1341,7 +1371,7 @@ export class CombatSystem {
     }
   }
 
-  /** Archer Active 3 / Ultimate: Eagle Eye (high-velocity golden piercing disc with +55%+ crit) */
+  /** Archer Active 3 / Ultimate: Eagle Eye (radiant turquoise-and-gold release burst + piercing ultimate bolt) */
   private executeEagleEye(actor: Player, origin: THREE.Vector3, direction: THREE.Vector3): void {
     const stats = actor.getScaledSkillStats('eagle_eye');
     const powerMult = stats?.powerMult ?? 1;
@@ -1351,9 +1381,10 @@ export class CombatSystem {
     this.audio.playFinish();
     this.engine.addScreenShake(0.32, 8.5);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.035);
+    this.spawnArcherGaleReleaseBurst(origin, dir, 1.35);
 
-    const projFx = this.createPixelFxProjectileMesh('projectiles/energy-disc', 'archer-eagle-disc', 1.5, {
-      palette: CLASS_FX_PALETTES.archerGold,
+    const projFx = this.createPixelFxProjectileMesh('projectiles/energy-disc', 'archer-eagle-gale-disc', 1.55, {
+      palette: CLASS_FX_PALETTES.archerGaleGold,
       fps: 18,
       maxFrames: 12,
     });
@@ -1368,7 +1399,7 @@ export class CombatSystem {
       damage: Math.round(actor.effectiveAtk * 4.35 * powerMult),
       breakDamage: 60,
       radius: 0.68,
-      color: 0xffe86e,
+      color: 0xf2cf78,
       piercing: true,
       bonusCritChance: bonusCrit,
       hitEnemyIds: new Set<string>(),
@@ -1378,8 +1409,8 @@ export class CombatSystem {
       fxFps: 18,
       fxDirectional: true,
       fxImpactId: 'impacts/crit-hit',
-      fxImpactVariant: 'archer-eagle-hit',
-      fxImpactPalette: CLASS_FX_PALETTES.archerGold,
+      fxImpactVariant: 'archer-eagle-gale-hit',
+      fxImpactPalette: CLASS_FX_PALETTES.archerGaleGold,
       disposableGeo: true,
     });
   }

@@ -308,7 +308,7 @@ export class EquipmentModal {
     }
   }
 
-  /** Draw animated front-facing (Row 0 South) idle sprite of the active hero */
+  /** Draw animated front-facing (Row 0 South or flip-strip) idle sprite of the active hero */
   private drawHeroPreview(): void {
     const ch = this.progression.character;
     if (!ch) return;
@@ -321,28 +321,44 @@ export class EquipmentModal {
     ctx.clearRect(0, 0, this.spriteCanvas.width, this.spriteCanvas.height);
     if (!img) return;
 
-    const col = Math.floor(this.animTime * 4.8) % 4;
-    const sx = col * atlas.frameWidth;
-    const sy = 0; // Strictly Row 0 (South / Front-facing)
+    const cols = Math.max(1, atlas.cols);
+    let col = Math.floor(this.animTime * 4.8) % cols;
+    const durs = atlas.frameDurationsMs;
+    if (durs && durs.length === cols) {
+      let total = 0;
+      for (let i = 0; i < durs.length; i++) total += Math.max(16, durs[i]);
+      let rem = total > 0 ? (this.animTime * 1000) % total : 0;
+      col = 0;
+      for (let i = 0; i < durs.length; i++) {
+        const d = Math.max(16, durs[i]);
+        if (rem < d) {
+          col = i;
+          break;
+        }
+        rem -= d;
+      }
+    }
 
-    const destH = this.spriteCanvas.height - 8;
-    const aspect = atlas.frameWidth / Math.max(1, atlas.frameHeight);
-    const destW = Math.round(destH * aspect);
+    const bounds = atlas.contentBounds;
+    const sx = Math.round(col * atlas.frameWidth + (bounds ? bounds[0] : 0));
+    const sy = bounds ? bounds[1] : 0;
+    const sw = Math.round(bounds ? bounds[2] : atlas.frameWidth);
+    const sh = Math.round(bounds ? bounds[3] : atlas.frameHeight);
+
+    const maxH = this.spriteCanvas.height - 8;
+    const maxW = this.spriteCanvas.width - 4;
+    const aspect = sw / Math.max(1, sh);
+    let destH = maxH;
+    let destW = Math.round(destH * aspect);
+    if (destW > maxW) {
+      destW = maxW;
+      destH = Math.round(destW / Math.max(0.01, aspect));
+    }
     const dx = Math.round((this.spriteCanvas.width - destW) / 2);
-    const dy = 4;
+    const dy = Math.round(this.spriteCanvas.height - destH - 4);
 
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(
-      img,
-      sx,
-      sy,
-      atlas.frameWidth,
-      atlas.frameHeight,
-      dx,
-      dy,
-      destW,
-      destH,
-    );
+    ctx.drawImage(img, sx, sy, sw, sh, dx, dy, destW, destH);
   }
 
   render(): void {

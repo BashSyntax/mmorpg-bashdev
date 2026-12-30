@@ -1,0 +1,246 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "a",
+  "kind": "fit",
+  "marks": {
+    "near right draw hand": "lime",
+    "far left bow hand": "violet"
+  },
+  "dyes": {
+    "near right draw hand": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          238,
+          193,
+          140
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          104,
+          60,
+          44
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ]
+    ],
+    "far left bow hand": [
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          247,
+          209,
+          158
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          194,
+          101,
+          80
+        ]
+      ]
+    ]
+  },
+  "painting": {
+    "path": "gen-a/generated.jpg",
+    "sha256": "9d84cfe4199cf9ebf4a830a3c37c46834e348d07e55df06a6f31f4a1d607738a",
+    "bytes": 1504900
+  },
+  "squares": {
+    "asked": 4,
+    "painted": [
+      4.025,
+      4.001
+    ]
+  },
+  "drawings": {
+    "a1": {
+      "file": "a1.png",
+      "unrest": 9.8,
+      "off": 0.025,
+      "against": [
+        1,
+        0
+      ],
+      "link": null,
+      "dx": -33,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        79,
+        95
+      ]
+    },
+    "a2": {
+      "file": "a2.png",
+      "unrest": 12.1,
+      "off": 0.026,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a1",
+      "dx": 3,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        85,
+        95
+      ]
+    },
+    "a3": {
+      "file": "a3.png",
+      "unrest": 10.2,
+      "off": 0.026,
+      "against": [
+        6,
+        0
+      ],
+      "link": "a2",
+      "dx": -12,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        103,
+        93
+      ]
+    },
+    "a4": {
+      "file": "a4.png",
+      "unrest": 10.6,
+      "off": 0.028,
+      "against": [
+        1,
+        0
+      ],
+      "link": "a3",
+      "dx": -1,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        109,
+        94
+      ]
+    },
+    "a5": {
+      "file": "a5.png",
+      "unrest": 11.8,
+      "off": 0.027,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a4",
+      "dx": -9,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        86,
+        102
+      ]
+    },
+    "a6": {
+      "file": "a6.png",
+      "unrest": 10.4,
+      "off": 0.026,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a5",
+      "dx": 5,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        75,
+        95
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

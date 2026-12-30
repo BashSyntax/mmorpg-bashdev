@@ -1,0 +1,140 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "archer_e",
+ "size": [
+  63,
+  96
+ ],
+ "cells": 3150,
+ "colours": 49,
+ "palette": [
+  "#28150c",
+  "#2c2843",
+  "#351d1c",
+  "#353151",
+  "#3c375a",
+  "#3e2420",
+  "#464564",
+  "#4a2d27",
+  "#4e4e71",
+  "#59362b",
+  "#5c5e7b",
+  "#5d7d91",
+  "#609d92",
+  "#625a52",
+  "#62949a",
+  "#683c2c",
+  "#6c8c8b",
+  "#734934",
+  "#76655a",
+  "#835139",
+  "#86bab8",
+  "#883838",
+  "#8fa3ae",
+  "#956142",
+  "#96e0c7",
+  "#9accc4",
+  "#a22e3d",
+  "#a26f4b",
+  "#a78e76",
+  "#aa5244",
+  "#ac2e3c",
+  "#acf3cf",
+  "#b68259",
+  "#b79c84",
+  "#bf2c3c",
+  "#c26550",
+  "#c69365",
+  "#c8af97",
+  "#c9f6cd",
+  "#cc2e3e",
+  "#d1a06b",
+  "#d87c60",
+  "#daac75",
+  "#dcc6aa",
+  "#e09676",
+  "#eec18c",
+  "#f2e4c4",
+  "#f6ead2",
+  "#f7d19e"
+ ],
+ "feet": {
+  "middle": 25.0,
+  "row": 95
+ },
+ "anchor": [
+  25.5,
+  96
+ ],
+ "view": "side-right",
+ "lattice": {
+  "cell": 14.913,
+  "offset": [
+   -8.0,
+   -0.0
+  ],
+  "equal": 3514,
+  "cells": 3523,
+  "share": 0.9974
+ },
+ "rulerEqualShare": 0.9974,
+ "heightRows": 96,
+ "masterHeightRows": 95,
+ "solesBelowMasters": -0.03,
+ "ownLattice": {
+  "shift": [
+   -3.0,
+   -0.5
+  ],
+  "flat": 9871,
+  "flatUnshifted": 8784,
+  "cells": 9944
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 14,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 10,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 7,
+  "bareCells": 7,
+  "lineCellsAdded": 7,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/archer/views_8dir/gen-e/generated.jpg",
+  "sha256": "f29568f14b59dbe91e4179d12f44f07387ec5b11723fdd8889f23ac0148e58a4"
+ },
+ "files": {
+  "sprite": "archer_e.png",
+  "how": "archer_e-how.png",
+  "review": "archer_e-review.png",
+  "grounds": "archer_e-grounds.png"
+ }
+}

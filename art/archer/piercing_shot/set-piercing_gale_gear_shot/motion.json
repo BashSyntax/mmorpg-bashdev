@@ -1,0 +1,85 @@
+{
+  "schema": "generate2dsprite.painted_motion.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "name": "piercing_gale_gear_shot",
+  "frameSize": [
+    111,
+    104
+  ],
+  "anchor": [
+    44,
+    103
+  ],
+  "durationsMs": [
+    83,
+    84,
+    50,
+    66,
+    167,
+    133,
+    67,
+    83,
+    84,
+    83
+  ],
+  "loopPolicy": "oneshot",
+  "drawings": [
+    "sprite",
+    "a1",
+    "d1",
+    "a2",
+    "a3",
+    "a4",
+    "e1",
+    "a5",
+    "a6",
+    "sprite"
+  ],
+  "ticks": [
+    5,
+    5,
+    3,
+    4,
+    10,
+    8,
+    4,
+    5,
+    5,
+    5
+  ],
+  "loop": false,
+  "events": {
+    "hit": 5,
+    "release": 5
+  },
+  "advance": 0,
+  "paintings": {
+    "a": {
+      "path": "gen-a/generated.jpg",
+      "sha256": "9d84cfe4199cf9ebf4a830a3c37c46834e348d07e55df06a6f31f4a1d607738a",
+      "bytes": 1504900
+    },
+    "d": {
+      "path": "gen-d/generated.jpg",
+      "sha256": "ac21d9b9c25fb8600858050a4a7a5d41fa4fac131b8b53977fb0ed8acd9252d6",
+      "bytes": 1144739
+    },
+    "e": {
+      "path": "gen-e/generated.jpg",
+      "sha256": "27173eeaecb8042669c012246558dffd1eac46b8d919d1f509b3b1c4994875de",
+      "bytes": 1137456
+    }
+  },
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

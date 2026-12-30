@@ -1,0 +1,338 @@
+{
+  "schema": "aetheria.directional_clip_kit.v2",
+  "character": "archer",
+  "title": "Gale-Clockwork Falconer",
+  "cellSize": [
+    144,
+    144
+  ],
+  "anchorPx": [
+    72,
+    142
+  ],
+  "bodyHeightPx": 95,
+  "idleContentBounds": [
+    37,
+    48,
+    76,
+    94
+  ],
+  "defaultFacing": "right",
+  "tickRateHz": 60,
+  "portrait": "portrait.png",
+  "clips": {
+    "idle": {
+      "file": "idle.png",
+      "frames": 2,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NW",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": false
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": true
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "idle_0",
+        "idle_1"
+      ],
+      "ticks": [
+        37,
+        31
+      ],
+      "durationsMs": [
+        620,
+        520
+      ],
+      "loop": true,
+      "playbackRate": 1.0,
+      "events": {}
+    },
+    "walk": {
+      "file": "walk.png",
+      "frames": 6,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NW",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": false
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": true
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "a1",
+        "a2",
+        "a3",
+        "s1",
+        "s2",
+        "s3"
+      ],
+      "ticks": [
+        5,
+        3,
+        4,
+        5,
+        3,
+        4
+      ],
+      "durationsMs": [
+        83,
+        50,
+        67,
+        83,
+        50,
+        67
+      ],
+      "loop": true,
+      "playbackRate": 1.0,
+      "events": {
+        "step_r": 0,
+        "step_l": 3
+      }
+    },
+    "attack": {
+      "file": "attack.png",
+      "frames": 10,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NW",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": false
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": true
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "sprite",
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "a4",
+        "b2",
+        "a5",
+        "a6",
+        "sprite"
+      ],
+      "ticks": [
+        5,
+        5,
+        3,
+        4,
+        10,
+        8,
+        4,
+        5,
+        5,
+        5
+      ],
+      "durationsMs": [
+        83,
+        84,
+        50,
+        66,
+        167,
+        133,
+        67,
+        83,
+        84,
+        83
+      ],
+      "loop": false,
+      "playbackRate": 1.35,
+      "events": {
+        "hit": 5,
+        "release": 5
+      }
+    },
+    "skill": {
+      "file": "attack.png",
+      "frames": 10,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NW",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": false
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": true
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "sprite",
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "a4",
+        "b2",
+        "a5",
+        "a6",
+        "sprite"
+      ],
+      "ticks": [
+        5,
+        5,
+        3,
+        4,
+        10,
+        8,
+        4,
+        5,
+        5,
+        5
+      ],
+      "durationsMs": [
+        83,
+        84,
+        50,
+        66,
+        167,
+        133,
+        67,
+        83,
+        84,
+        83
+      ],
+      "loop": false,
+      "playbackRate": 1.0,
+      "events": {
+        "hit": 5,
+        "release": 5
+      }
+    }
+  }
+}

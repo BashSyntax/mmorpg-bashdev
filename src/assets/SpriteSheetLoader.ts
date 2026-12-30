@@ -17,6 +17,12 @@ export const ALL_SPRITE_MOTIONS: readonly MotionName[] = [
   'death',
 ];
 
+/** Per-direction UV row & horizontal flip lookup (indexed by Direction8: 0=S .. 7=SE) */
+export interface SpriteDirectionMapping {
+  row: number;
+  flipX: boolean;
+}
+
 export interface SpriteSheetAsset {
   texture: THREE.Texture;
   cols: number;
@@ -28,9 +34,23 @@ export interface SpriteSheetAsset {
   bottomPadRatio?: number;
   /** Measured fraction of cell height occupied by opaque sprite pixels (0.3..1.0) */
   visibleHeightRatio?: number;
+  /** Optional variable per-frame durations in milliseconds (for normalized ASF clip strips) */
+  frameDurationsMs?: readonly number[];
+  /** Optional default playback rate multiplier (e.g. 1.35 for basic attack, 1.0 for skill) */
+  playbackRate?: number;
+  /** Optional named frame event indices (e.g. `{ release: 5, hit: 5 }`) */
+  frameEvents?: Readonly<Record<string, number>>;
+  /** True when this 1-row strip uses Octopath-style horizontal flip by Direction8 */
+  flipHorizontalByDirection?: boolean;
+  /** Optional explicit 8-direction row/flipX mapping (`0=S, 1=SW, 2=W, 3=NW, 4=N, 5=NE, 6=E, 7=SE`) */
+  directionMap?: readonly SpriteDirectionMapping[];
+  /** Native facing direction of unflipped art (`'right'` or `'left'`, default `'right'`) */
+  defaultFacing?: 'right' | 'left';
+  /** Optional tight opaque content rect `[x, y, w, h]` inside a normalized cell (for crisp UI framing) */
+  contentBounds?: readonly [number, number, number, number];
 }
 
-/** 1 sprite sheet atlas per motion (each atlas = 8 POV rows x N animation columns) */
+/** 1 sprite sheet atlas per motion (either 8 POV rows x N cols, or normalized 1-row flip strips) */
 export interface CharacterAtlasSet {
   idle: SpriteSheetAsset;
   walk: SpriteSheetAsset;
@@ -38,6 +58,14 @@ export interface CharacterAtlasSet {
   hurt: SpriteSheetAsset;
   skill?: SpriteSheetAsset;
   death?: SpriteSheetAsset;
+  /** Optional dedicated cropped pixel-art bust/portrait texture (e.g. `portrait.png`) */
+  portrait?: THREE.Texture;
+  /** True when loaded from a normalized 1-row flip-strip kit (`*_clips.json`) */
+  isFlipStrip?: boolean;
+  /** True when a dedicated `hurt` sprite clip exists (false when reusing `idle` fallback) */
+  hasDedicatedHurt?: boolean;
+  /** True when a dedicated `death` sprite clip exists (false when using tilt-down/fade fallback) */
+  hasDedicatedDeath?: boolean;
   /** Actual PNG motion sheets discovered & loaded from `public/sprites/<folder>/` */
   loadedPngMotions?: MotionName[];
   /** True when at least one manual PNG sheet was loaded for this character */
@@ -61,11 +89,43 @@ type PixelCanvas = OffscreenCanvas | HTMLCanvasElement;
 
 interface SpriteManifestPayload {
   folders?: Record<string, string[]>;
+  clipManifests?: Record<string, string>;
+}
+
+const DIRECTION8_NAMES = ['S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE'] as const;
+
+interface FlipStripClipDef {
+  file: string;
+  frames: number;
+  rows?: number;
+  rowOrder?: string[];
+  directions?: Partial<Record<(typeof DIRECTION8_NAMES)[number], SpriteDirectionMapping>>;
+  drawings?: string[];
+  ticks?: number[];
+  durationsMs?: number[];
+  loop?: boolean;
+  playbackRate?: number;
+  events?: Record<string, number>;
+}
+
+interface FlipStripKitManifest {
+  schema: string;
+  character: string;
+  title?: string;
+  cellSize: [number, number];
+  anchorPx: [number, number];
+  bodyHeightPx?: number;
+  idleContentBounds?: [number, number, number, number];
+  defaultFacing?: 'right' | 'left';
+  tickRateHz?: number;
+  portrait?: string;
+  clips: Partial<Record<MotionName, FlipStripClipDef>>;
 }
 
 const sharedTextureLoader = new THREE.TextureLoader();
 
 let spriteManifestCache: Record<string, string[]> | null | undefined = undefined;
+let spriteClipManifestsCache: Record<string, string> | null = null;
 let spriteManifestPromise: Promise<Record<string, string[]> | null> | null = null;
 
 /** Shared cache of loaded `CharacterAtlasSet`s keyed by folder name so GPU textures are never duplicated */
@@ -98,6 +158,10 @@ export async function loadSpriteManifest(): Promise<Record<string, string[]> | n
       const payload = (await res.json()) as SpriteManifestPayload;
       if (payload && payload.folders && typeof payload.folders === 'object') {
         spriteManifestCache = payload.folders;
+        spriteClipManifestsCache =
+          payload.clipManifests && typeof payload.clipManifests === 'object'
+            ? payload.clipManifests
+            : {};
         return spriteManifestCache;
       }
     } catch {
@@ -114,6 +178,12 @@ export async function loadSpriteManifest(): Promise<Record<string, string[]> | n
 export function getManifestPngFiles(folderKey: string): string[] | null {
   if (!spriteManifestCache) return null;
   return spriteManifestCache[folderKey] ?? [];
+}
+
+/** Returns the cached clip-manifest JSON filename (e.g. `archer_clips.json`) for `folderKey`, if any */
+export function getManifestClipFile(folderKey: string): string | null {
+  if (!spriteClipManifestsCache) return null;
+  return spriteClipManifestsCache[folderKey] ?? null;
 }
 
 /** Returns true if the loaded manifest contains at least one `.png` file inside `public/sprites/{folderKey}/` */
@@ -390,6 +460,186 @@ export async function loadSpriteSheet(
  *
  * **Missing Folder Fallback:** Only calls `fallbackFactory()` when zero manual PNGs exist yet.
  */
+/**
+ * Loads a normalized 1-row flip-strip starter kit (e.g. `public/sprites/archer/archer_clips.json`)
+ * where all clips share one uniform square cell canvas & ground baseline and preserve exact ASF
+ * per-frame timing (`durationsMs` / `ticks`) and named frame events (`release`, `hit`, `step_r`).
+ */
+async function loadFlipStripKit(
+  characterKey: string,
+  clipManifestFile: string,
+  options?: SpriteSheetOptions,
+): Promise<CharacterAtlasSet | null> {
+  try {
+    const manifestUrl = `/sprites/${encodeURIComponent(characterKey)}/${encodeURIComponent(clipManifestFile)}`;
+    const res = await fetch(manifestUrl, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('json')) return null;
+
+    const kit = (await res.json()) as FlipStripKitManifest;
+    if (!kit || !kit.clips || !Array.isArray(kit.cellSize) || kit.cellSize.length < 2) {
+      return null;
+    }
+
+    const [cellW, cellH] = kit.cellSize;
+    const anchorY = Array.isArray(kit.anchorPx) ? kit.anchorPx[1] : cellH;
+    const bottomPadRatio = THREE.MathUtils.clamp((cellH - anchorY) / Math.max(1, cellH), 0, 0.45);
+    const visibleHeightRatio =
+      kit.bodyHeightPx && cellH > 0
+        ? THREE.MathUtils.clamp(kit.bodyHeightPx / cellH, 0.3, 1.0)
+        : 0.66;
+    const defaultFacing: 'right' | 'left' = kit.defaultFacing === 'left' ? 'left' : 'right';
+    const tickRateHz = kit.tickRateHz && kit.tickRateHz > 0 ? kit.tickRateHz : 60;
+
+    const loader = options?.manager ? new THREE.TextureLoader(options.manager) : sharedTextureLoader;
+
+    // Deduplicate strip textures so `attack` and `skill` share a single GPU texture upload
+    const uniqueFiles = new Set<string>();
+    for (const motion of ALL_SPRITE_MOTIONS) {
+      const def = kit.clips[motion];
+      if (def?.file) uniqueFiles.add(def.file);
+    }
+
+    const textureByFile = new Map<string, THREE.Texture>();
+    await Promise.all(
+      Array.from(uniqueFiles).map(async (fileName) => {
+        const url = `/sprites/${encodeURIComponent(characterKey)}/${encodeURIComponent(fileName)}`;
+        const tex = await loader.loadAsync(url);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        tex.generateMipmaps = false;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.needsUpdate = true;
+        textureByFile.set(fileName, tex);
+      }),
+    );
+
+    let portraitTex: THREE.Texture | undefined;
+    if (kit.portrait) {
+      try {
+        const pUrl = `/sprites/${encodeURIComponent(characterKey)}/${encodeURIComponent(kit.portrait)}`;
+        const pTex = await loader.loadAsync(pUrl);
+        pTex.magFilter = THREE.NearestFilter;
+        pTex.minFilter = THREE.NearestFilter;
+        pTex.generateMipmaps = false;
+        pTex.colorSpace = THREE.SRGBColorSpace;
+        pTex.wrapS = THREE.ClampToEdgeWrapping;
+        pTex.wrapT = THREE.ClampToEdgeWrapping;
+        pTex.needsUpdate = true;
+        portraitTex = pTex;
+      } catch (err) {
+        console.warn(`[SpriteSheetLoader] Failed to load portrait ${kit.portrait} for ${characterKey}:`, err);
+      }
+    }
+
+    const buildMotionAsset = (motion: MotionName): SpriteSheetAsset | null => {
+      const def = kit.clips[motion];
+      if (!def) return null;
+      const tex = textureByFile.get(def.file);
+      if (!tex) return null;
+
+      const cols = Math.max(1, Math.floor(def.frames));
+      const rows = Math.max(1, Math.floor(def.rows ?? 1));
+      const durationsMs =
+        Array.isArray(def.durationsMs) && def.durationsMs.length === cols
+          ? [...def.durationsMs]
+          : Array.isArray(def.ticks) && def.ticks.length === cols
+            ? def.ticks.map((t) => (t / tickRateHz) * 1000)
+            : undefined;
+
+      // Optional explicit 8-direction `{ row, flipX }` table for multi-row directional kits (v2)
+      let directionMap: SpriteDirectionMapping[] | undefined;
+      if (def.directions && typeof def.directions === 'object') {
+        const mapped: SpriteDirectionMapping[] = [];
+        let allPresent = true;
+        for (const dirName of DIRECTION8_NAMES) {
+          const entry = def.directions[dirName];
+          if (!entry || typeof entry.row !== 'number') {
+            allPresent = false;
+            break;
+          }
+          mapped.push({
+            row: Math.max(0, Math.min(rows - 1, Math.floor(entry.row))),
+            flipX: Boolean(entry.flipX),
+          });
+        }
+        if (allPresent && mapped.length === 8) {
+          directionMap = mapped;
+        }
+      }
+
+      tex.repeat.set(1 / cols, 1 / rows);
+      tex.offset.set(0, 1 - 1 / rows);
+      tex.needsUpdate = true;
+
+      return {
+        texture: tex,
+        cols,
+        rows,
+        frameWidth: cellW,
+        frameHeight: cellH,
+        source: 'png',
+        bottomPadRatio,
+        visibleHeightRatio,
+        frameDurationsMs: durationsMs,
+        playbackRate: def.playbackRate ?? 1.0,
+        frameEvents: def.events ? { ...def.events } : undefined,
+        flipHorizontalByDirection: directionMap === undefined,
+        ...(directionMap ? { directionMap } : {}),
+        defaultFacing,
+        contentBounds:
+          motion === 'idle' && Array.isArray(kit.idleContentBounds)
+            ? [
+                kit.idleContentBounds[0],
+                kit.idleContentBounds[1],
+                kit.idleContentBounds[2],
+                kit.idleContentBounds[3],
+              ]
+            : undefined,
+      };
+    };
+
+    const idleAsset = buildMotionAsset('idle');
+    const walkAsset = buildMotionAsset('walk');
+    const attackAsset = buildMotionAsset('attack');
+    const hurtAsset = buildMotionAsset('hurt');
+    const skillAsset = buildMotionAsset('skill');
+    const deathAsset = buildMotionAsset('death');
+
+    const primary = idleAsset ?? walkAsset ?? attackAsset ?? skillAsset;
+    if (!primary) return null;
+
+    const loadedPngMotions: MotionName[] = [];
+    if (idleAsset) loadedPngMotions.push('idle');
+    if (walkAsset) loadedPngMotions.push('walk');
+    if (attackAsset) loadedPngMotions.push('attack');
+    if (hurtAsset) loadedPngMotions.push('hurt');
+    if (skillAsset) loadedPngMotions.push('skill');
+    if (deathAsset) loadedPngMotions.push('death');
+
+    return {
+      idle: idleAsset ?? primary,
+      walk: walkAsset ?? idleAsset ?? primary,
+      attack: attackAsset ?? skillAsset ?? idleAsset ?? primary,
+      hurt: hurtAsset ?? idleAsset ?? primary,
+      ...(skillAsset ? { skill: skillAsset } : {}),
+      ...(deathAsset ? { death: deathAsset } : {}),
+      ...(portraitTex ? { portrait: portraitTex } : {}),
+      isFlipStrip: true,
+      hasDedicatedHurt: hurtAsset !== null,
+      hasDedicatedDeath: deathAsset !== null,
+      loadedPngMotions,
+      hasManualPng: true,
+    };
+  } catch (err) {
+    console.warn(`[SpriteSheetLoader] Failed to load flip-strip kit for ${characterKey}:`, err);
+    return null;
+  }
+}
+
 export async function loadCharacterAtlasSet(
   characterKey: string,
   fallbackFactory: () => CharacterAtlasSet,
@@ -399,6 +649,17 @@ export async function loadCharacterAtlasSet(
   if (cached) return cached;
 
   const manifest = options?.bypassManifest ? null : await loadSpriteManifest();
+  const clipManifestFile = options?.bypassManifest ? null : getManifestClipFile(characterKey);
+
+  // Normalized 1-row flip-strip kit path (e.g. Archer Gale-Clockwork Falconer `archer_clips.json`)
+  if (clipManifestFile) {
+    const flipKit = await loadFlipStripKit(characterKey, clipManifestFile, options);
+    if (flipKit) {
+      loadedAtlasCache.set(characterKey, flipKit);
+      return flipKit;
+    }
+  }
+
   const folderFiles = manifest ? (manifest[characterKey] ?? []) : null;
   const folderFileSet = folderFiles ? new Set(folderFiles) : null;
 

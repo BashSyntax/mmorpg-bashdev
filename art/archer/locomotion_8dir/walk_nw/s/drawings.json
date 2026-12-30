@@ -1,0 +1,205 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "s",
+  "kind": "swap",
+  "marks": {
+    "near right leg": "lime",
+    "far left leg": "violet"
+  },
+  "dyes": {
+    "near right leg": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          149,
+          97,
+          66
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          89,
+          54,
+          43
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          62,
+          36,
+          32
+        ]
+      ]
+    ],
+    "far left leg": [
+      [
+        [
+          217,
+          166,
+          255
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          89,
+          54,
+          43
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          62,
+          36,
+          32
+        ]
+      ],
+      [
+        [
+          74,
+          21,
+          128
+        ],
+        [
+          53,
+          29,
+          28
+        ]
+      ]
+    ]
+  },
+  "painting": {
+    "path": "derived-from-a-leg-dye-swap",
+    "note": "Derived by exact 5-tone LIME<->VIOLET leg-dye swap from painted walk_nw/a/{a1,a2,a3}.png after Nano Banana 429 & codex-cli RATE_LIMIT; legs have clean magenta separation on all 3 frames."
+  },
+  "drawings": {
+    "s1": {
+      "file": "s1.png",
+      "unrest": 16.3,
+      "off": 0.026,
+      "of": "a1",
+      "changed": 541,
+      "link": "a1",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        79,
+        93
+      ]
+    },
+    "s2": {
+      "file": "s2.png",
+      "unrest": 16.1,
+      "off": 0.026,
+      "of": "a2",
+      "changed": 464,
+      "link": "a2",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        78,
+        92
+      ]
+    },
+    "s3": {
+      "file": "s3.png",
+      "unrest": 16.1,
+      "off": 0.027,
+      "of": "a3",
+      "changed": 514,
+      "link": "a3",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        80,
+        94
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "warn",
+    "warnings": [
+      "s1-s3 derived via exact LIME<->VIOLET dye swap from painted a1-a3 (quota exhausted on 12th sheet); repaint walk_nw/s if independent second-half variation is desired"
+    ],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

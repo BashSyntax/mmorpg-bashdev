@@ -1,0 +1,17 @@
+Create exactly ONE 1024 x 1024 pixel art character sprite on a 100% solid flat pure magenta (#FF00FF) background from edge to edge. Zero scenery, zero ground, zero floor, zero grass, zero pillars, zero sky, zero shadows, zero other figures, and only ONE single view (no turnaround).
+
+Subject: Ancient Moss-Stone Golem Guardian — Build 1 ("Bulwark", hunched wide-shouldered bastion silhouette). A massive ancient meadow-ruin stone colossus built of heavy weathered warm sandstone-beige and cool slate-grey carved boulders bound by dark olive-green root-like moss. Exactly two arms and two thick stepped-stone legs planted on one level invisible ground line near the bottom, with generous empty pure magenta margin on all four edges.
+
+Facing and pose: 3/4 side-front combat stance facing LEFT (head, chest, and feet turned to the left, looking toward the left edge of the image). Slightly hunched, massively broad shoulders with a low flat-topped blocky stone head tucked between the shoulders.
+
+Three unmistakable silhouette marks (keep breakable parts large, clear, and cleanly separated):
+1. On the RIGHT side of the image (its near-side left shoulder): a massive, broad curved teardrop-shaped faceted glowing pale-turquoise crystal shoulder-shield bound by mossy carved stone rims and vine straps, arching prominently upward and outward clear of the upper-right shoulder silhouette so it can cleanly break off.
+2. On the LEFT side of the image (its leading forward right arm): a colossal, oversized boulder-thick carved mossy stone gauntlet etched with bold ancient spiral engravings and draped with dark olive moss strands—made 100% of pure weathered stone with ZERO crystal and ZERO glow anywhere on the right arm or fist.
+3. Dead center of its broad stone chest: a recessed circular ancient carved dark-slate rune core plate (sealed, unlit dark stone, no chest glow).
+Below the crystal shield on the right hangs its sturdy plain mossy-stone left arm and fist (smaller than the colossal left-side stone gauntlet, zero crystal).
+
+Lighting: Completely even neutral lighting over the entire figure—no cast shadows, no ambient glow bleeding onto magenta, no light shafts. Only the bright pale-turquoise crystal facets on the shoulder-shield and two small pale-turquoise eye slits are bright flat light colors.
+
+Manner of drawing: Crisp 32-bit HD-2D dark-tinted outline pixel art on ONE regular square pixel grid (about 210 x 210 pixel-art cells, ~4.5 image pixels per square art pixel). Continuous 1-cell dark espresso-indigo (#1C1826) outline around every contour, stone block, and moss cluster; 4 crisp hue-shifted flat colour tones per material (cool slate-grey shadows, weathered warm limestone midtones, warm cream stone highlights, rich dark olive-emerald moss, bright pale-turquoise crystal); zero dithering, zero blur, zero anti-aliasing, zero smooth gradients.
+
+No pink, no purple, no violet anywhere inside the figure. No lanterns, crates, barrels, banners, mushrooms, text, UI, letters, or frame.

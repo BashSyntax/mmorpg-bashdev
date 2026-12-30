@@ -1,0 +1,135 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "art/archer/pixel-sprite/archer.png",
+ "masterHeight": 95,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "art/archer/idle_breath",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    95,
+    94
+   ],
+   "firstDiffersBy": 0
+  },
+  {
+   "item": "art/archer/locomotion_8dir/idle_s",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    94,
+    93
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "art/archer/locomotion_8dir/idle_e",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    96,
+    95
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/archer/locomotion_8dir/idle_nw",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    94,
+    93
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "art/archer/locomotion_8dir/idle_n",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    94,
+    93
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "art/archer/agile_run/set-agile_run",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    96,
+    86,
+    98,
+    96,
+    86,
+    98
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/archer/locomotion_8dir/walk_s/set-walk_s",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    95,
+    92,
+    98,
+    95,
+    92,
+    95
+   ],
+   "firstDiffersBy": 0
+  },
+  {
+   "item": "art/archer/locomotion_8dir/walk_e/set-walk_e",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    93,
+    93,
+    97,
+    93,
+    93,
+    97
+   ],
+   "firstDiffersBy": -2
+  },
+  {
+   "item": "art/archer/locomotion_8dir/walk_nw/set-walk_nw",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    93,
+    92,
+    94,
+    93,
+    92,
+    94
+   ],
+   "firstDiffersBy": -2
+  },
+  {
+   "item": "art/archer/locomotion_8dir/walk_n/set-walk_n",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    94,
+    93,
+    98,
+    94,
+    93,
+    95
+   ],
+   "firstDiffersBy": -1
+  }
+ ],
+ "firstDrawingDiffers": [
+  "art/archer/locomotion_8dir/walk_e/set-walk_e",
+  "art/archer/locomotion_8dir/walk_nw/set-walk_nw"
+ ],
+ "verdict": "differs",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

@@ -1,0 +1,64 @@
+{
+  "schema": "generate2dmap.scene_words.v1",
+  "tool": {
+    "name": "scene_words",
+    "version": "1.1.3"
+  },
+  "plan": {
+    "path": "look.json",
+    "sha256": "564495de127e14b164813406bf701183684f7eb477c60e2fc050a5cf0dd50da3",
+    "bytes": 3759
+  },
+  "cells": 512,
+  "hero": 95,
+  "heroPx": 285,
+  "todo": [
+    {
+      "name": "lineless_hibit",
+      "prompt": "lineless_hibit.txt",
+      "size": "1536x1024",
+      "references": [],
+      "outDir": "/Users/bash/game-dev/mmorpg/art/boss_battle/look/lineless_hibit"
+    },
+    {
+      "name": "crisp_jrpg_outline",
+      "prompt": "crisp_jrpg_outline.txt",
+      "size": "1536x1024",
+      "references": [],
+      "outDir": "/Users/bash/game-dev/mmorpg/art/boss_battle/look/crisp_jrpg_outline"
+    },
+    {
+      "name": "cloisonne_enamel",
+      "prompt": "cloisonne_enamel.txt",
+      "size": "1536x1024",
+      "references": [],
+      "outDir": "/Users/bash/game-dev/mmorpg/art/boss_battle/look/cloisonne_enamel"
+    },
+    {
+      "name": "botanical_sepia_ink",
+      "prompt": "botanical_sepia_ink.txt",
+      "size": "1536x1024",
+      "references": [],
+      "outDir": "/Users/bash/game-dev/mmorpg/art/boss_battle/look/botanical_sepia_ink"
+    }
+  ],
+  "grounds": {
+    "lineless_hibit": [
+      "magenta",
+      "blue"
+    ],
+    "crisp_jrpg_outline": [
+      "magenta"
+    ],
+    "cloisonne_enamel": [
+      "magenta",
+      "blue"
+    ],
+    "botanical_sepia_ink": [
+      "magenta",
+      "blue"
+    ]
+  },
+  "warnings": [],
+  "next": "route_media.py image --prompt-file PROMPT --size SIZE [--reference FILE ...] --out-dir OUTDIR for every entry (all at the same time), then lay --hero 285 them side by side and let the user choose or mix."
+}

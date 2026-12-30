@@ -1,0 +1,161 @@
+{
+  "schema": "generate2dsprite.master.v1",
+  "tool": {
+    "name": "master_still",
+    "version": "1.1.3"
+  },
+  "created": "2026-12-29T05:44:02.367Z",
+  "name": "archer_falconer",
+  "subject": "a young male Gale-Clockwork Falconer archer, full body",
+  "identity_recap": "young male Gale-Clockwork Falconer archer in compact 32-bit JRPG proportions with tousled champagne-blonde hair, antique brass goggles with pale-turquoise lenses on his forehead (no hood), asymmetrical deep royal navy-indigo one-shoulder capelet with gold trim, warm-ivory tunic with dark leather cross-straps, crimson-trimmed hip quiver, dark leather gloves and boots, ornate brass-and-ivory mechanical recurve bow with a glowing pale-turquoise ether gear near the grip in his forward left hand, and a tiny brass-and-bronze clockwork falcon perched on his forward forearm",
+  "facing": "right",
+  "view": "3/4 slanted top-down JRPG view (slightly elevated camera angled down about 35 degrees, figure angled three-quarters toward the right)",
+  "finish": "pixel",
+  "class": "hero",
+  "framing": {
+    "canvas": [
+      1024,
+      1024
+    ],
+    "subject_height_px": 788,
+    "top_margin_px": 138,
+    "lead_px": 0,
+    "preset": "hero",
+    "subject_bbox": [
+      210,
+      138,
+      814,
+      926
+    ],
+    "anchor": [
+      493.5,
+      926.0
+    ],
+    "opaque_area_px": 204558,
+    "width_limited": false
+  },
+  "key": "#FF00FF",
+  "files": {
+    "master": {
+      "path": "master.png",
+      "sha256": "bcccb299c6d13fd511a2eac9f36b49871d04d067859454a26eca1f30c911f4c6",
+      "bytes": 374796,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "cutout": {
+      "path": "master_rgba.png",
+      "sha256": "9bca7516a1f82b5a5f4248ea848d8810d9a0689245a5e281a40bc5cd3bd92f50",
+      "bytes": 452751,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "source": {
+      "path": "source.png",
+      "sha256": "b4072344a53d1c69b2f950f503a85a86e94afb81b2c6c3c0bf8b6a4257b98423",
+      "bytes": 979257,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "spec": {
+      "path": "spec.json",
+      "sha256": "f83a8daac502b817c3a21c6e02f26a8901a99cbad2e68b6d8b9e4be256c0c64d",
+      "bytes": 3952
+    },
+    "prompt": {
+      "path": "prompt.txt",
+      "sha256": "0acc4cebae93cbb7d6f26aea5f50dedad3230c1d615028f0331470846bf7ac41",
+      "bytes": 4056
+    }
+  },
+  "references": [],
+  "transform": {
+    "mapping": "master = scale * source + offset (continuous pixel coordinates: pixel i spans [i, i + 1))",
+    "source_size": [
+      1024,
+      1024
+    ],
+    "source_subject_bbox": [
+      208,
+      124,
+      830,
+      936
+    ],
+    "crop_box": [
+      202,
+      118,
+      836,
+      942
+    ],
+    "crop_margin_px": 6,
+    "scale": 0.9704433497536946,
+    "offset": [
+      8.339901477832484,
+      17.665024630541865
+    ],
+    "canvas": [
+      1024,
+      1024
+    ],
+    "resampler": "lanczos",
+    "premultiplied": true,
+    "alpha_floor_px": 3524,
+    "subject_parts": 1,
+    "ignored_parts": 0,
+    "ignored_px": 0,
+    "source_touches": [],
+    "key_rgb": [
+      255,
+      0,
+      255
+    ]
+  },
+  "route": "host:image-generator",
+  "provenance": {
+    "command": "prompt",
+    "run": "../master-takes-01",
+    "take": null,
+    "source_name": "generated.png",
+    "source_sha256": "b4072344a53d1c69b2f950f503a85a86e94afb81b2c6c3c0bf8b6a4257b98423",
+    "media": null,
+    "media_cli_source": null,
+    "edit": null
+  },
+  "matte": {
+    "requested": "soft",
+    "key_estimate": {
+      "key": [
+        253.0,
+        4.0,
+        252.0
+      ],
+      "source": "border_median",
+      "valid": true,
+      "ring_share": 1.0,
+      "coverage": 0.7866926193237305,
+      "distance_from_declared": 5.39
+    },
+    "quality": "soft",
+    "interior_despill": false,
+    "qa": {
+      "opaque_key_px": 0,
+      "outer_ring_spill_fraction": 0.0001606425702811245,
+      "semitransparent_fraction": 0.07508755969979532,
+      "enclosed_key_pockets": 0,
+      "key_hued_px": 7,
+      "visible_px": 219850
+    },
+    "key_choice": {
+      "status": "ok",
+      "overlap_share": 0.000225,
+      "rule": "reject a key when more than 0.5% of subject pixels have key dominance >= 40; first acceptable candidate wins"
+    }
+  },
+  "warnings": []
+}

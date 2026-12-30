@@ -248,6 +248,8 @@ export interface PlayerClassVisualSpec {
   role: PlayerClass;
   classLabel: string;
   worldHeight: number;
+  /** Optional visible head height for HP bars, status icons, and floating damage text */
+  visualHeight?: number;
   pngYOffset: number;
   radius: number;
   baseMoveSpeed: number;
@@ -282,13 +284,17 @@ export const PLAYER_CLASS_SPECS: Record<PlayerClass, PlayerClassVisualSpec> = {
   archer: {
     role: 'archer',
     classLabel: 'Archer',
-    worldHeight: 2.24,
-    pngYOffset: -0.045,
+    // Calibrated for 144x144 normalized flip-strip cells (95px body / 144px cell):
+    // 3.02 * (95 / 144) = 1.9924u visible height === Assassin (2.26 * 0.8816 = 1.9925u).
+    // Foot baseline at anchorY=142 (2px bottom pad = 0.0419u) + pngYOffset(-0.025) + 0.02 = +0.0369u === Assassin (+0.0371u).
+    worldHeight: 3.02,
+    visualHeight: 2.16,
+    pngYOffset: -0.025,
     radius: 0.5,
     baseMoveSpeed: 7.1,
     dashSpeed: 17.8,
-    ringColor: 0x9bff6b,
-    dashGlowColor: 0x2c8c4a,
+    ringColor: 0x6ce8de,
+    dashGlowColor: 0x2f9996,
   },
   silat: {
     role: 'silat',
@@ -415,7 +421,19 @@ export class Player extends Entity {
   private readonly dashDir = new THREE.Vector3(0, 0, -1);
   private actionAnimTimer = 0;
   private actionAnimMotion: 'attack' | 'skill' = 'attack';
+  private actionAnimPlaybackRate = 1.0;
   private attackFacingLockTimer = 0;
+  private hurtAnimDuration = 0.24;
+  private deathFallbackTimer = 0;
+  /** Deferred projectile/skill release synced to the `a4` release event frame on flip-strip Archer */
+  private pendingRelease: {
+    action: PlayerActionRequest;
+    motion: 'attack' | 'skill';
+    aimDir: THREE.Vector3;
+    released: boolean;
+    fallbackTimer: number;
+  } | null = null;
+  private readonly pendingFrameActions: PlayerActionRequest[] = [];
   private onDamagedListener: ((attacker: Enemy, amount: number) => void) | null = null;
   private readonly selectionRing: THREE.Mesh;
   private readonly holyShieldMesh: THREE.Mesh;
@@ -466,6 +484,7 @@ export class Player extends Entity {
       atlasSet,
       worldWidth,
       worldHeight,
+      visualHeight: spec.visualHeight,
       spriteYOffset,
       radius: spec.radius,
       maxHp: state.maxHp,
@@ -476,6 +495,16 @@ export class Player extends Entity {
     this.spec = spec;
     this.customName = state.name;
     this.applyProgressionState(state, true);
+
+    // Sync deferred projectile & skill launches to the exact `a4` release event frame on flip-strip kits
+    if (this.sprite.isFlipStrip) {
+      this.sprite.setFrameEventListener((eventName, _frameIndex, motionState) => {
+        if (eventName !== 'release') return;
+        const pending = this.pendingRelease;
+        if (!pending || pending.released || pending.motion !== motionState) return;
+        this.emitPendingRelease(pending);
+      });
+    }
 
     // Spawn cleanly in Aetheria Town Grand Central Plaza (Alun-Alun) facing the Fountain
     this.position.set(0, 0.08, 7.2);
@@ -511,7 +540,7 @@ export class Player extends Entity {
       wireframe: false,
     });
     this.holyShieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-    this.holyShieldMesh.position.y = spec.worldHeight * 0.48;
+    this.holyShieldMesh.position.y = this.height * 0.48;
     this.holyShieldMesh.visible = false;
     this.group.add(this.holyShieldMesh);
 
@@ -657,6 +686,30 @@ export class Player extends Entity {
     super.applyKnockback(direction, force * resistMult);
   }
 
+  override triggerHurtRecoil(duration = 0.24): void {
+    this.hurtAnimDuration = Math.max(0.14, duration);
+    super.triggerHurtRecoil(duration);
+  }
+
+  private emitPendingRelease(pending: NonNullable<Player['pendingRelease']>): void {
+    if (pending.released) return;
+    pending.released = true;
+    const act = pending.action;
+    if (
+      act.type === 'archer-shot' ||
+      act.type === 'class-skill' ||
+      act.type === 'air-attack' ||
+      act.type === 'charged-heavy'
+    ) {
+      act.origin.copy(this.getProjectileOrigin(pending.aimDir));
+      if (act.type === 'air-attack') {
+        act.origin.y += this.jumpHeight;
+      }
+    }
+    this.pendingFrameActions.push(act);
+    this.pendingRelease = null;
+  }
+
   applyProgressionState(state: PlayerProgressionState, syncVitals = true): void {
     this.customName = state.name;
     this.level = state.level;
@@ -775,8 +828,12 @@ export class Player extends Entity {
     this.dashTimer = 0;
     this.invulnTimer = 0.6;
     this.hurtAnimTimer = 0;
+    this.deathFallbackTimer = 0;
     this.actionAnimTimer = 0;
+    this.actionAnimPlaybackRate = 1.0;
     this.attackFacingLockTimer = 0;
+    this.pendingRelease = null;
+    this.pendingFrameActions.length = 0;
     this.holyShieldAmount = 0;
     this.holyShieldMax = 0;
     this.holyShieldTimer = 0;
@@ -789,6 +846,9 @@ export class Player extends Entity {
     this.holyShieldMesh.visible = false;
     this.group.visible = true;
     this.selectionRing.visible = true;
+    this.sprite.setTiltZ(0);
+    this.sprite.setFadeOpacity(1);
+    this.sprite.setScaleMultiplier(1, 1);
     this.sprite.setEmissiveGlow(0x000000, 1.0);
     this.sprite.play('idle', { restart: true });
   }
@@ -797,11 +857,20 @@ export class Player extends Entity {
     this.alive = false;
     this.dashTimer = 0;
     this.velocity.set(0, 0, 0);
+    this.actionAnimTimer = 0;
+    this.pendingRelease = null;
+    this.pendingFrameActions.length = 0;
     this.selectionRing.visible = false;
-    if (this.sprite.hasMotion('death')) {
+    if (this.sprite.hasDedicatedDeath && this.sprite.hasMotion('death')) {
       this.group.visible = true;
       this.sprite.setEmissiveGlow(0x000000, 1.0);
       this.sprite.play('death', { fps: 7, loop: false, restart: true });
+    } else if (this.sprite.isFlipStrip) {
+      // Zero-cost clean defeat fallback: lock onto Gale-Clockwork idle frame and smoothly tilt-down + fade
+      this.group.visible = true;
+      this.deathFallbackTimer = 0.0001;
+      this.sprite.setEmissiveGlow(0x000000, 1.0);
+      this.sprite.play('idle', { fps: 0, loop: false, restart: true, startCol: 0 });
     } else {
       this.group.visible = false;
     }
@@ -870,6 +939,15 @@ export class Player extends Entity {
     if (this.role === 'mage') {
       const cameraYaw = camera ? getCameraYaw(camera) : this.sprite.mesh.rotation.y;
       return this.getMageStaffOrbWorldPosition(cameraYaw, { useCastReleaseAnchor: true });
+    }
+    if (this.role === 'archer' && this.sprite.isFlipStrip) {
+      // Match directional bow release height (overhead N arch, waist-level S crescent, shoulder-level E/W/diagonals)
+      const dir8 = this.sprite.getDirection8();
+      const bowY = dir8 === Direction8.N ? 1.24 : dir8 === Direction8.S ? 0.94 : 1.06;
+      return this.position
+        .clone()
+        .add(new THREE.Vector3(0, bowY, 0))
+        .addScaledVector(aimDir, 0.78);
     }
     const heightOffset = this.role === 'support' ? 1.08 : 1.02;
     return this.position
@@ -983,6 +1061,18 @@ export class Player extends Entity {
       this.velocity.set(0, 0, 0);
       this.selectionRing.visible = false;
       this.updateBase(dt, camera, world);
+      if (this.sprite.isFlipStrip && !this.sprite.hasDedicatedDeath && this.deathFallbackTimer > 0) {
+        this.deathFallbackTimer += dt;
+        const t = THREE.MathUtils.clamp(this.deathFallbackTimer / 0.55, 0, 1);
+        const eased = 1 - Math.pow(1 - t, 3);
+        // Tilt down backward away from current facing direction & fade out cleanly on the current directional idle pose
+        const dir = this.sprite.getDirection8();
+        const facingLeft = dir === Direction8.W || dir === Direction8.SW || dir === Direction8.NW;
+        const tiltSign = facingLeft ? -1 : 1;
+        this.sprite.setTiltZ(tiltSign * eased * 1.38);
+        this.sprite.setFadeOpacity(1 - 0.68 * eased);
+        this.sprite.mesh.position.y += eased * 0.16;
+      }
       return actions;
     }
 
@@ -1193,6 +1283,15 @@ export class Player extends Entity {
 
     // Dash (`Space` / Touch Dash)
     if (input.consumeDash() && this.dashCooldown <= 0 && !this.status.isIncapacitated()) {
+      // Preserve paid skill cast if dashed right before `a4`, otherwise allow snappy basic-attack dash-cancel
+      if (this.pendingRelease && !this.pendingRelease.released) {
+        if (this.pendingRelease.action.type === 'class-skill') {
+          this.emitPendingRelease(this.pendingRelease);
+        } else {
+          this.pendingRelease = null;
+        }
+      }
+      this.actionAnimTimer = 0;
       this.dashDir.copy(moveMag > 0.05 ? moveWorld : this.facingDir).normalize();
       this.facingDir.copy(this.dashDir);
       const dir8 = resolveDirection8(this.dashDir, camera, this.direction8);
@@ -1294,17 +1393,11 @@ export class Player extends Entity {
           isFinishTrigger,
           forcedAutoTarget,
         );
-        this.attackCooldown = 0.3 / this.attackSpeedMult;
-        this.actionAnimTimer = 0.36;
-        this.actionAnimMotion = this.sprite.hasMotion('skill') ? 'skill' : 'attack';
-        this.attackFacingLockTimer = 0.3;
-        this.sprite.play(this.actionAnimMotion, { fps: 12, loop: false, restart: true });
-
         const targetPos = target
           ? target.position.clone()
           : this.position.clone().addScaledVector(worldDir, this.isMeleeRole ? 3.2 : 5.8);
 
-        actions.push({
+        const skillAction: PlayerActionRequest = {
           type: 'class-skill',
           actor: this,
           slotIndex: slotIdx,
@@ -1314,7 +1407,35 @@ export class Player extends Entity {
           direction8: dir8,
           targetPos,
           lockedTarget: forcedAutoTarget,
-        });
+        };
+
+        if (this.role === 'archer' && this.sprite.isFlipStrip) {
+          // Native 1.0x timing preserving full `a3:10` peak charge hold and `a4:8` release burst
+          const skillRate = 1.0;
+          const clipDur = this.sprite.getClipDurationSec('skill', skillRate);
+          const releaseTime = this.sprite.getEventTimeSec('skill', 'release', skillRate) ?? 0.45;
+          this.attackCooldown = Math.max(releaseTime + 0.18, 0.56) / this.attackSpeedMult;
+          this.actionAnimTimer = clipDur;
+          this.actionAnimMotion = 'skill';
+          this.actionAnimPlaybackRate = skillRate;
+          this.attackFacingLockTimer = releaseTime + 0.16;
+          this.pendingRelease = {
+            action: skillAction,
+            motion: 'skill',
+            aimDir: worldDir.clone(),
+            released: false,
+            fallbackTimer: releaseTime + 0.08,
+          };
+          this.sprite.play('skill', { playbackRate: skillRate, loop: false, restart: true });
+        } else {
+          this.attackCooldown = 0.3 / this.attackSpeedMult;
+          this.actionAnimTimer = 0.36;
+          this.actionAnimMotion = this.sprite.hasMotion('skill') ? 'skill' : 'attack';
+          this.actionAnimPlaybackRate = 1.0;
+          this.attackFacingLockTimer = 0.3;
+          this.sprite.play(this.actionAnimMotion, { fps: 12, loop: false, restart: true });
+          actions.push(skillAction);
+        }
         castedSkill = true;
         break;
       }
@@ -1368,17 +1489,11 @@ export class Player extends Entity {
                   false,
                   null,
                 );
-                this.attackCooldown = 0.3 / this.attackSpeedMult;
-                this.actionAnimTimer = 0.36;
-                this.actionAnimMotion = this.sprite.hasMotion('skill') ? 'skill' : 'attack';
-                this.attackFacingLockTimer = 0.3;
-                this.sprite.play(this.actionAnimMotion, { fps: 12, loop: false, restart: true });
-
                 const targetPos = target
                   ? target.position.clone()
                   : this.position.clone().addScaledVector(worldDir, this.isMeleeRole ? 3.2 : 5.8);
 
-                actions.push({
+                const quickSkillAction: PlayerActionRequest = {
                   type: 'class-skill',
                   actor: this,
                   slotIndex: 1,
@@ -1388,7 +1503,35 @@ export class Player extends Entity {
                   direction8: dir8,
                   targetPos,
                   lockedTarget: null,
-                });
+                };
+
+                if (this.role === 'archer' && this.sprite.isFlipStrip) {
+                  const skillRate = 1.0;
+                  const clipDur = this.sprite.getClipDurationSec('skill', skillRate);
+                  const releaseTime =
+                    this.sprite.getEventTimeSec('skill', 'release', skillRate) ?? 0.45;
+                  this.attackCooldown = Math.max(releaseTime + 0.18, 0.56) / this.attackSpeedMult;
+                  this.actionAnimTimer = clipDur;
+                  this.actionAnimMotion = 'skill';
+                  this.actionAnimPlaybackRate = skillRate;
+                  this.attackFacingLockTimer = releaseTime + 0.16;
+                  this.pendingRelease = {
+                    action: quickSkillAction,
+                    motion: 'skill',
+                    aimDir: worldDir.clone(),
+                    released: false,
+                    fallbackTimer: releaseTime + 0.08,
+                  };
+                  this.sprite.play('skill', { playbackRate: skillRate, loop: false, restart: true });
+                } else {
+                  this.attackCooldown = 0.3 / this.attackSpeedMult;
+                  this.actionAnimTimer = 0.36;
+                  this.actionAnimMotion = this.sprite.hasMotion('skill') ? 'skill' : 'attack';
+                  this.actionAnimPlaybackRate = 1.0;
+                  this.attackFacingLockTimer = 0.3;
+                  this.sprite.play(this.actionAnimMotion, { fps: 12, loop: false, restart: true });
+                  actions.push(quickSkillAction);
+                }
                 castedSkill = true;
               }
             }
@@ -1423,18 +1566,37 @@ export class Player extends Entity {
         false,
         null,
       );
-      this.attackCooldown = 0.24 / this.attackSpeedMult;
-      this.actionAnimTimer = 0.28;
-      this.actionAnimMotion = 'attack';
-      this.attackFacingLockTimer = 0.22;
-      this.sprite.play('attack', { fps: 16, loop: false, restart: true });
-      actions.push({
+      const airAction: PlayerActionRequest = {
         type: 'air-attack',
         actor: this,
         origin: this.getProjectileOrigin(worldDir, camera).add(new THREE.Vector3(0, this.jumpHeight, 0)),
         direction: worldDir,
         direction8: dir8,
-      });
+      };
+      if (this.role === 'archer' && this.sprite.isFlipStrip) {
+        const rate = 1.6 * Math.max(0.85, this.attackSpeedMult);
+        this.attackCooldown = 0.32 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.42 / Math.max(0.85, this.attackSpeedMult);
+        this.actionAnimMotion = 'attack';
+        this.actionAnimPlaybackRate = rate;
+        this.attackFacingLockTimer = 0.26;
+        this.pendingRelease = {
+          action: airAction,
+          motion: 'attack',
+          aimDir: worldDir.clone(),
+          released: false,
+          fallbackTimer: 0.2,
+        };
+        this.sprite.play('attack', { playbackRate: rate, loop: false, restart: true, startCol: 3 });
+      } else {
+        this.attackCooldown = 0.24 / this.attackSpeedMult;
+        this.actionAnimTimer = 0.28;
+        this.actionAnimMotion = 'attack';
+        this.actionAnimPlaybackRate = 1.0;
+        this.attackFacingLockTimer = 0.22;
+        this.sprite.play('attack', { fps: 16, loop: false, restart: true });
+        actions.push(airAction);
+      }
       firedHeavyOrAir = true;
     }
 
@@ -1459,21 +1621,41 @@ export class Player extends Entity {
           false,
           null,
         );
-        this.attackCooldown = 0.42 / this.attackSpeedMult;
-        this.actionAnimTimer = 0.4;
-        this.actionAnimMotion = 'attack';
-        this.attackFacingLockTimer = 0.34;
-        this.sprite.play('attack', { fps: 13, loop: false, restart: true });
-        if (this.isMeleeRole) {
-          this.knockback.addScaledVector(worldDir, 7.8);
-        }
-        actions.push({
+        const heavyAction: PlayerActionRequest = {
           type: 'charged-heavy',
           actor: this,
           origin: this.getProjectileOrigin(worldDir, camera),
           direction: worldDir,
           direction8: dir8,
-        });
+        };
+        if (this.role === 'archer' && this.sprite.isFlipStrip) {
+          // Already charged 0.65s: snap into peak `a3` draw -> immediate explosive `a4` release
+          const rate = 1.35 * Math.max(0.85, this.attackSpeedMult);
+          this.attackCooldown = 0.44 / this.attackSpeedMult;
+          this.actionAnimTimer = 0.46 / Math.max(0.85, this.attackSpeedMult);
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = rate;
+          this.attackFacingLockTimer = 0.34;
+          this.pendingRelease = {
+            action: heavyAction,
+            motion: 'attack',
+            aimDir: worldDir.clone(),
+            released: false,
+            fallbackTimer: 0.18,
+          };
+          this.sprite.play('attack', { playbackRate: rate, loop: false, restart: true, startCol: 4 });
+        } else {
+          this.attackCooldown = 0.42 / this.attackSpeedMult;
+          this.actionAnimTimer = 0.4;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = 1.0;
+          this.attackFacingLockTimer = 0.34;
+          this.sprite.play('attack', { fps: 13, loop: false, restart: true });
+          if (this.isMeleeRole) {
+            this.knockback.addScaledVector(worldDir, 7.8);
+          }
+          actions.push(heavyAction);
+        }
         firedHeavyOrAir = true;
       }
       this.chargeHoldTimer = 0;
@@ -1605,18 +1787,40 @@ export class Player extends Entity {
           direction8: dir8,
         });
       } else {
-        this.attackCooldown = 0.24 / this.attackSpeedMult;
-        this.actionAnimTimer = 0.22;
-        this.actionAnimMotion = 'attack';
-        this.attackFacingLockTimer = 0.18;
-        this.sprite.play('attack', { fps: 16, loop: false, restart: true });
-        actions.push({
+        const shotAction: PlayerActionRequest = {
           type: 'archer-shot',
           actor: this,
           origin: this.getProjectileOrigin(worldDir),
           direction: worldDir,
           direction8: dir8,
-        });
+        };
+        if (this.sprite.isFlipStrip) {
+          // Snappy ~1.35x playback of Piercing Gale-Gear Shot, firing arrow cleanly on `a4` release
+          const attackRate = 1.35 * Math.max(0.85, this.attackSpeedMult);
+          const clipDur = this.sprite.getClipDurationSec('attack', attackRate);
+          const releaseTime = this.sprite.getEventTimeSec('attack', 'release', attackRate) ?? 0.333;
+          this.attackCooldown = releaseTime + 0.14 / Math.max(0.85, this.attackSpeedMult);
+          this.actionAnimTimer = clipDur;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = attackRate;
+          this.attackFacingLockTimer = releaseTime + 0.12;
+          this.pendingRelease = {
+            action: shotAction,
+            motion: 'attack',
+            aimDir: worldDir.clone(),
+            released: false,
+            fallbackTimer: releaseTime + 0.08,
+          };
+          this.sprite.play('attack', { playbackRate: attackRate, loop: false, restart: true });
+        } else {
+          this.attackCooldown = 0.24 / this.attackSpeedMult;
+          this.actionAnimTimer = 0.22;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = 1.0;
+          this.attackFacingLockTimer = 0.18;
+          this.sprite.play('attack', { fps: 16, loop: false, restart: true });
+          actions.push(shotAction);
+        }
       }
     }
 
@@ -1631,8 +1835,26 @@ export class Player extends Entity {
         this.sprite.setEmissiveGlow(0x5b28c4, 1.1);
       } else if (this.postDashEmpowered) {
         this.sprite.setEmissiveGlow(0x9e5b14, 0.55);
+      } else if (
+        this.role === 'archer' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimTimer > 0 &&
+        this.actionAnimMotion === 'skill' &&
+        (this.sprite.getFrameColumn() === 4 || this.sprite.getFrameColumn() === 5)
+      ) {
+        this.sprite.setEmissiveGlow(0x22787a, 0.65);
       } else {
         this.sprite.setEmissiveGlow(0x000000, 1.0);
+      }
+      // Allow crisp kiting recovery once Archer's `a4` arrow has already released
+      const inArcherRecovery =
+        this.role === 'archer' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimMotion === 'attack' &&
+        this.pendingRelease === null &&
+        this.sprite.getFrameColumn() >= 7;
+      if (inArcherRecovery) {
+        this.actionAnimTimer = 0;
       }
       const attackSlow = this.actionAnimTimer > 0 ? 0.45 : 1.0;
       this.velocity.copy(moveWorld).multiplyScalar(this.moveSpeed * moveMag * speedMult * attackSlow);
@@ -1641,6 +1863,14 @@ export class Player extends Entity {
         this.sprite.setEmissiveGlow(0x5b28c4, 1.1);
       } else if (this.postDashEmpowered) {
         this.sprite.setEmissiveGlow(0x9e5b14, 0.55);
+      } else if (
+        this.role === 'archer' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimTimer > 0 &&
+        this.actionAnimMotion === 'skill' &&
+        (this.sprite.getFrameColumn() === 4 || this.sprite.getFrameColumn() === 5)
+      ) {
+        this.sprite.setEmissiveGlow(0x22787a, 0.65);
       } else {
         this.sprite.setEmissiveGlow(0x000000, 1.0);
       }
@@ -1649,10 +1879,60 @@ export class Player extends Entity {
 
     this.selectMotionAnimation(this.dashTimer > 0 ? 15 : 10, 5.5);
     this.updateBase(dt, camera, world);
+
+    // Safety fallback & drain of frame-synced `a4` release events on the exact same frame
+    if (this.pendingRelease && !this.pendingRelease.released) {
+      this.pendingRelease.fallbackTimer -= dt;
+      if (this.pendingRelease.fallbackTimer <= 0) {
+        this.emitPendingRelease(this.pendingRelease);
+      }
+    }
+    if (this.pendingFrameActions.length > 0) {
+      for (let i = 0; i < this.pendingFrameActions.length; i++) {
+        actions.push(this.pendingFrameActions[i]);
+      }
+      this.pendingFrameActions.length = 0;
+    }
+
+    // Crisp knockback tilt fallback for clip-kit characters without a dedicated hurt clip (keeps current facing direction row)
+    if (this.sprite.isFlipStrip && !this.sprite.hasDedicatedHurt) {
+      if (this.hurtAnimTimer > 0) {
+        const p = THREE.MathUtils.clamp(this.hurtAnimTimer / Math.max(0.1, this.hurtAnimDuration), 0, 1);
+        const dir = this.sprite.getDirection8();
+        const facingLeft = dir === Direction8.W || dir === Direction8.SW || dir === Direction8.NW;
+        const tiltSign = facingLeft ? -1 : 1;
+        this.sprite.setTiltZ(tiltSign * p * 0.24);
+      } else {
+        this.sprite.setTiltZ(0);
+      }
+    }
+
     return actions;
   }
 
   private selectMotionAnimation(walkFps: number, idleFps: number): void {
+    if (this.sprite.isFlipStrip) {
+      if (this.actionAnimTimer > 0) {
+        this.sprite.play(this.actionAnimMotion, {
+          playbackRate: this.actionAnimPlaybackRate,
+          loop: false,
+        });
+      } else if (this.hurtAnimTimer > 0) {
+        if (this.sprite.hasDedicatedHurt) {
+          this.sprite.play('hurt', { playbackRate: 1.0, loop: false });
+        } else {
+          // Zero-cost fallback: crisp hit-flash + knockback tilt using Gale-Clockwork idle pose
+          this.sprite.play('idle', { fps: 0, loop: false, startCol: 0 });
+        }
+      } else if (this.velocity.lengthSq() > 0.25) {
+        const walkRate = this.dashTimer > 0 ? 1.45 : THREE.MathUtils.clamp(this.moveSpeedMult, 0.85, 1.35);
+        this.sprite.play('walk', { playbackRate: walkRate, loop: true });
+      } else {
+        this.sprite.play('idle', { playbackRate: 1.0, loop: true });
+      }
+      return;
+    }
+
     if (this.actionAnimTimer > 0) {
       this.sprite.play(this.actionAnimMotion, {
         fps: this.actionAnimMotion === 'skill' ? 12 : 13,

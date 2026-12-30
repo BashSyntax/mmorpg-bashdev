@@ -192,6 +192,7 @@ export const CLASS_FX_PALETTES = {
   mageFire: ['#4a1410', '#8a1e16', '#cf2b1d', '#f55d1d', '#ff922e', '#ffc942', '#fff3a6', '#ffffff'],
   mageIce: ['#121b42', '#1f3678', '#2d63ba', '#42a3e8', '#78ddff', '#c2f6ff', '#f0fdff', '#ffffff'],
   archerWind: ['#123822', '#1d6637', '#2fa34b', '#63d963', '#a6ff7a', '#e0ffb8', '#ffffff'],
+  archerGaleGold: ['#16283d', '#246670', '#3ca8a6', '#72ded4', '#b8f7ed', '#f2cf78', '#fff8d6'],
   archerGold: ['#4a280a', '#915212', '#d48d1e', '#f7c836', '#ffe778', '#fff8c4', '#ffffff'],
   silatTiger: ['#4a160c', '#8f2e12', '#d45617', '#f78c24', '#ffc23d', '#ffea8a', '#ffffff'],
   silatWindDust: ['#47311a', '#7d592b', '#b88b44', '#e3bd68', '#f7dfa0', '#fff7d6', '#ffffff'],

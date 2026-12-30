@@ -1,0 +1,170 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "b",
+  "kind": "between",
+  "marks": {
+    "near right draw hand": "lime",
+    "far left bow hand": "violet"
+  },
+  "dyes": {
+    "near right draw hand": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          238,
+          193,
+          140
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          104,
+          60,
+          44
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ]
+    ],
+    "far left bow hand": [
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          247,
+          209,
+          158
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          194,
+          101,
+          80
+        ]
+      ]
+    ]
+  },
+  "painting": {
+    "path": "gen-b/generated.jpg",
+    "sha256": "5fcf85b53a03413ae82b3883d699d04399c2fb5b87717d12d54d1ac9cecba5f0",
+    "bytes": 1306668
+  },
+  "squares": {
+    "asked": 4,
+    "painted": [
+      4.024,
+      4.0
+    ]
+  },
+  "drawings": {
+    "b1": {
+      "file": "b1.png",
+      "unrest": 10.5,
+      "off": 0.023,
+      "link": "a1",
+      "dx": -32,
+      "edge": 0,
+      "y": -53,
+      "placed": "sheet",
+      "size": [
+        165,
+        170
+      ]
+    },
+    "b2": {
+      "file": "b2.png",
+      "unrest": 9.7,
+      "off": 0.021,
+      "link": "a4",
+      "dx": 1,
+      "edge": 0,
+      "y": -53,
+      "placed": "sheet",
+      "size": [
+        145,
+        172
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "warn",
+    "warnings": [
+      "b1: something of it hangs 53 dots under the ground line. Is that the tip of a thing, or cloth? Look at the feet in look.png. Where they stand right, move that thing up or erase what hangs there (\"repairs\"); where they do not, lift the drawing (\"air\": {\"b1\": 0})",
+      "b2: something of it hangs 53 dots under the ground line. Is that the tip of a thing, or cloth? Look at the feet in look.png. Where they stand right, move that thing up or erase what hangs there (\"repairs\"); where they do not, lift the drawing (\"air\": {\"b2\": 0})"
+    ],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

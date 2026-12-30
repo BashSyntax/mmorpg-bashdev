@@ -1,0 +1,210 @@
+{
+  "schema": "generate2dsprite.painted_motion_ask.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "a",
+  "kind": "fit",
+  "key": "magenta",
+  "size": [
+    1536,
+    1024
+  ],
+  "references": [
+    "1-rough.png",
+    "2-sprite.png"
+  ],
+  "marks": {
+    "near right draw hand": "lime",
+    "far left bow hand": "violet"
+  },
+  "dyes": {
+    "near right draw hand": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          238,
+          193,
+          140
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          115,
+          73,
+          52
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          104,
+          60,
+          44
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          74,
+          45,
+          39
+        ]
+      ]
+    ],
+    "far left bow hand": [
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          247,
+          209,
+          158
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          224,
+          150,
+          118
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          194,
+          101,
+          80
+        ]
+      ]
+    ]
+  },
+  "cell": 4,
+  "places": [
+    {
+      "name": "a1",
+      "origin": [
+        70,
+        115
+      ],
+      "box": [
+        -39,
+        39,
+        0,
+        95
+      ]
+    },
+    {
+      "name": "a2",
+      "origin": [
+        182,
+        115
+      ],
+      "box": [
+        -42,
+        43,
+        1,
+        96
+      ]
+    },
+    {
+      "name": "a3",
+      "origin": [
+        304,
+        115
+      ],
+      "box": [
+        -48,
+        49,
+        1,
+        94
+      ]
+    },
+    {
+      "name": "a4",
+      "origin": [
+        82,
+        236
+      ],
+      "box": [
+        -54,
+        54,
+        0,
+        94
+      ]
+    },
+    {
+      "name": "a5",
+      "origin": [
+        207,
+        236
+      ],
+      "box": [
+        -43,
+        43,
+        0,
+        102
+      ]
+    },
+    {
+      "name": "a6",
+      "origin": [
+        316,
+        236
+      ],
+      "box": [
+        -38,
+        37,
+        0,
+        95
+      ]
+    }
+  ],
+  "next": "generate2dmedia/scripts/route_media.py image --prompt-file <this folder>/prompt.txt --reference <this folder>/1-rough.png --reference <this folder>/2-sprite.png --size 1536x1024 --out-dir NEW, then painted_motion.py read --plan <the plan> --ask <this folder> --painting NEW/generated.png --output-dir <beside the plan>/a",
+  "qa": {
+    "status": "pass",
+    "warnings": []
+  }
+}

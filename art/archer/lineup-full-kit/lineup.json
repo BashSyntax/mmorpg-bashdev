@@ -1,0 +1,54 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "/Users/bash/game-dev/mmorpg/art/archer/pixel-sprite/archer.png",
+ "masterHeight": 95,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/idle_breath",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    95,
+    94
+   ],
+   "firstDiffersBy": 0
+  },
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/agile_run/set-agile_run",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    96,
+    86,
+    98,
+    96,
+    86,
+    98
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "/Users/bash/game-dev/mmorpg/art/archer/piercing_shot/set-piercing_gale_gear_shot-final",
+   "kind": "set",
+   "drawings": 10,
+   "heights": [
+    96,
+    95,
+    90,
+    90,
+    86,
+    90,
+    90,
+    95,
+    95,
+    96
+   ],
+   "firstDiffersBy": 1
+  }
+ ],
+ "firstDrawingDiffers": [],
+ "verdict": "same",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}
