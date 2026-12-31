@@ -1,0 +1,75 @@
+{
+  "route": "api:pixellab",
+  "models": [
+    "bitforge",
+    "pixflux"
+  ],
+  "balance_before": {
+    "credits": {
+      "type": "usd",
+      "usd": 0.0
+    },
+    "subscription": {
+      "type": "generations",
+      "status": "trial",
+      "plan": null,
+      "generations": 7.0,
+      "total": 40.0
+    }
+  },
+  "balance_after": {
+    "credits": {
+      "type": "usd",
+      "usd": 0.0
+    },
+    "subscription": {
+      "type": "generations",
+      "status": "trial",
+      "plan": null,
+      "generations": 5.0,
+      "total": 40.0
+    }
+  },
+  "takes": [
+    {
+      "take": 1,
+      "endpoint": "/create-image-bitforge",
+      "elapsed_s": 20.3,
+      "usage": {
+        "type": "generations",
+        "generations": 1.0
+      },
+      "seed": 10421,
+      "style_strength": 50,
+      "coverage_percentage": 75,
+      "file": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-01/generated.png"
+    },
+    {
+      "take": 2,
+      "endpoint": "/create-image-bitforge",
+      "elapsed_s": 23.35,
+      "usage": {
+        "type": "generations",
+        "generations": 1.0
+      },
+      "seed": 20887,
+      "style_strength": 34,
+      "coverage_percentage": 75,
+      "file": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-02/generated.png"
+    },
+    {
+      "take": 3,
+      "endpoint": "/create-image-pixflux",
+      "elapsed_s": 19.41,
+      "usage": {
+        "type": "generations",
+        "generations": 1.0
+      },
+      "seed": 31337,
+      "style_strength": null,
+      "coverage_percentage": null,
+      "file": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-03/generated.png",
+      "cached": true
+    }
+  ]
+}

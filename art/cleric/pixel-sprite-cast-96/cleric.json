@@ -1,0 +1,138 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "master",
+ "name": "cleric",
+ "size": [
+  70,
+  108
+ ],
+ "cells": 4402,
+ "colours": 36,
+ "palette": [
+  "#28150c",
+  "#341818",
+  "#353852",
+  "#3d4365",
+  "#3e2a28",
+  "#442856",
+  "#514550",
+  "#526085",
+  "#54352e",
+  "#5f3858",
+  "#654032",
+  "#685662",
+  "#6a76a2",
+  "#734a38",
+  "#786571",
+  "#8092ba",
+  "#83583d",
+  "#8c7682",
+  "#8f5e6b",
+  "#926644",
+  "#9a8a8f",
+  "#a67c54",
+  "#aa999a",
+  "#af625c",
+  "#b88c5e",
+  "#b9aaab",
+  "#c8bab2",
+  "#cea46c",
+  "#d0867b",
+  "#dcd0c2",
+  "#de9483",
+  "#e0b776",
+  "#ede0cd",
+  "#f0c696",
+  "#f7eede",
+  "#fcd7af"
+ ],
+ "feet": {
+  "middle": 46.5,
+  "row": 106
+ },
+ "anchor": [
+  47.0,
+  107
+ ],
+ "key": "magenta",
+ "howZoom": 8,
+ "read": {
+  "method": "beside the first master",
+  "cellPx": [
+   13.242,
+   13.242
+  ],
+  "lattice": {
+   "cell": 13.242,
+   "offset": [
+    -7.51,
+    0.4
+   ],
+   "equal": 3515,
+   "cells": 3523,
+   "share": 0.9977
+  },
+  "ownLattice": {
+   "shift": [
+    1.0,
+    0.5
+   ],
+   "flat": 10807,
+   "flatUnshifted": 10742,
+   "cells": 14464
+  },
+  "key": [
+   252,
+   2,
+   252
+  ],
+  "edge": {
+   "keyMixed": {
+    "removed": 0,
+    "darkened": 0
+   },
+   "keyTinted": 0,
+   "keyNear": 0,
+   "keyHoles": 0,
+   "keyInked": 3,
+   "keySpill": {
+    "removed": 0,
+    "recoloured": 0
+   },
+   "islandCells": 0
+  },
+  "outline": {
+   "line": [
+    40,
+    21,
+    12
+   ],
+   "specks": 2,
+   "bareCells": 43,
+   "lineCellsAdded": 46,
+   "closed": true,
+   "offset": [
+    0,
+    0
+   ],
+   "mode": "rule"
+  }
+ },
+ "rulerEqualShare": 0.9977,
+ "heightRows": 107,
+ "masterHeightRows": 95,
+ "solesBelowMasters": -0.96,
+ "warnings": [],
+ "source": {
+  "image": "art/cleric/cast-se-96-gen/generated.jpg",
+  "sha256": "9188279d200e3cbbadb5e96b84954bfe1063552aec05888c22f397ead56299f6"
+ },
+ "files": {
+  "sprite": "cleric.png",
+  "how": "cleric-how.png",
+  "review": "cleric-review.png",
+  "grounds": "cleric-grounds.png"
+ },
+ "note": "Drawn beside the first master, so one pixel of this sprite is one pixel of that one. Look at the review picture and at the sprite's edge on every ground before anything is made from it."
+}

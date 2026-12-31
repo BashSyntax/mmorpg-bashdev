@@ -1,0 +1,13 @@
+{
+  "take": 1,
+  "endpoint": "/create-image-bitforge",
+  "elapsed_s": 20.3,
+  "usage": {
+    "type": "generations",
+    "generations": 1.0
+  },
+  "seed": 10421,
+  "style_strength": 50,
+  "coverage_percentage": 75,
+  "file": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-01/generated.png"
+}

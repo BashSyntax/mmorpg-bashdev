@@ -1,0 +1,61 @@
+{
+  "sprite": "../../views/view-n/cleric_n.png",
+  "key": "magenta",
+  "loose": true,
+  "who": "a compact heroic-chibi young female holy cleric (67x96, about 2.8 heads tall) seen from STRAIGHT PURE BACK VIEW (N, turned directly away, NO face visible), wearing a smooth symmetrical ivory-white rounded cloth hood from behind with small pointed hood tip resting gently at upper center back, symmetrical ivory shoulder capelet featuring a prominent centered golden cross and golden filigree border trim, flowing symmetrical ivory clerical cloak back with golden filigree hem border and deep royal-blue inner lining visible in the lower center split and outer corners, and grounded symmetrical cuffed brown leather boots facing straight away",
+  "view": "straight pure back view (N) in 32-bit HD-2D JRPG view, turned directly AWAY from the viewer",
+  "limbs": "her symmetrical cloaked back and shoulders (book held in front out of sight except during raised cast), and two symmetrical cuffed brown leather boots planted squarely on the ground line facing away",
+  "keep": "exact 67x96 proportions, straight pure back view turned directly away (NO face visible!), symmetrical ivory-white rounded hood back with centered pointed hood tip, prominent centered golden cross on her ivory shoulder capelet back, flowing ivory cloak back with golden filigree hem and deep royal-blue inner lining at center split and outer corners; all holy golden light/cross-star/rune VFX are painted strictly as CRISP SOLID OPAQUE 1x PIXELS (bright ivory-white core, vivid sunlit gold body, warm amber edge \u2014 ZERO blurry glow or semi-transparent halo!) and stay well inside the cell bounds with generous margin",
+  "measure": [
+    13,
+    0,
+    53,
+    37
+  ],
+  "moves": {
+    "radiant_cast": {
+      "what": "one crisp holy spellcast facing straight AWAY from the viewer (pure back view N, NO face visible): raising her spellbook upward in front of her so warm golden light & ribbons surge above her shoulders/hood, peak blazing holy updraft lifting her ivory cloak back, explosive radiant golden-white cross-star rays and rising holy runes bursting cleanly upward and outward above her hood/shoulders, gentle settling recoil with fading golden motes, and smooth composed return to idle",
+      "room": [
+        128,
+        128
+      ],
+      "order": "a1:4 b1:4 a2:5 a3:10 a4:8 b2:6 a5:5 a6:5",
+      "events": {
+        "hit": "a4",
+        "release": "a4"
+      },
+      "keys": [
+        "POISED CAST START (PURE BACK N): grounded solidly facing straight AWAY (NO face visible) with both symmetrical brown boots planted on the ground line, her cloaked elbows lift slightly outward as she raises her spellbook in front of her chest, subtle warm sunlit-gold edge light peeking slightly past both sides of her ivory shoulder capelet",
+        "SWIRLING RADIANT GATHER (PURE BACK N): bracing gracefully facing straight AWAY on both grounded boots, crisp solid bright-gold and ivory-white ribbons of holy light curl 8 to 10 pixels upward symmetrically from behind both shoulders and past the sides of her ivory hood with 2 to 3 tiny crisp solid golden pixel sparkles rising cleanly above her hood, ivory cloak hem and golden-cross capelet lifting subtly from gathering magic",
+        "PEAK HOLY CHARGE HOLD (PURE BACK N): at full dramatic holy anticipation facing straight AWAY with both boots braced slightly wider on the ground line, a blazing solid ivory-white and vivid sunlit-gold radiance crown surges 14 to 16 pixels straight upward cleanly above her symmetrical ivory hood and golden-cross shoulder capelet, her flowing ivory cloak hem lifted dramatically upward revealing the deep royal-blue inner lining underneath",
+        "RADIANT RELEASE BURST (PURE BACK N HIT / RELEASE): bracing wide and solidly in a decisive grounded stance facing straight AWAY, unleashing a vivid, razor-crisp SOLID OPAQUE golden-white 8-point cross-star light burst (26 to 32 pixels wide, bright ivory-white core, vivid sunlit gold rays, warm amber outer edge \u2014 ZERO blurry halo!) soaring cleanly just above and behind the top of her ivory hood and shoulders (leaving her symmetrical hood, golden-cross capelet, and billowing royal-blue-lined ivory cloak 100% readable below!) plus 4 to 6 crisp solid tiny golden holy runes and diamond sparks rising outward on both sides",
+        "GENTLE HOLY RECOIL (PURE BACK N): easing smoothly back upright facing straight AWAY on both grounded brown boots as the blazing overhead cross-star vanishes leaving 4 to 5 tiny crisp solid fading gold and ivory pixel motes drifting upward above her ivory hood and shoulders, symmetrical ivory cloak hem settling softly downward",
+        "COMPOSED RETURN TO IDLE (PURE BACK N): standing smoothly upright facing straight AWAY (NO face visible) with both symmetrical brown boots planted squarely on the ground line, all golden motes completely gone, symmetrical ivory hood back, centered golden-cross capelet, and royal-blue split cloak hem resting calmly"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "radiant_cast"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "b": {
+      "between": [
+        {
+          "from": "a1",
+          "to": "a2",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a1, poised pure back cast start) and AFTER (a2, swirling golden gather above shoulders): straight pure back view (NO face visible) with grounded boots, subtle warm sunlit-gold glow rising halfway around her shoulders with 1 to 2 tiny crisp solid golden sparkles beginning to float cleanly beside her ivory hood, symmetrical cloak hem starting to stir gently"
+        },
+        {
+          "from": "a4",
+          "to": "a5",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a4, blazing overhead golden-white cross-star burst) and AFTER (a5, gentle pure back recoil with tiny motes): straight pure back view on grounded boots, the overhead golden cross-star shrinking halfway into a crisp smaller golden sparkle star crowning just above her ivory hood plus 4 tiny rising solid golden holy runes drifting skyward on both sides, symmetrical ivory cloak settling halfway back down"
+        }
+      ]
+    }
+  }
+}

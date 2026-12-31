@@ -1,0 +1,10 @@
+{
+  "name": "b2",
+  "elapsed_s": 10.35,
+  "usage": {
+    "type": "generations",
+    "generations": 1.0
+  },
+  "file": "/Users/bash/game-dev/mmorpg/art/warrior/sunforge_cleave/gen-b-pixellab/b2.png",
+  "seed": 44202
+}

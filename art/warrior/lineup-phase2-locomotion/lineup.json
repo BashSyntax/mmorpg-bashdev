@@ -1,0 +1,112 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "art/warrior/pixel-sprite/warrior.png",
+ "masterHeight": 94,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "art/warrior/idle_breath_s",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    94,
+    93
+   ],
+   "firstDiffersBy": 0
+  },
+  {
+   "item": "art/warrior/idle_breath_e",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    97,
+    96
+   ],
+   "firstDiffersBy": 3
+  },
+  {
+   "item": "art/warrior/idle_breath_ne",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    95,
+    94
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/warrior/idle_breath_n",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    95,
+    94
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/warrior/vanguard_run_s/set-vanguard_run-final",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    99,
+    93,
+    98,
+    99,
+    93,
+    98
+   ],
+   "firstDiffersBy": 5
+  },
+  {
+   "item": "art/warrior/vanguard_run_e/set-vanguard_run-final",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    92,
+    88,
+    95,
+    92,
+    88,
+    95
+   ],
+   "firstDiffersBy": -2
+  },
+  {
+   "item": "art/warrior/vanguard_run_ne/set-vanguard_run-final",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    93,
+    91,
+    95,
+    93,
+    91,
+    95
+   ],
+   "firstDiffersBy": -1
+  },
+  {
+   "item": "art/warrior/vanguard_run_n/set-vanguard_run-final",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    94,
+    95,
+    99,
+    94,
+    93,
+    98
+   ],
+   "firstDiffersBy": 0
+  }
+ ],
+ "firstDrawingDiffers": [
+  "art/warrior/idle_breath_e",
+  "art/warrior/vanguard_run_s/set-vanguard_run-final",
+  "art/warrior/vanguard_run_e/set-vanguard_run-final"
+ ],
+ "verdict": "differs",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

@@ -1,0 +1,132 @@
+{
+  "schema": "generate2dsprite.palette.v1",
+  "colors": [
+    {
+      "hex": "#1b0908"
+    },
+    {
+      "hex": "#291514"
+    },
+    {
+      "hex": "#201e35"
+    },
+    {
+      "hex": "#351e1f"
+    },
+    {
+      "hex": "#282a48"
+    },
+    {
+      "hex": "#442623"
+    },
+    {
+      "hex": "#3f313c"
+    },
+    {
+      "hex": "#2f3557"
+    },
+    {
+      "hex": "#522e29"
+    },
+    {
+      "hex": "#343e65"
+    },
+    {
+      "hex": "#60372e"
+    },
+    {
+      "hex": "#4c404d"
+    },
+    {
+      "hex": "#3a4c76"
+    },
+    {
+      "hex": "#6c4234"
+    },
+    {
+      "hex": "#5f4a4d"
+    },
+    {
+      "hex": "#595569"
+    },
+    {
+      "hex": "#415b8c"
+    },
+    {
+      "hex": "#794e3c"
+    },
+    {
+      "hex": "#a63e36"
+    },
+    {
+      "hex": "#715d5c"
+    },
+    {
+      "hex": "#436a9d"
+    },
+    {
+      "hex": "#885b42"
+    },
+    {
+      "hex": "#4579ac"
+    },
+    {
+      "hex": "#6b6e85"
+    },
+    {
+      "hex": "#996649"
+    },
+    {
+      "hex": "#866d65"
+    },
+    {
+      "hex": "#a3765a"
+    },
+    {
+      "hex": "#877e86"
+    },
+    {
+      "hex": "#5b8fba"
+    },
+    {
+      "hex": "#b08666"
+    },
+    {
+      "hex": "#9f9190"
+    },
+    {
+      "hex": "#889daf"
+    },
+    {
+      "hex": "#bd987a"
+    },
+    {
+      "hex": "#b4aba7"
+    },
+    {
+      "hex": "#d6ad89"
+    },
+    {
+      "hex": "#95c5df"
+    },
+    {
+      "hex": "#d6c1aa"
+    },
+    {
+      "hex": "#dfd9cc"
+    },
+    {
+      "hex": "#f6d3b0"
+    },
+    {
+      "hex": "#f5ecd9"
+    },
+    {
+      "hex": "#28150c",
+      "name": "outline"
+    }
+  ],
+  "transparent_index": 255,
+  "locked": false,
+  "source": "finish_frames hibit: 40 body colour(s) (k-means++ on luminance-weighted RGB of 200000 opaque source pixel(s), seed 0); outline #28150c #28150c"
+}

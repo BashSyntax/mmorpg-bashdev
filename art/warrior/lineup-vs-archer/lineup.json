@@ -1,0 +1,23 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "art/archer/pixel-sprite/archer.png",
+ "masterHeight": 95,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "art/warrior/pixel-sprite/warrior.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    97
+   ],
+   "firstDiffersBy": 2
+  }
+ ],
+ "firstDrawingDiffers": [
+  "art/warrior/pixel-sprite/warrior.png"
+ ],
+ "verdict": "differs",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

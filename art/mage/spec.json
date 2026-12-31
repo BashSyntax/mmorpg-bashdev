@@ -1,0 +1,40 @@
+{
+  "schema": "generate2dsprite.master_spec.v1",
+  "name": "mage_prismatic",
+  "subject": "the exact chibi-heroic female elemental mage from the attached reference artwork, full body, turned to a right-facing 3/4 JRPG stance",
+  "identity": "100% faithful to the attached reference artwork (preserving her exact proportions, face, hair, hat, robe layers, ornaments, belt gear, palette, and staff design): a compact 32-bit HD-2D JRPG heroic-chibi young female elemental mage about 2.6 to 2.8 heads tall with large expressive violet-blue anime eyes, rosy cheeks, warm confident smile, and wavy layered silver-white shoulder-length hair with wispy bangs. She wears her exact wide-brimmed slightly tattered cerulean-cobalt blue pointed wizard hat with its crooked tapered tip curving back-left, gold runic glyphs printed along the brim, a warm brown leather hatband with runic notches, and a diamond-shaped fiery amber-orange gem set in gold centered on the front of the hatband. She wears her exact layered elemental mage attire: cream-ivory inner tunic with crimson-lined V-collar, deep sapphire-cobalt blue shoulder capelet edged in gold Greek-key trim fastened across the chest with a central teal-emerald rectangular gem clasp flanked by a ruby-red diamond gem on her right collar and a sapphire-blue diamond gem on her left collar, wide cream-ivory bell sleeves with crimson-red gold-trimmed cuffs and dark maroon inner lining, crossed brown leather chest straps with brass buckle, and a heavy brown leather waist belt with brass buckle carrying a rolled parchment scroll above a chunky brown leather spellbook grimoire with brass corners and a blue diamond clasp on her right hip, and two hanging glass alchemy potions (one crimson-red, one cerulean-blue) on her left hip. Below the belt hang split cerulean-blue long coat tails with dark indigo lining and gold runic hem trim over crimson-red inner skirt tabs, a cream-ivory gold-trimmed central front tabard panel, dark navy trousers, and sturdy cuffed warm chestnut-brown leather boots with folded collars and gold rivets. She holds her exact long spiral-carved wooden mage staff crowned with an ornate golden winged finial cradle housing a faceted iridescent cyan-white-lavender prismatic diamond crystal (opaque solid painted crystal, ZERO loose floating fire/water/lightning orbs, ZERO translucent glow or particles around the staff or hands)",
+  "pose": "composed, dignified right-facing 3/4 slanted top-down JRPG battle-ready idle stance (facing three-quarters to the viewer's RIGHT, matching a classic 32-bit HD-2D RPG hero stance): upright dignified posture with both warm chestnut-brown cuffed leather boots planted solidly on the ground line (forward foot slightly ahead to the right, rear foot anchored to the left), body and smiling expressive face angled three-quarters toward the viewer's right; her hand holds the long golden-winged prismatic crystal staff cleanly upright and angled slightly forward-right on the viewer's right side completely clear of her face, hat brim, and body (staff butt resting near ground level beside her forward foot), while her other hand rests poised and relaxed near her waist/hip with zero floating spells",
+  "recap": "compact heroic-chibi young female elemental mage faithfully matching the reference image, with wavy silver-white hair, expressive violet-blue eyes, wide-brimmed tattered cerulean-blue pointed wizard hat with brown leather hatband and glowing orange diamond gem, sapphire-blue gold-trimmed capelet with teal, ruby, and sapphire gem clasps, cream-ivory bell-sleeved tunic with crimson-gold cuffs, crossed brown leather chest straps and belt with right-hip grimoire book and scroll plus left-hip red and blue potion flasks, split cerulean-blue gold-trimmed coat tails over crimson tabs and ivory center tabard, dark navy trousers, cuffed chestnut-brown boots, and her long wooden golden-winged prismatic crystal staff",
+  "facing": "right",
+  "facing_parts": "face, violet-blue eyes, smile, torso, hat gem and forward-held prismatic crystal staff",
+  "view": "3/4 slanted top-down JRPG view (slightly elevated camera angled down about 35 degrees, figure turned three-quarters toward the right)",
+  "class": "hero",
+  "finish": "hibit",
+  "key": "#FF00FF",
+  "genre": "a 32-bit HD-2D top-down JRPG",
+  "pronoun": "she",
+  "identity_ref": {
+    "path": "reference/uploaded_mage.png",
+    "what": "the user's approved custom elemental mage character design artwork"
+  },
+  "extra_bans": [
+    "floating fireball",
+    "floating water swirl",
+    "floating lightning bolt",
+    "floating magic orbs",
+    "floating sparks",
+    "translucent magic aura",
+    "soft glow halo",
+    "floor shadow",
+    "drop shadow",
+    "ground",
+    "pedestal",
+    "text",
+    "redesign",
+    "different hat",
+    "different hair color",
+    "extra weapons"
+  ],
+  "opaque_parts": "wide-brimmed cerulean-blue wizard hat with brown leather band and orange diamond gem, silver-white wavy hair, sapphire-blue gold-trimmed capelet with gem clasps, cream-ivory tunic with crimson cuffs, crossed leather straps, brown belt with grimoire book, scroll, red and blue potion bottles, split cerulean-blue coat tails, dark navy trousers, brown cuffed boots, spiral wooden staff with golden winged cradle and solid faceted cyan-lavender prismatic crystal",
+  "extra": "Preserve 100% of the exact silhouette, colors, ornaments, face/expression, hat notches, runic trim, grimoire, potions, and golden-winged crystal staff from the attached reference artwork—only turn her cleanly into a poised right-facing 3/4 JRPG idle stance and remove the loose floating fire/water/lightning icons and soft glow halos so every pixel is 100% crisp opaque art on pure flat #FF00FF magenta. Flat cel-shaded lineless hi-bit game art style with crisp hard color boundaries and clean shapes (ready for 1x pixel extraction)."
+}

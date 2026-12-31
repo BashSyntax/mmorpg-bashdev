@@ -1,0 +1,90 @@
+[
+  {
+    "f": 0,
+    "w": 65,
+    "h": 100,
+    "top_y": 18,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 1,
+    "w": 67,
+    "h": 101,
+    "top_y": 17,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 2,
+    "w": 69,
+    "h": 103,
+    "top_y": 15,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 3,
+    "w": 70,
+    "h": 102,
+    "top_y": 16,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 4,
+    "w": 70,
+    "h": 101,
+    "top_y": 17,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 5,
+    "w": 69,
+    "h": 100,
+    "top_y": 18,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 6,
+    "w": 67,
+    "h": 101,
+    "top_y": 17,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  },
+  {
+    "f": 7,
+    "w": 63,
+    "h": 100,
+    "top_y": 18,
+    "foot_y": 117,
+    "colors": 23,
+    "off_pal": 0,
+    "semi": 0,
+    "comp": 1
+  }
+]

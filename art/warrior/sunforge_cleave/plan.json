@@ -1,0 +1,83 @@
+{
+  "sprite": "../pixel-sprite/warrior.png",
+  "key": "magenta",
+  "loose": true,
+  "who": "a sturdy young male Sunforge Aether-Vanguard warrior in compact 32-bit HD-2D JRPG proportions (about 2.8 to 3 heads tall, broad armored shoulders, CAPELESS back with NO cape) with an open uncovered face (NO helmet), tousled obsidian-black hair, forged burnished-bronze brow-circlet half-guard on his forehead, fierce amber-gold eyes, dark charcoal fur-lined high armored collar, matte charcoal-obsidian forged steel lamellar armor with warm burnished bronze rivets and trim, an oversized asymmetrical chained bronze-and-obsidian bastion pauldron on his near right shoulder (viewer's left), glowing molten amber-gold aether furnace buckle at chest and belt, bold crimson-vermilion asymmetrical war-sash tabard at his hip (NO back cape), heavy dark charcoal armored lamellar gauntlets, sturdy knee-plated greaves and bronze-trimmed dark war boots, wielding a broad dark obsidian-iron Sunforge Aether-Greatsword with glowing molten amber-gold runic vent slots recessed along the spine and a heavy brass-and-iron crossguard housing a bright molten amber core",
+  "view": "3/4 slanted top-down JRPG view (slightly elevated camera angled down about 35 degrees), clearly facing RIGHT",
+  "limbs": "two heavy armored arms (the near right arm wears the oversized chained bronze-and-obsidian bastion pauldron and ends in {near right gauntlet hand}; the forward left arm ends in {far left sword hand} gripping the upper hilt of the Sunforge Aether-Greatsword right below the heavy brass crossguard) and two sturdy armored legs in charcoal-obsidian greaves and bronze-trimmed boots (rear leg on viewer's left, forward leg on viewer's right)",
+  "keep": "compact 32-bit JRPG proportions about 2.8 to 3 heads tall with sturdy short armored legs (do NOT stretch or lengthen the legs), CAPELESS back (NO cape, NO cloak), open uncovered face with tousled obsidian-black hair and forged bronze brow-circlet half-guard (keep his face clearly visible in every drawing), dark charcoal fur-lined high armored collar, oversized chained bronze-and-obsidian bastion pauldron on his near shoulder, glowing molten amber-gold furnace buckle at chest and belt, bold crimson-vermilion hip tabard, and ONE broad dark obsidian-iron Sunforge Aether-Greatsword keeping its exact blade width and length (about two heads tall from crossguard to tip) with glowing molten amber-gold runic vent slots along the spine and heavy brass-and-iron crossguard",
+  "measure": [4, 2, 39, 35],
+  "marks": {
+    "near right gauntlet hand": {
+      "area": [3, 65, 13, 73],
+      "colors": ["#464852", "#41444d", "#88929e", "#828c99", "#8e96a4", "#2c303d", "#2f3440", "#191e2a", "#161a25", "#080606", "#040404", "#020202"],
+      "hand": "a heavy matte charcoal-obsidian armored lamellar gauntlet hand with dark steel knuckle plates gripping the lower hilt of the Sunforge greatsword firmly or loosely curled at his side",
+      "signal": "lime"
+    },
+    "far left sword hand": {
+      "area": [38, 53, 45, 62],
+      "colors": ["#464852", "#41444d", "#88929e", "#828c99", "#2c303d", "#2f3440", "#191e2a", "#161a25", "#080606", "#040404", "#020202"],
+      "hand": "a heavy matte charcoal-obsidian armored lamellar gauntlet hand with plated fingers gripping the upper hilt of the Sunforge greatsword tightly just below the heavy brass-and-iron crossguard",
+      "signal": "violet"
+    }
+  },
+  "moves": {
+    "sunforge_cleave": {
+      "what": "one explosive two-handed Sunforge Aether Cleave heavy greatsword strike aimed to the RIGHT: dropping stance and bracing back, sweeping heavy wind-up as blade vents flare, full overhead-rear peak charge glowing molten gold, explosive downward-forward cleave releasing a crisp solid molten amber-gold crescent slash arc, low heavy follow-through with trailing embers, and lifting smoothly back toward guard",
+      "room": [144, 144],
+      "keys": [
+        "DROPPING STANCE AND BRACING GREATSWORD BACK: dropping his hips noticeably lower with knees bent and both heavy armored boots planted solidly on the ground line, leaning slightly back to brace for power, his near right armored arm reaches across his front so {near right gauntlet hand} grips the lower wrapped hilt right below {far left sword hand} (which holds the upper hilt against the brass crossguard) in a firm two-handed vanguard grip, pulling the broad dark obsidian-iron Sunforge Aether-Greatsword diagonally back across his chest toward his rear shoulder while the molten amber-gold blade vent slots start to glow brighter, crimson hip tabard shifting slightly back, CAPELESS back, fierce amber eyes locked RIGHT",
+        "SWEEPING HEAVY WIND-UP WITH FLARING BLADE VENTS: coiling his torso back three-quarters with weight planted firmly over his bent rear armored leg (forward boot braced ahead on the ground line), both armored arms heave the heavy Sunforge Aether-Greatsword back and up behind his oversized chained bastion pauldron in a sweeping two-handed wind-up ({far left sword hand} gripping upper hilt near the brass crossguard in front, {near right gauntlet hand} gripping lower hilt just behind it; blade angled steeply up-and-back behind his left shoulder completely clear of his face and hair), the molten amber-gold runic vent slots along the blade spine and his chest furnace buckle flaring bright orange-gold, crimson tabard sweeping back-left, CAPELESS back, head and fierce gaze locked RIGHT",
+        "FULL OVERHEAD / REAR PEAK CHARGE: tightly coiled at maximum heavy anticipation with knees bent low and weight loaded back onto his braced rear boot, both armored arms raised high overhead holding the heavy Sunforge Aether-Greatsword poised high and angled back-up behind his tousled obsidian hair ({far left sword hand} gripping upper hilt near the blazing brass crossguard in front, {near right gauntlet hand} gripping lower hilt right beside it; both arms and the broad blade clearly above and behind his head so his fierce face and bronze brow-circlet stay 100% uncovered), the entire blade spine vent slots and crossguard core blazing bright molten gold and white-yellow heat (solid crisp opaque pixels, zero fuzzy aura), furnace belt buckle blazing bright gold, crimson tabard blown back-left, CAPELESS back",
+        "EXPLOSIVE DOWNWARD / FORWARD CLEAVE IMPACT: lunging explosively forward to the RIGHT with weight slammed onto his deeply bent forward armored leg (rear armored leg driven straight back with heel slightly lifted off the ground, mouth open in a fierce battle shout), slamming both armored arms diagonally down and far forward to the RIGHT with {far left sword hand} (upper hilt) and {near right gauntlet hand} (lower hilt) gripping the heavy Sunforge Aether-Greatsword extended fully forward-down as it unleashes a wide, sweeping, razor-crisp solid opaque molten amber-gold and bright white-gold crescent energy slash arc curving cleanly from high upper-right down across the front of the blade (solid chunky 3-tone pixel art slash with bright white-yellow core, vivid molten gold body, and deep crimson-orange inner edge — ZERO blurry glow or semi-transparent halo!), furnace buckle blazing, crimson hip tabard whipping sharply back-left, CAPELESS back",
+        "LOW HEAVY FOLLOW-THROUGH WITH TRAILING EMBERS: holding a deep grounded follow-through lunge with both heavy armored boots planted solidly on the ground line and torso leaned forward from heavy sword momentum, both arms extended forward-down holding the heavy dark obsidian-iron Sunforge Aether-Greatsword low and forward-right near knee level ({far left sword hand} upper hilt, {near right gauntlet hand} lower hilt) with 4 to 6 tiny crisp solid opaque bright amber-orange and gold pixel ember flecks trailing cleanly off the cooling blade tip (large crescent slash arc completely gone, blade vents glowing warm cooling amber), crimson tabard settling back, CAPELESS back, fierce gaze locked RIGHT",
+        "LIFTING GREATSWORD SMOOTHLY BACK TOWARD GUARD: stepping his torso upright into a balanced grounded stance with both heavy armored boots planted solidly on the ground line, releasing {near right gauntlet hand} smoothly down toward his left hip side while his forward left arm and {far left sword hand} lift the heavy dark obsidian-iron Sunforge Aether-Greatsword cleanly upward-right into his poised diagonal vanguard guard (ember sparks gone, molten blade vents steady warm amber-gold), crimson hip tabard hanging neatly between his legs, CAPELESS back, calm fierce expression looking RIGHT"
+      ],
+      "order": "sprite:5 a1:5 b1:3 a2:4 a3:10 a4:8 b2:4 a5:5 a6:5 sprite:5",
+      "events": {
+        "hit": "a4",
+        "release": "a4"
+      }
+    }
+  },
+  "put": {
+    "a1": 7,
+    "b1": -15,
+    "a2": -34,
+    "a3": -5,
+    "a4": -7,
+    "b2": -26,
+    "a5": -2,
+    "a6": 20
+  },
+  "sheets": {
+    "k": {
+      "keys": "sunforge_cleave"
+    },
+    "a": {
+      "fit": "k",
+      "wrong": {
+        "a2": "paint the lower gauntlet hand gripping the bottom of the hilt LIME and the upper gauntlet hand near the brass crossguard VIOLET (never two violet hands), and brighten the molten amber-gold runic vent slots along the blade spine",
+        "a3": "paint the lower gauntlet hand on the hilt LIME and the upper gauntlet hand near the brass crossguard VIOLET (never two violet hands), and flare the molten amber-gold runic vent slots along the blade spine and crossguard core bright blazing molten gold and pale yellow heat (solid opaque pixels, zero blurry halo)",
+        "a4": "paint the upper gauntlet hand against the brass crossguard VIOLET and the lower gauntlet hand behind it on the hilt LIME, keeping the razor-crisp solid opaque molten amber-gold and white-gold crescent slash arc intact",
+        "a5": "paint the upper gauntlet hand against the brass crossguard VIOLET and the lower gauntlet hand behind it on the hilt LIME, keeping the glowing blade tip and crisp trailing amber pixel embers intact"
+      }
+    },
+    "b": {
+      "between": [
+        {
+          "from": "a1",
+          "to": "a2",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a1, low braced stance) and AFTER (a2, sweeping rear wind-up): weight shifting halfway back onto his braced rear boot while both armored arms swing the two-handed Sunforge Aether-Greatsword halfway back and up past shoulder height ({far left sword hand} gripping upper hilt near the brass crossguard, {near right gauntlet hand} gripping lower hilt just behind it), blade clear of his face and hair, molten amber-gold blade vents brightening halfway toward AFTER, crimson hip tabard starting to sway back-left, CAPELESS back"
+        },
+        {
+          "from": "a4",
+          "to": "a5",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a4, explosive forward cleave impact) and AFTER (a5, low heavy follow-through): both heavy boots settling solidly onto the ground line in a low braced lunge, both armored arms carrying the two-handed Sunforge Aether-Greatsword halfway down from the wide cleave into the low forward-right follow-through ({far left sword hand} upper hilt, {near right gauntlet hand} lower hilt), the massive crescent slash arc shrinking into a crisp fading molten gold-and-orange tail and trailing bright pixel embers off the blade edge, crimson hip tabard easing back, CAPELESS back"
+        }
+      ]
+    }
+  }
+}

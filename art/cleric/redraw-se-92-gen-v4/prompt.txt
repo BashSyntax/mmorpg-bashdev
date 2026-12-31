@@ -1,0 +1,19 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the FIRST attached image.
+
+Two images are attached.
+
+The FIRST image: at its left stands a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The rest of the picture, to the right of it, is empty.
+
+The SECOND image is a picture of another character of the same game: compact heroic-chibi young female holy cleric wearing an ivory-white rounded cloth hood pulled up over her head (ivory-white dome with small pointed hood tip on the upper-left, royal-blue-and-gold filigree arched trim border, two tiny hanging gold tassels & blue diamond gem on the left side, and royal-blue inner hood lining framing her silver-white bangs, golden winged-cross forehead circlet/diadem, warm golden-violet eyes, and gentle smile), dressed in an ivory clerical vestment coat with royal-blue inner cape lining, gold trim, front cross tabard with gold fringe, hanging golden censer on her left-side hip (viewer left), two tiny pale-blue and warm-amber glass potion vials on her right-side hip (viewer right — NO green glass), cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook steadily with both hands, clean silhouette with NO floating runes, NO sparkles, and NO feather. It shows WHO to draw: the design and the colours, not its style and not its proportions.
+
+Reproduce the FIRST image: the same figure at the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline (#28150c) one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty area to the right, add a SECOND figure: the character of the SECOND image, drawn as a clean, crisp sprite of the same game by the same pixel artist, right after the first sprite.
+
+STRICT SIZE, FACING & DESIGN LOCK:
+- FACING RIGHT 3/4 (exact same direction as the FIRST image — do NOT mirror left!): open spellbook extends to the RIGHT, pointed hood tail points upper-LEFT, hanging golden censer on viewer-LEFT hip, pale-blue/amber potion vials on viewer-RIGHT hip.
+- EXACT SAME HEIGHT AND PROPORTIONS: Drawn on the exact same pixel grid, soles of boots on the EXACT SAME bottom horizontal line as the first figure, eyes on the EXACT SAME horizontal eye row as the first figure, and top of the ivory-white hood right at the first figure's top line (at most 2–3 grid pixels above it — compact, NEVER tall or oversized).
+- FULL IVORY-WHITE HOOD UP OVER HER HEAD with royal-blue-and-gold arched border trim and royal-blue inner lining (never bare hair on top).
+- Crisp 1-pixel dark brown (#28150c) outline, warm golden-violet eyes (dark pupil pixel + specular pixel), soft warm chin contour (NO harsh black bar under the chin), open winged-cross spellbook held steadily with both hands.
+
+The two figures stand well apart and do not touch. The background stays spotless flat pure green (#00FF00) everywhere with no smudges, no green pixels anywhere on the second figure, no shadow, no floor, no glow, no floating runes, no text, and nothing else in the picture.

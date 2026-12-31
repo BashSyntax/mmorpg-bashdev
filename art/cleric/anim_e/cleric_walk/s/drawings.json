@@ -1,0 +1,122 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "sheet": "s",
+  "kind": "fit",
+  "marks": {
+    "near right boot": "lime",
+    "far left boot": "violet"
+  },
+  "dyes": {
+    "near right boot": [
+      [
+        [
+          96,
+          224,
+          32
+        ],
+        [
+          161,
+          118,
+          76
+        ]
+      ],
+      [
+        [
+          52,
+          176,
+          16
+        ],
+        [
+          124,
+          82,
+          60
+        ]
+      ],
+      [
+        [
+          24,
+          118,
+          12
+        ],
+        [
+          78,
+          47,
+          42
+        ]
+      ]
+    ],
+    "far left boot": [
+      [
+        [
+          156,
+          84,
+          240
+        ],
+        [
+          161,
+          118,
+          76
+        ]
+      ],
+      [
+        [
+          122,
+          46,
+          208
+        ],
+        [
+          124,
+          82,
+          60
+        ]
+      ],
+      [
+        [
+          84,
+          28,
+          152
+        ],
+        [
+          78,
+          47,
+          42
+        ]
+      ]
+    ]
+  },
+  "drawings": {
+    "s1": {
+      "file": "s1.png",
+      "link": null,
+      "dx": -30,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        59,
+        96
+      ]
+    },
+    "s2": {
+      "file": "s2.png",
+      "link": "s1",
+      "dx": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        61,
+        99
+      ]
+    },
+    "s3": {
+      "file": "s3.png",
+      "link": "s2",
+      "dx": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        59,
+        96
+      ]
+    }
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "provider": "google",
+  "kind": "image",
+  "route": "antigravity-cli",
+  "requestedModel": "agy-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "405889e76202450cd332eb40430aaf0afeadd8ba103ea79044acd7c2932a6db9",
+  "references": [
+    {
+      "sha256": "d2d0de2f152b1ef504df8279c89430b364204c3eb7fdeaaa48051b1d5fd6120e",
+      "bytes": 15824
+    },
+    {
+      "sha256": "20af76a16ba50ff24bfdd94b549835110926bbeb88af5da0cb5bef489832c3cb",
+      "bytes": 17162
+    }
+  ],
+  "fingerprint": "9a74d2af9bece8b84f89872c737175b40d81901758bee9888423c18e92eb6bfe",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "google",
+    "model": "agy-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "antigravity-cli",
+    "quota": true,
+    "account": "the user's own Antigravity sign-in",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "submit_unknown",
+  "outputDir": "../../art/warrior/sunforge_cleave_s/gen-k-codex",
+  "receipt": {
+    "startedAt": "2026-12-30T09:49:31.046Z",
+    "submittedAt": "2026-12-30T09:49:31.047Z",
+    "completedAt": "2026-12-30T09:49:31.120Z",
+    "wallMs": 74,
+    "providerMs": 68,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.3",
+    "outcomeCode": "PROVIDER_ERROR"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "ce67ec28dfd345b383ad94b8baa16d11",
+    "status": "unknown"
+  },
+  "cliRun": {
+    "tool": "agy",
+    "runId": "80a6a3122eb047ebb11c19e766664184",
+    "cwd": "art/warrior/sunforge_cleave_s/.gen-k-codex.forge-cli-80a6a3122eb0-a0f01768",
+    "startedAt": "2026-12-30T09:49:31.046Z",
+    "version": "1.1.8",
+    "versionText": "1.1.8",
+    "recipe": "agy-stream-image/1",
+    "home": "AGY_HOME",
+    "verifiedBefore": false
+  },
+  "error": {
+    "code": "PROVIDER_ERROR",
+    "message": "the Antigravity CLI exited with an error (plugin Manage plugins (install, uninstall, list, enable, disable) plugins Alias for plugin update Update CLI)"
+  },
+  "errorType": "CliMediaError"
+}

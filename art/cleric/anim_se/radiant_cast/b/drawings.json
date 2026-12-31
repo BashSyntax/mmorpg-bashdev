@@ -1,0 +1,31 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "sheet": "b",
+  "kind": "between",
+  "marks": {},
+  "dyes": {},
+  "drawings": {
+    "b1": {
+      "file": "b1.png",
+      "link": null,
+      "dx": -35,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        69,
+        98
+      ]
+    },
+    "b2": {
+      "file": "b2.png",
+      "link": "b1",
+      "dx": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        81,
+        108
+      ]
+    }
+  }
+}

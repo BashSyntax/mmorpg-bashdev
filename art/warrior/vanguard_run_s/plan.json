@@ -1,0 +1,158 @@
+{
+  "sprite": "../views/view-s/warrior_s.png",
+  "key": "magenta",
+  "who": "a sturdy young male Sunforge Aether-Vanguard warrior in compact 32-bit HD-2D JRPG proportions (about 2.8 to 3 heads tall, broad armored shoulders, CAPELESS back with NO cape) with an open uncovered face (NO helmet), tousled obsidian-black hair, forged burnished-bronze brow-circlet half-guard, fierce amber-gold eyes, dark charcoal fur-lined high armored collar, matte charcoal-obsidian forged steel lamellar armor with warm burnished bronze rivets and trim, an oversized asymmetrical chained bronze-and-obsidian bastion pauldron on his right shoulder, glowing molten amber-gold aether furnace buckle at belt, bold crimson-vermilion war-sash tabard at his hip (NO back cape), heavy dark lamellar gauntlets and sturdy armored boots, holding his broad dark obsidian-iron Sunforge Aether-Greatsword with glowing molten amber-gold runic vent slots along the spine and heavy brass-and-iron crossguard with amber core, facing straight toward the viewer (front view)",
+  "view": "straight front view in a slightly elevated top-down JRPG camera (angled down ~35 degrees), running straight TOWARD the viewer",
+  "limbs": "two heavy armored arms (his left arm on viewer's right holds the broad obsidian-iron Sunforge Aether-Greatsword steady and angled cleanly upward-right away from his face and knees; his right arm on viewer's left wears the oversized bastion pauldron and pumps heavily forward and back in running counterweight) and two sturdy armored legs from hip to bronze-trimmed boot sole: the right leg on viewer's left (LIME) and the left leg on viewer's right (VIOLET)",
+  "keep": "compact 32-bit JRPG proportions about 2.8 to 3 heads tall with sturdy short armored legs (do NOT stretch or lengthen the legs), CAPELESS back (NO cape, NO cloak), tousled obsidian-black hair and forged bronze brow-circlet, dark charcoal fur-lined high armored collar, oversized bronze-and-obsidian bastion pauldron, bold crimson-vermilion war-sash tabard swaying at his hip, and the broad dark obsidian-iron Sunforge Aether-Greatsword keeping its exact blade length (about two heads tall from crossguard to tip) with glowing molten amber-gold runic vent slots along the spine held cleanly clear of his face and knees, open uncovered face looking straight at the viewer with fierce amber-gold eyes and V-shaped bronze circlet, glowing amber-gold oval belt buckle centered on his waist",
+  "measure": [
+    6,
+    2,
+    41,
+    35
+  ],
+  "marks": {
+    "right leg": {
+      "area": [
+        [
+          6,
+          73
+        ],
+        [
+          18,
+          73
+        ],
+        [
+          17,
+          81
+        ],
+        [
+          15,
+          96
+        ],
+        [
+          4,
+          96
+        ],
+        [
+          4,
+          83
+        ]
+      ],
+      "colors": [
+        "#161a25",
+        "#191e2a",
+        "#2c303d",
+        "#2f3440",
+        "#41444d",
+        "#464852",
+        "#6a6368",
+        "#828c99",
+        "#88929e",
+        "#8e96a4",
+        "#080606",
+        "#040404",
+        "#020202",
+        "#a0480c",
+        "#98430a",
+        "#c06811",
+        "#de9424",
+        "#e59c2a",
+        "#a84d0d",
+        "#b05810"
+      ],
+      "signal": "lime"
+    },
+    "left leg": {
+      "area": [
+        [
+          29,
+          73
+        ],
+        [
+          38,
+          73
+        ],
+        [
+          38,
+          86
+        ],
+        [
+          43,
+          93
+        ],
+        [
+          27,
+          94
+        ],
+        [
+          27,
+          81
+        ]
+      ],
+      "colors": [
+        "#161a25",
+        "#191e2a",
+        "#2c303d",
+        "#2f3440",
+        "#41444d",
+        "#464852",
+        "#6a6368",
+        "#828c99",
+        "#88929e",
+        "#8e96a4",
+        "#080606",
+        "#040404",
+        "#020202",
+        "#a0480c",
+        "#98430a",
+        "#c06811",
+        "#de9424",
+        "#e59c2a",
+        "#a84d0d",
+        "#b05810"
+      ],
+      "signal": "violet"
+    }
+  },
+  "moves": {
+    "vanguard_run": {
+      "what": "one heavy armored front-view JRPG vanguard run step running straight TOWARD the viewer (first half of a two-step front run cycle, before the legs exchange places), keeping the Sunforge Greatsword clear of his face and knees",
+      "loop": true,
+      "room": [
+        108,
+        110
+      ],
+      "order": "a1:5 a2:3 a3:4 s1:5 s2:3 s3:4",
+      "events": {
+        "step_r": "a1",
+        "step_l": "s1"
+      },
+      "keys": [
+        "FRONT CONTACT / HEAVY STEP: running straight toward the viewer with heavy armored momentum, {right leg} (viewer's left, whole thigh, knee plate, greave and boot) plants firmly forward and flat down onto the ground line bearing weight, while {left leg} (viewer's right, whole thigh, knee plate, greave and boot) bends its knee and lifts its heavy boot 5 dots up off the ground behind the stride; his right armored arm (viewer's left, with oversized bastion pauldron) swings slightly back beside his hip, his left gauntleted arm (viewer's right) holds the Sunforge Aether-Greatsword steady and angled cleanly up-right well clear of his face and knees, crimson tabard swaying slightly left, open fierce face staring straight at the viewer, CAPELESS back",
+        "FRONT DOWN / WEIGHTY PASSING: lowest grounded compression beat running straight toward the viewer (head and torso dip 2 dots lower), {right leg} (viewer's left, whole thigh, knee plate, greave and boot) bends slightly planted solidly flat on the ground line directly beneath his right hip carrying full armored weight, while {left leg} (viewer's right, whole thigh, knee plate, greave and boot) drives its knee forward toward the viewer with its heavy boot tucked up clearly off the ground mid-stride; right armored arm passes forward near his hip, left arm keeps the Sunforge Greatsword angled cleanly up-right clear of face and knees, crimson tabard pressed back slightly, fierce gaze locked straight toward the viewer, CAPELESS back",
+        "FRONT PUSH-OFF / DRIVE: highest driving stride beat running straight toward the viewer (torso rises 1 to 2 dots surging forward), {right leg} (viewer's left, whole thigh, knee plate, greave and boot) pushes off firmly from the toe of its boot still touching the ground line, while {left leg} (viewer's right, whole thigh, knee plate, greave and boot) drives its armored knee high forward toward the viewer with its boot lifted cleanly off the ground ready to plant next; right armored arm pumps forward in front of his left-side hip for counterweight, left arm holds the Sunforge Greatsword steady up-right clear of face and knees, crimson tabard flaring back, fierce eyes locked straight at the viewer, CAPELESS back"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "vanguard_run"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "s": {
+      "swap": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "say": "{right leg} and {left leg} exchange stride phases completely (when one was lifted the other is lifted, and vice versa) while keeping the Sunforge Greatsword in his left hand on viewer's right"
+    }
+  },
+  "air": {
+    "a3": 1,
+    "s3": 1
+  }
+}

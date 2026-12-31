@@ -1,0 +1,153 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "master",
+ "name": "cleric",
+ "size": [
+  68,
+  101
+ ],
+ "cells": 4064,
+ "colours": 36,
+ "palette": [
+  "#28150c",
+  "#2d120f",
+  "#303554",
+  "#30a05b",
+  "#353e5f",
+  "#391f1e",
+  "#3aa59d",
+  "#414b6e",
+  "#4e2f2a",
+  "#526898",
+  "#535d81",
+  "#603a31",
+  "#623164",
+  "#62ed8a",
+  "#73d07f",
+  "#7c523c",
+  "#837283",
+  "#8f6543",
+  "#94858f",
+  "#a1764c",
+  "#ad9c9d",
+  "#af8354",
+  "#c2945d",
+  "#c2b2ab",
+  "#c67966",
+  "#c8fed6",
+  "#cfc4c0",
+  "#d4aa6a",
+  "#e2b973",
+  "#e4987a",
+  "#e6d3b8",
+  "#eec87f",
+  "#f6b590",
+  "#f6e2be",
+  "#f6ecda",
+  "#f9d3af"
+ ],
+ "feet": {
+  "middle": 35.0,
+  "row": 99
+ },
+ "anchor": [
+  35.5,
+  100
+ ],
+ "key": "green",
+ "howZoom": 9,
+ "read": {
+  "method": "redrawn beside its ruler",
+  "cellPx": [
+   13.242,
+   13.242
+  ],
+  "lattice": {
+   "cell": 13.242,
+   "offset": [
+    -7.66,
+    0.9
+   ],
+   "equal": 3560,
+   "cells": 3577,
+   "share": 0.9952
+  },
+  "ownLattice": {
+   "shift": [
+    1.0,
+    -0.5
+   ],
+   "flat": 15841,
+   "flatUnshifted": 15623,
+   "cells": 16000
+  },
+  "key": [
+   1,
+   253,
+   4
+  ],
+  "edge": {
+   "keyMixed": {
+    "removed": 0,
+    "darkened": 0
+   },
+   "keyTinted": 0,
+   "keyNear": 0,
+   "keyHoles": 0,
+   "keyInked": 0,
+   "keySpill": {
+    "removed": 0,
+    "recoloured": 0
+   },
+   "islandCells": 0
+  },
+  "outline": {
+   "line": [
+    40,
+    21,
+    12
+   ],
+   "specks": 2,
+   "bareCells": 0,
+   "lineCellsAdded": 0,
+   "closed": true,
+   "offset": [
+    0,
+    0
+   ],
+   "mode": "rule"
+  }
+ },
+ "rulerEqualShare": 0.9952,
+ "heightRows": 100,
+ "masterHeightRows": 95,
+ "solesBelowMasters": -0.04,
+ "warnings": [
+  "the redrawn body is 100 rows tall, its ruler's 95: it was asked to be exactly as tall; generate again"
+ ],
+ "source": {
+  "image": "art/cleric/redraw-se-96-gen-v3/generated.jpg",
+  "sha256": "6198e7db3cbb9f9b3f9f2c7212c7ed92c594f72d8eeef0c910f7e82f4648111f"
+ },
+ "files": {
+  "sprite": "cleric.png",
+  "how": "cleric-how.png",
+  "review": "cleric-review.png",
+  "grounds": "cleric-grounds.png"
+ },
+ "note": "Redrawn beside its ruler, which was made from the approved design at the planned height: one pixel of this sprite is one pixel of the game. Look at the review picture and at the sprite's edge on every ground before anything is made from it.",
+ "ruler": {
+  "finish": "hibit",
+  "colors": 16,
+  "size": [
+   63,
+   96
+  ],
+  "colours": 17,
+  "targetHeight": 96,
+  "heightAsked": 96,
+  "heightMade": 96,
+  "lowered": []
+ }
+}

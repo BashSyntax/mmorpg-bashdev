@@ -1,0 +1,47 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "k",
+  "kind": "keys",
+  "cell": 4.098,
+  "drawings": {
+    "k1": {
+      "file": "k1.png",
+      "cell": 4.098,
+      "fits": 0.93,
+      "bulk": 1.008,
+      "up": 8
+    },
+    "k2": {
+      "file": "k2.png",
+      "cell": 4.017,
+      "fits": 0.918,
+      "bulk": 0.978,
+      "up": 0
+    },
+    "k3": {
+      "file": "k3.png",
+      "cell": 4.16,
+      "fits": 0.911,
+      "bulk": 1.0,
+      "up": 0
+    }
+  },
+  "painting": {
+    "path": "gen-k/generated.jpg",
+    "sha256": "14e6772fb9394191e5208fa511a87645788431d42858293665d64920cd5c11e6",
+    "bytes": 433336
+  },
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

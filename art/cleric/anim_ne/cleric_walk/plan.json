@@ -1,0 +1,99 @@
+{
+  "sprite": "../../views/view-ne/cleric_ne.png",
+  "key": "magenta",
+  "who": "a compact heroic-chibi young female holy cleric (61x96, about 2.8 heads tall) seen from BACK-RIGHT 3/4 VIEW (NE, turned away facing up-right, NO face visible), wearing a smooth ivory-white rounded cloth hood from behind with small pointed hood tip on the upper-left and royal-blue-and-gold rim peeking along the far right edge, ivory shoulder capelet with golden filigree trim, flowing ivory clerical cloak back with golden filigree hem border and deep royal-blue inner lining peeking along the bottom hem corners, grounded cuffed brown leather boots angled away up-right, holding ONE ornate brown-and-gold open spellbook whose corner and hand peek forward on the right side",
+  "view": "back-right three-quarter (NE) slanted top-down JRPG view, turned away from the viewer and facing up-right",
+  "limbs": "her cloaked back and shoulders with the outer edge of her open brown-and-gold spellbook held steadily forward on the right side, and two short cuffed brown boots peeking cleanly beneath the golden-trimmed ivory cloak hem: {far left boot} (VIOLET, viewer-left rear boot) and {near right boot} (LIME, viewer-right forward boot)",
+  "keep": "STRICTLY COMPOSED UPRIGHT WALK \u2014 ZERO forward sprint lean (0-degree upright spine!), ZERO airborne frames (at least one boot stays grounded on the floor line in EVERY drawing), ZERO high rear heel kick, exact 61x96 proportions, back-right 3/4 view turned away up-right (NO face visible!), smooth ivory-white rounded hood back with pointed tip upper-left, ivory shoulder capelet with golden filigree border, flowing ivory cloak back with golden filigree lower hem and deep royal-blue inner lining at bottom corners, single open brown-and-gold spellbook corner peeking calmly on the right side, NO floating runes or stray pixels",
+  "measure": [
+    8,
+    0,
+    51,
+    37
+  ],
+  "marks": {
+    "far left boot": {
+      "area": [
+        16,
+        84,
+        27,
+        95
+      ],
+      "colors": [
+        "#391f1e",
+        "#4e2f2a",
+        "#603a31",
+        "#7c523c",
+        "#8f6543",
+        "#a1764c",
+        "#af8354",
+        "#c2945d"
+      ],
+      "signal": "violet"
+    },
+    "near right boot": {
+      "area": [
+        33,
+        83,
+        47,
+        96
+      ],
+      "colors": [
+        "#391f1e",
+        "#4e2f2a",
+        "#603a31",
+        "#7c523c",
+        "#8f6543",
+        "#a1764c",
+        "#af8354",
+        "#c2945d"
+      ],
+      "signal": "lime"
+    }
+  },
+  "moves": {
+    "cleric_walk": {
+      "what": "one calm, dignified, STRICTLY UPRIGHT walking half-stride walking away UP-RIGHT (NE, back-right 3/4 view, NO face visible, 0-degree upright spine, zero sprint lean, short natural alternating boots peeking beneath the ivory cloak hem, at least one boot grounded on the floor line every drawing)",
+      "loop": true,
+      "legs": [
+        "far left boot",
+        "near right boot"
+      ],
+      "beat": 6,
+      "ticks": [
+        5,
+        7
+      ],
+      "room": [
+        96,
+        108
+      ],
+      "order": "a1 a2 a3 s1 s2 s3",
+      "events": {
+        "step_r": "a1",
+        "step_l": "s1"
+      },
+      "keys": [
+        "COMPOSED NE WALK CONTACT (UPRIGHT): walking calmly away UP-RIGHT (back-right 3/4 view, NO face visible) with a 100% UPRIGHT 0-degree spine, {near right boot} (viewer-right) steps moderately FORWARD up-right planting flat on the ground line, while {far left boot} (viewer-left) trails gently a short step BACKWARD beneath the ivory cloak hem with its toe still touching the ground line (NO airborne frame); the right edge of her open brown-and-gold spellbook stays steady forward-right, ivory cloak hem with golden filigree and royal-blue inner corners sways subtly",
+        "UPRIGHT NE WALK PASSING (+2 PX GENTLE BOB): calm passing beat walking away UP-RIGHT (NO face visible) with a 100% UPRIGHT 0-degree spine and ivory hood/shoulders rising gently 2 pixels; {near right boot} (viewer-right) stands planted solidly flat on the ground line bearing her weight, while {far left boot} (viewer-left) lifts gently 1 to 2 pixels beneath the ivory cloak hem passing neatly forward for the next step (calm low step, NEVER a high heel kick); ivory cloak hem and peeking spellbook corner move smoothly in gentle rhythm",
+        "GENTLE NE WALK PUSH-OFF (UPRIGHT): calm grounded push-off beat walking away UP-RIGHT (NO face visible) with a 100% UPRIGHT 0-degree spine, {near right boot} (viewer-right) pushes gently off its toe a short step back still grounded on the floor line, while {far left boot} (viewer-left) swings calmly forward-right beneath the cloak hem just 1 pixel above landing; golden-trimmed ivory cloak back and peeking open spellbook edge follow through softly"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "cleric_walk"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "s": {
+      "swap": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "say": "{near right boot} and {far left boot} exchange places completely beneath the ivory clerical robe hem while keeping the exact same 0-degree upright walk posture"
+    }
+  }
+}

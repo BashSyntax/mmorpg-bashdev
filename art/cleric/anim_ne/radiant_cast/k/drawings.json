@@ -1,0 +1,70 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "k",
+  "kind": "keys",
+  "cell": 4.098,
+  "drawings": {
+    "k1": {
+      "file": "k1.png",
+      "cell": 4.098,
+      "fits": 0.893,
+      "bulk": 0.987,
+      "up": 0
+    },
+    "k2": {
+      "file": "k2.png",
+      "cell": 4.098,
+      "fits": 0.817,
+      "bulk": 1.017,
+      "up": 0
+    },
+    "k3": {
+      "file": "k3.png",
+      "cell": 4.098,
+      "fits": 0.876,
+      "bulk": 1.013,
+      "up": 0
+    },
+    "k4": {
+      "file": "k4.png",
+      "cell": 4.098,
+      "fits": 0.924,
+      "bulk": 1.134,
+      "up": 3
+    },
+    "k5": {
+      "file": "k5.png",
+      "cell": 4.286,
+      "fits": 0.955,
+      "bulk": 0.923,
+      "up": 0
+    },
+    "k6": {
+      "file": "k6.png",
+      "cell": 4.223,
+      "fits": 0.963,
+      "bulk": 0.919,
+      "up": 0
+    }
+  },
+  "painting": {
+    "path": "gen-k/generated.jpg",
+    "sha256": "e23a5e99bd4ff21962fc926650e983786adb9bd57297baa4cd3f5157f4a72c3d",
+    "bytes": 1605750
+  },
+  "qa": {
+    "status": "warn",
+    "warnings": [
+      "with its head as large as in the sprite the figure is +14% in height and width: the painter changed its proportions, and it would grow or shrink when the move begins. Unless something large opens or folds here, say in \"keep\" how many heads tall it is and how long its legs are against the head, and have the sheet painted once more"
+    ],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

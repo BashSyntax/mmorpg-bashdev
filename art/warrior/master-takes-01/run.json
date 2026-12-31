@@ -1,0 +1,37 @@
+{
+  "schema": "generate2dsprite.master_run.v1",
+  "tool": {
+    "name": "master_still",
+    "version": "1.1.3"
+  },
+  "command": "prompt",
+  "created": "2026-12-30T03:44:09.935Z",
+  "name": "warrior_sunforge",
+  "class": "hero",
+  "finish": "pixel",
+  "facing": "right",
+  "key": "#FF00FF",
+  "prompt": {
+    "path": "prompt.txt",
+    "sha256": "54ea4142787b92a914811fc86acd7dbeab48c220b584f54e6744252b440fb9a4",
+    "bytes": 5681
+  },
+  "spec": {
+    "path": "spec.json",
+    "sha256": "8dd7fd956e446e0f04b8ea25699ce91e8f20392dfc00c4db258fd858a88c9894",
+    "bytes": 5777
+  },
+  "references": [
+    {
+      "role": "style",
+      "ordinal": "FIRST",
+      "path": "../../archer/master/master.png",
+      "sha256": "bcccb299c6d13fd511a2eac9f36b49871d04d067859454a26eca1f30c911f4c6",
+      "bytes": 374796
+    }
+  ],
+  "media": null,
+  "takes": [],
+  "status": "ok",
+  "warnings": []
+}

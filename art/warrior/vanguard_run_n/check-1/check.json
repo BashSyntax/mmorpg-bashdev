@@ -1,0 +1,184 @@
+{
+  "schema": "generate2dsprite.painted_motion_check.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "move": "vanguard_run",
+  "order": [
+    "a1",
+    "a2",
+    "a3",
+    "s1",
+    "s2",
+    "s3"
+  ],
+  "drawings": [
+    {
+      "name": "a1",
+      "high": 94,
+      "air": 0,
+      "head": [
+        -1.0,
+        76.0
+      ],
+      "stands": [
+        [
+          -12,
+          -5
+        ],
+        [
+          2,
+          12
+        ]
+      ],
+      "hangsOn": "sprite",
+      "left leg": [
+        -8.3,
+        12.7
+      ],
+      "right leg": [
+        7.0,
+        9.1
+      ]
+    },
+    {
+      "name": "a2",
+      "high": 95,
+      "air": 0,
+      "head": [
+        -1.0,
+        77.0
+      ],
+      "stands": [
+        [
+          2,
+          12
+        ]
+      ],
+      "hangsOn": "sprite",
+      "left leg": [
+        -8.7,
+        14.1
+      ],
+      "right leg": [
+        5.8,
+        11.7
+      ]
+    },
+    {
+      "name": "a3",
+      "high": 99,
+      "air": 0,
+      "head": [
+        0.0,
+        81.0
+      ],
+      "stands": [
+        [
+          2,
+          11
+        ]
+      ],
+      "hangsOn": "sprite",
+      "left leg": [
+        -8.7,
+        17.3
+      ],
+      "right leg": [
+        6.1,
+        13.5
+      ]
+    },
+    {
+      "name": "s1",
+      "high": 94,
+      "air": 0,
+      "head": [
+        -1.0,
+        76.0
+      ],
+      "stands": [
+        [
+          -12,
+          -5
+        ],
+        [
+          2,
+          11
+        ]
+      ],
+      "hangsOn": "a1",
+      "left leg": [
+        -9.4,
+        10.9
+      ],
+      "right leg": [
+        6.3,
+        11.9
+      ]
+    },
+    {
+      "name": "s2",
+      "high": 93,
+      "air": 0,
+      "head": [
+        -1.0,
+        75.0
+      ],
+      "stands": [
+        [
+          -15,
+          -5
+        ]
+      ],
+      "hangsOn": "a2",
+      "left leg": [
+        -9.3,
+        11.0
+      ],
+      "right leg": [
+        6.6,
+        13.2
+      ]
+    },
+    {
+      "name": "s3",
+      "high": 98,
+      "air": 0,
+      "head": [
+        0.0,
+        80.0
+      ],
+      "stands": [
+        [
+          -12,
+          -4
+        ]
+      ],
+      "hangsOn": "a3",
+      "left leg": [
+        -7.2,
+        13.7
+      ],
+      "right leg": [
+        7.6,
+        16.1
+      ]
+    }
+  ],
+  "slips": [],
+  "marks": {
+    "left leg": "mark-1.png",
+    "right leg": "mark-2.png"
+  },
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

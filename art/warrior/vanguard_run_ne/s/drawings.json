@@ -1,0 +1,211 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "s",
+  "kind": "swap",
+  "marks": {
+    "far left leg": "violet",
+    "near right leg": "lime"
+  },
+  "dyes": {
+    "far left leg": [
+      [
+        [
+          217,
+          166,
+          255
+        ],
+        [
+          106,
+          99,
+          104
+        ]
+      ],
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          168,
+          77,
+          13
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          65,
+          68,
+          77
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          25,
+          30,
+          42
+        ]
+      ],
+      [
+        [
+          74,
+          21,
+          128
+        ],
+        [
+          8,
+          6,
+          6
+        ]
+      ]
+    ],
+    "near right leg": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          176,
+          88,
+          16
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          106,
+          99,
+          104
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          65,
+          68,
+          77
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          25,
+          30,
+          42
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          8,
+          6,
+          6
+        ]
+      ]
+    ]
+  },
+  "painting": {
+    "path": "gen-s/generated.png",
+    "sha256": "8642d722a90816f45693d8923dc13fbc139320b79afc28385142009bb1092ddd",
+    "bytes": 32329
+  },
+  "squares": {
+    "asked": 4,
+    "painted": [
+      4.005,
+      4.02
+    ]
+  },
+  "drawings": {
+    "s1": {
+      "file": "s1.png",
+      "unrest": 0.0,
+      "off": 0.0,
+      "of": "a1",
+      "changed": 340,
+      "link": "a1",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        83,
+        93
+      ]
+    },
+    "s2": {
+      "file": "s2.png",
+      "unrest": 0.0,
+      "off": 0.0,
+      "of": "a2",
+      "changed": 337,
+      "link": "a2",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        78,
+        91
+      ]
+    },
+    "s3": {
+      "file": "s3.png",
+      "unrest": 0.0,
+      "off": 0.0,
+      "of": "a3",
+      "changed": 394,
+      "link": "a3",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "sheet",
+      "size": [
+        80,
+        96
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

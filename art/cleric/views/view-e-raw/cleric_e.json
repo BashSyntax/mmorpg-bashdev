@@ -1,0 +1,134 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "cleric_e",
+ "size": [
+  61,
+  96
+ ],
+ "cells": 3193,
+ "colours": 43,
+ "palette": [
+  "#28150c",
+  "#303554",
+  "#353e5f",
+  "#391f1e",
+  "#3f5e94",
+  "#414b6e",
+  "#4e2f2a",
+  "#526898",
+  "#535d81",
+  "#5c4354",
+  "#603a31",
+  "#715865",
+  "#775a69",
+  "#7c523c",
+  "#7c6265",
+  "#7e3c8d",
+  "#837283",
+  "#8f6543",
+  "#94858f",
+  "#9e723a",
+  "#a1615f",
+  "#a1764c",
+  "#a65743",
+  "#a6675b",
+  "#ad9c9d",
+  "#af8354",
+  "#c2945d",
+  "#c2b2ab",
+  "#c67966",
+  "#cfc4c0",
+  "#d4aa6a",
+  "#dab362",
+  "#e27d69",
+  "#e2b973",
+  "#e4987a",
+  "#e6d3b8",
+  "#eec87f",
+  "#f2e0b2",
+  "#f6b590",
+  "#f6e2be",
+  "#f6ecda",
+  "#f9d3af",
+  "#fcfcfb"
+ ],
+ "feet": {
+  "middle": 23.5,
+  "row": 95
+ },
+ "anchor": [
+  24.0,
+  96
+ ],
+ "view": "side-right",
+ "lattice": {
+  "cell": 14.888,
+  "offset": [
+   -6.95,
+   0.9
+  ],
+  "equal": 3860,
+  "cells": 3882,
+  "share": 0.9943
+ },
+ "rulerEqualShare": 0.9943,
+ "heightRows": 96,
+ "masterHeightRows": 95,
+ "solesBelowMasters": 1.0,
+ "ownLattice": {
+  "shift": [
+   1.5,
+   0.0
+  ],
+  "flat": 10281,
+  "flatUnshifted": 10092,
+  "cells": 10396
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 6,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 10,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 1,
+  "bareCells": 1,
+  "lineCellsAdded": 1,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "art/cleric/views/gen-e/generated.jpg",
+  "sha256": "5fc93553d0131b05a883eeb4a834aff4ae08aa4d548923b4173dcad04020feda"
+ },
+ "files": {
+  "sprite": "cleric_e.png",
+  "how": "cleric_e-how.png",
+  "review": "cleric_e-review.png",
+  "grounds": "cleric_e-grounds.png"
+ }
+}

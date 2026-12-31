@@ -1,0 +1,165 @@
+{
+  "schema": "generate2dsprite.master.v1",
+  "tool": {
+    "name": "master_still",
+    "version": "1.1.3"
+  },
+  "created": "2026-12-30T14:42:28.883Z",
+  "name": "mage_prismatic",
+  "subject": "the exact chibi-heroic female elemental mage from the attached reference artwork, full body, turned to a right-facing 3/4 JRPG stance",
+  "identity_recap": "compact heroic-chibi young female elemental mage faithfully matching the reference image, with wavy silver-white hair, expressive violet-blue eyes, wide-brimmed tattered cerulean-blue pointed wizard hat with brown leather hatband and glowing orange diamond gem, sapphire-blue gold-trimmed capelet with teal, ruby, and sapphire gem clasps, cream-ivory bell-sleeved tunic with crimson-gold cuffs, crossed brown leather chest straps and belt with right-hip grimoire book and scroll plus left-hip red and blue potion flasks, split cerulean-blue gold-trimmed coat tails over crimson tabs and ivory center tabard, dark navy trousers, cuffed chestnut-brown boots, and her long wooden golden-winged prismatic crystal staff",
+  "facing": "right",
+  "view": "3/4 slanted top-down JRPG view (slightly elevated camera angled down about 35 degrees, figure turned three-quarters toward the right)",
+  "finish": "hibit",
+  "class": "hero",
+  "framing": {
+    "canvas": [
+      1024,
+      1024
+    ],
+    "subject_height_px": 788,
+    "top_margin_px": 138,
+    "lead_px": 0,
+    "preset": "hero",
+    "subject_bbox": [
+      229,
+      138,
+      795,
+      926
+    ],
+    "anchor": [
+      525.5,
+      926.0
+    ],
+    "opaque_area_px": 244975,
+    "width_limited": false
+  },
+  "key": "#FF00FF",
+  "files": {
+    "master": {
+      "path": "master.png",
+      "sha256": "24c723eaf8a2d3738c9616d438ea31af24db2fa836a632aca8204e310db0364e",
+      "bytes": 484022,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "cutout": {
+      "path": "master_rgba.png",
+      "sha256": "1756bb0a2be337f94e57cd5ace5615692ff51f34ba1b67b102d932f6dd677798",
+      "bytes": 557468,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "source": {
+      "path": "source.png",
+      "sha256": "c3d69aedd516361ce7480fc7327f5311e421fde3084377ea0024655665fd20c8",
+      "bytes": 482382,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "spec": {
+      "path": "spec.json",
+      "sha256": "322947d1e6a284f63235d1821216bc985cb4029cc690ffd5d14d8fce09ede144",
+      "bytes": 6024
+    },
+    "prompt": null
+  },
+  "references": [
+    {
+      "role": "identity",
+      "path": "../reference/uploaded_mage.png",
+      "sha256": "4cd12cd3818fb6b77d641a805b81d825e6e231d2a6cb2a951b6b3f5cd587a730",
+      "bytes": 3382190,
+      "what": "the user's approved custom elemental mage character design artwork"
+    }
+  ],
+  "transform": {
+    "mapping": "master = scale * source + offset (continuous pixel coordinates: pixel i spans [i, i + 1))",
+    "source_size": [
+      1024,
+      1024
+    ],
+    "source_subject_bbox": [
+      229,
+      138,
+      795,
+      926
+    ],
+    "crop_box": [
+      223,
+      132,
+      801,
+      932
+    ],
+    "crop_margin_px": 6,
+    "scale": 1.0,
+    "offset": [
+      0.0,
+      0.0
+    ],
+    "canvas": [
+      1024,
+      1024
+    ],
+    "resampler": "lanczos",
+    "premultiplied": true,
+    "alpha_floor_px": 0,
+    "subject_parts": 4,
+    "ignored_parts": 3,
+    "ignored_px": 19,
+    "source_touches": [],
+    "key_rgb": [
+      255,
+      0,
+      255
+    ]
+  },
+  "route": "existing:user-upload",
+  "provenance": {
+    "command": "external",
+    "run": null,
+    "take": null,
+    "source_name": "mage_front_master_magenta.png",
+    "source_sha256": "c3d69aedd516361ce7480fc7327f5311e421fde3084377ea0024655665fd20c8",
+    "media": null,
+    "media_cli_source": null,
+    "edit": null
+  },
+  "matte": {
+    "requested": "soft",
+    "key_estimate": {
+      "key": [
+        255.0,
+        0.0,
+        255.0
+      ],
+      "source": "border_median",
+      "valid": true,
+      "ring_share": 1.0,
+      "coverage": 0.7663736343383789,
+      "distance_from_declared": 0.0
+    },
+    "quality": "soft",
+    "interior_despill": false,
+    "qa": {
+      "opaque_key_px": 0,
+      "outer_ring_spill_fraction": 0.0001908761213972132,
+      "semitransparent_fraction": 0.03675068884580059,
+      "enclosed_key_pockets": 0,
+      "key_hued_px": 0,
+      "visible_px": 244975
+    },
+    "key_choice": {
+      "status": "ok",
+      "overlap_share": 0.000694,
+      "rule": "reject a key when more than 0.5% of subject pixels have key dominance >= 40; first acceptable candidate wins"
+    }
+  },
+  "warnings": []
+}

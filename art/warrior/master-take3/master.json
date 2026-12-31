@@ -1,0 +1,165 @@
+{
+  "schema": "generate2dsprite.master.v1",
+  "tool": {
+    "name": "master_still",
+    "version": "1.1.3"
+  },
+  "created": "2026-12-30T04:37:00.536Z",
+  "name": "warrior_sunforge",
+  "subject": "a sturdy young male Sunforge Aether-Vanguard warrior, full body",
+  "identity_recap": "sturdy young male Sunforge Aether-Vanguard warrior in compact 32-bit JRPG proportions with an open uncovered face, tousled obsidian-black hair, forged bronze brow-circlet half-guard, dark fur-lined high armored collar, matte charcoal-obsidian forged steel lamellar armor with burnished bronze rivets and trim, oversized asymmetrical chained bronze-and-obsidian bastion pauldron on his forward shoulder, glowing molten amber-gold aether furnace buckle at his chest/belt, bold crimson-vermilion asymmetrical war-sash tabard drifting at his hip, heavy dark armored gauntlets and greaves, and a broad dark obsidian-iron Sunforge Aether-Greatsword with glowing molten amber-gold runic vent slots along the spine and a heavy brass-and-iron crossguard with an amber core gripped in both hands",
+  "facing": "right",
+  "view": "3/4 slanted top-down JRPG view (slightly elevated camera angled down about 35 degrees, figure angled three-quarters toward the right)",
+  "finish": "pixel",
+  "class": "hero",
+  "framing": {
+    "canvas": [
+      1024,
+      1024
+    ],
+    "subject_height_px": 788,
+    "top_margin_px": 138,
+    "lead_px": 0,
+    "preset": "hero",
+    "subject_bbox": [
+      144,
+      138,
+      880,
+      926
+    ],
+    "anchor": [
+      512.0,
+      926.0
+    ],
+    "opaque_area_px": 245483,
+    "width_limited": false
+  },
+  "key": "#FF00FF",
+  "files": {
+    "master": {
+      "path": "master.png",
+      "sha256": "bdfa4a9708b3d2fc0de9e339a56d927823f8d2f6debf21984cf57bf5c30b1b7d",
+      "bytes": 169470,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "cutout": {
+      "path": "master_rgba.png",
+      "sha256": "ecf838b732d7d45f933ec69787b19896c9afd61349a7f4e3cfea10dfa3d6510b",
+      "bytes": 187264,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "source": {
+      "path": "source.png",
+      "sha256": "30ac50866fc54bf181f9bc668ac8cf2e9fa0754376cc5737738a96a00b8d1f86",
+      "bytes": 20624,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "spec": {
+      "path": "spec.json",
+      "sha256": "8dd7fd956e446e0f04b8ea25699ce91e8f20392dfc00c4db258fd858a88c9894",
+      "bytes": 5777
+    },
+    "prompt": null
+  },
+  "references": [
+    {
+      "role": "style",
+      "path": "../../archer/master/master.png",
+      "sha256": "bcccb299c6d13fd511a2eac9f36b49871d04d067859454a26eca1f30c911f4c6",
+      "bytes": 374796,
+      "what": "the Gale-Clockwork Falconer archer hero master still from Aetheria"
+    }
+  ],
+  "transform": {
+    "mapping": "master = scale * source + offset (continuous pixel coordinates: pixel i spans [i, i + 1))",
+    "source_size": [
+      1024,
+      1024
+    ],
+    "source_subject_bbox": [
+      64,
+      32,
+      968,
+      1000
+    ],
+    "crop_box": [
+      58,
+      26,
+      974,
+      1006
+    ],
+    "crop_margin_px": 6,
+    "scale": 0.8140495867768595,
+    "offset": [
+      91.95041322314052,
+      111.9504132231405
+    ],
+    "canvas": [
+      1024,
+      1024
+    ],
+    "resampler": "lanczos",
+    "premultiplied": true,
+    "alpha_floor_px": 2109,
+    "subject_parts": 1,
+    "ignored_parts": 0,
+    "ignored_px": 0,
+    "source_touches": [],
+    "key_rgb": [
+      255,
+      0,
+      255
+    ]
+  },
+  "route": "api:pixellab",
+  "provenance": {
+    "command": "external",
+    "run": null,
+    "take": null,
+    "source_name": "take3_1024_magenta.png",
+    "source_sha256": "30ac50866fc54bf181f9bc668ac8cf2e9fa0754376cc5737738a96a00b8d1f86",
+    "media": null,
+    "media_cli_source": null,
+    "edit": null
+  },
+  "matte": {
+    "requested": "soft",
+    "key_estimate": {
+      "key": [
+        255.0,
+        0.0,
+        255.0
+      ],
+      "source": "border_median",
+      "valid": true,
+      "ring_share": 1.0,
+      "coverage": 0.6466064453125,
+      "distance_from_declared": 0.0
+    },
+    "quality": "soft",
+    "interior_despill": false,
+    "qa": {
+      "opaque_key_px": 0,
+      "outer_ring_spill_fraction": 0.0,
+      "semitransparent_fraction": 0.0012575561312607945,
+      "enclosed_key_pockets": 0,
+      "key_hued_px": 0,
+      "visible_px": 370560
+    },
+    "key_choice": {
+      "status": "ok",
+      "overlap_share": 0.0,
+      "rule": "reject a key when more than 0.5% of subject pixels have key dominance >= 40; first acceptable candidate wins"
+    }
+  },
+  "warnings": []
+}

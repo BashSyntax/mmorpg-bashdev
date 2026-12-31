@@ -1,0 +1,136 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "cleric_s",
+ "size": [
+  65,
+  96
+ ],
+ "cells": 3830,
+ "colours": 45,
+ "palette": [
+  "#28150c",
+  "#303554",
+  "#353e5f",
+  "#391f1e",
+  "#3f5e94",
+  "#414b6e",
+  "#4e2f2a",
+  "#526898",
+  "#535d81",
+  "#603a31",
+  "#623164",
+  "#709ad4",
+  "#77b2e0",
+  "#7c523c",
+  "#7e96a5",
+  "#837283",
+  "#8f6543",
+  "#923a26",
+  "#94858f",
+  "#98bcd6",
+  "#9e723a",
+  "#a1764c",
+  "#ad9c9d",
+  "#af8354",
+  "#b0d2e2",
+  "#bc6355",
+  "#c2945d",
+  "#c2b2ab",
+  "#c67966",
+  "#cfc4c0",
+  "#d4aa6a",
+  "#da702b",
+  "#dab362",
+  "#e27c69",
+  "#e2b973",
+  "#e4987a",
+  "#e6d3b8",
+  "#eec87f",
+  "#ef762a",
+  "#f2e0b2",
+  "#f6b590",
+  "#f6e2be",
+  "#f6ecda",
+  "#f9d3af",
+  "#fcaf48"
+ ],
+ "feet": {
+  "middle": 31.0,
+  "row": 95
+ },
+ "anchor": [
+  31.5,
+  96
+ ],
+ "view": "front",
+ "lattice": {
+  "cell": 14.888,
+  "offset": [
+   -6.95,
+   1.4
+  ],
+  "equal": 3870,
+  "cells": 3882,
+  "share": 0.9969
+ },
+ "rulerEqualShare": 0.9969,
+ "heightRows": 96,
+ "masterHeightRows": 95,
+ "solesBelowMasters": 0.97,
+ "ownLattice": {
+  "shift": [
+   -0.5,
+   -0.5
+  ],
+  "flat": 10340,
+  "flatUnshifted": 10285,
+  "cells": 10396
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 13,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 10,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 1,
+  "bareCells": 2,
+  "lineCellsAdded": 2,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "art/cleric/views/gen-s/generated.jpg",
+  "sha256": "d2fc08986fbdbc52c3870cac2bc4eb6e81d24e6771e77b6a8076a2554b403a5e"
+ },
+ "files": {
+  "sprite": "cleric_s.png",
+  "how": "cleric_s-how.png",
+  "review": "cleric_s-review.png",
+  "grounds": "cleric_s-grounds.png"
+ }
+}

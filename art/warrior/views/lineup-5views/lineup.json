@@ -1,0 +1,50 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "art/warrior/pixel-sprite/warrior.png",
+ "masterHeight": 94,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "art/warrior/views/view-s/warrior_s.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    94
+   ],
+   "firstDiffersBy": 0
+  },
+  {
+   "item": "art/warrior/views/view-e/warrior_e.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    97
+   ],
+   "firstDiffersBy": 3
+  },
+  {
+   "item": "art/warrior/views/view-ne/warrior_ne.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    95
+   ],
+   "firstDiffersBy": 1
+  },
+  {
+   "item": "art/warrior/views/view-n/warrior_n.png",
+   "kind": "sprite",
+   "drawings": 1,
+   "heights": [
+    95
+   ],
+   "firstDiffersBy": 1
+  }
+ ],
+ "firstDrawingDiffers": [
+  "art/warrior/views/view-e/warrior_e.png"
+ ],
+ "verdict": "differs",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

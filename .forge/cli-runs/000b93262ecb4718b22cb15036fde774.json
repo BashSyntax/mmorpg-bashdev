@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 2,
+  "provider": "openai",
+  "kind": "image",
+  "route": "codex-cli",
+  "requestedModel": "codex-image_gen",
+  "options": {
+    "tool": "image_gen"
+  },
+  "promptSha256": "9dea930a58e7bd825439635ed99c564df4a3e7e15702949d6c01ff96fd51292e",
+  "references": [
+    {
+      "sha256": "4cd12cd3818fb6b77d641a805b81d825e6e231d2a6cb2a951b6b3f5cd587a730",
+      "bytes": 3382190
+    }
+  ],
+  "fingerprint": "9c0134f12839e9ba4c008e9fedb8f27a531db52f05378f461c9ebf6060504b8e",
+  "estimate": {
+    "usd": 0.0,
+    "currency": "USD",
+    "pricesVersion": "2026-12-27",
+    "items": [],
+    "basis": "subscription quota call: no per-call USD price; counted by call caps"
+  },
+  "consent": {
+    "provider": "openai",
+    "model": "codex-image_gen",
+    "calls": 1,
+    "estimateUsd": 0.0,
+    "route": "codex-cli",
+    "quota": true,
+    "account": "the user's own Codex sign-in (ChatGPT)",
+    "note": "uses the subscription quota of that sign-in, never API credit"
+  },
+  "artSource": "host_image",
+  "execution": "execute",
+  "status": "failed",
+  "outputDir": "../../art/mage/take-master-codex",
+  "receipt": {
+    "startedAt": "2026-12-30T14:36:11.178Z",
+    "submittedAt": "2026-12-30T14:36:11.181Z",
+    "completedAt": "2026-12-30T14:36:14.303Z",
+    "wallMs": 3125,
+    "providerMs": 3120,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "cli_media/1.1.3",
+    "outcomeCode": "RATE_LIMIT"
+  },
+  "ledger": {
+    "projectDir": "../..",
+    "reservationId": "fb32c6d25aec46a08f5e180a3910beb4",
+    "status": "failed"
+  },
+  "cliRun": {
+    "tool": "codex",
+    "runId": "000b93262ecb4718b22cb15036fde774",
+    "cwd": "<tmp>/forge-cli-000b93262ecb-5aa36e02",
+    "startedAt": "2026-12-30T14:36:11.178Z",
+    "version": "0.180.0",
+    "versionText": "codex-cli 0.180.0",
+    "recipe": "codex-exec-imagegen/1",
+    "home": "CODEX_HOME",
+    "verifiedBefore": false,
+    "threadId": "01a2c761-4977-7372-8034-6fdf9d4edaa7"
+  },
+  "error": {
+    "code": "RATE_LIMIT",
+    "message": "the Codex CLI reports a quota or rate limit, or that nothing is free right now"
+  },
+  "errorType": "CliMediaError"
+}

@@ -1,0 +1,157 @@
+{
+  "schema": "generate2dsprite.master.v1",
+  "tool": {
+    "name": "master_still",
+    "version": "1.1.3"
+  },
+  "created": "2026-12-31T05:56:47.103Z",
+  "name": "cleric",
+  "subject": "compact heroic-chibi young female holy cleric",
+  "identity_recap": "compact heroic-chibi young female holy cleric (compact heroic-chibi young female holy cleric wearing an ivory-white rounded hood with royal-blue inner lining, golden filigree border trim, side tassels and blue diamond gems, silver-white hair with soft bangs, golden winged-cross forehead diadem, warm golden-violet eyes, gentle smile, ivory clerical vestment coat with royal-blue lining, gold trim, front cross tabard with fringes, hanging golden censer on right hip, two tiny glowing glass potion vials on left hip, cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook with both hands, clean silhouette with no floating runes)",
+  "facing": "right",
+  "view": "side view (profile to three-quarter)",
+  "finish": "hibit",
+  "class": "hero",
+  "framing": {
+    "canvas": [
+      1024,
+      1024
+    ],
+    "subject_height_px": 788,
+    "top_margin_px": 138,
+    "lead_px": 0,
+    "preset": "hero",
+    "subject_bbox": [
+      253,
+      138,
+      771,
+      926
+    ],
+    "anchor": [
+      500.5,
+      926.0
+    ],
+    "opaque_area_px": 227830,
+    "width_limited": false
+  },
+  "key": "#FF00FF",
+  "files": {
+    "master": {
+      "path": "master.png",
+      "sha256": "9b02080203bdfc25b8bdc0b499f92ed4cfcc6b181f51183888861b0f37cd5ef8",
+      "bytes": 504584,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "cutout": {
+      "path": "master_rgba.png",
+      "sha256": "0431f6cc86b8e21e2ee969ac496b8c1a0bbdced0735f67403a9e13fe1e38b570",
+      "bytes": 589043,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "source": {
+      "path": "source.png",
+      "sha256": "dbf35cdf41c9f7b77fc5fcb56e5083eaea403573864e9a5065d8e9cadc8171c6",
+      "bytes": 496864,
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "spec": {
+      "path": "spec.json",
+      "sha256": "0a41556b7e0c689b30c2c5fa1ad7e022c8afac7166d1e7d054277598d6cb5854",
+      "bytes": 1748
+    },
+    "prompt": null
+  },
+  "references": [],
+  "transform": {
+    "mapping": "master = scale * source + offset (continuous pixel coordinates: pixel i spans [i, i + 1))",
+    "source_size": [
+      1024,
+      1024
+    ],
+    "source_subject_bbox": [
+      253,
+      138,
+      770,
+      926
+    ],
+    "crop_box": [
+      247,
+      132,
+      776,
+      932
+    ],
+    "crop_margin_px": 6,
+    "scale": 1.0,
+    "offset": [
+      0.5,
+      0.0
+    ],
+    "canvas": [
+      1024,
+      1024
+    ],
+    "resampler": "lanczos",
+    "premultiplied": true,
+    "alpha_floor_px": 1279,
+    "subject_parts": 1,
+    "ignored_parts": 0,
+    "ignored_px": 0,
+    "source_touches": [],
+    "key_rgb": [
+      255,
+      0,
+      255
+    ]
+  },
+  "route": "existing:user-artwork",
+  "provenance": {
+    "command": "external",
+    "run": null,
+    "take": null,
+    "source_name": "cleric_master.png",
+    "source_sha256": "dbf35cdf41c9f7b77fc5fcb56e5083eaea403573864e9a5065d8e9cadc8171c6",
+    "media": null,
+    "media_cli_source": null,
+    "edit": null
+  },
+  "matte": {
+    "requested": "soft",
+    "key_estimate": {
+      "key": [
+        255.0,
+        0.0,
+        255.0
+      ],
+      "source": "border_median",
+      "valid": true,
+      "ring_share": 1.0,
+      "coverage": 0.7811365127563477,
+      "distance_from_declared": 0.0
+    },
+    "quality": "soft",
+    "interior_despill": false,
+    "qa": {
+      "opaque_key_px": 0,
+      "outer_ring_spill_fraction": 0.0,
+      "semitransparent_fraction": 0.031381657360151236,
+      "enclosed_key_pockets": 0,
+      "key_hued_px": 0,
+      "visible_px": 229051
+    },
+    "key_choice": {
+      "status": "ok",
+      "overlap_share": 0.0,
+      "rule": "reject a key when more than 0.5% of subject pixels have key dominance >= 40; first acceptable candidate wins"
+    }
+  },
+  "warnings": []
+}

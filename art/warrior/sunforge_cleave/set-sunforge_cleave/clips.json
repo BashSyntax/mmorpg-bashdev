@@ -1,0 +1,91 @@
+{
+  "schema": "generate2dsprite.animation_clips.v2",
+  "frames": [
+    {
+      "name": "00-sprite",
+      "file": "clean/frame_000.png"
+    },
+    {
+      "name": "01-a1",
+      "file": "clean/frame_001.png"
+    },
+    {
+      "name": "02-b1",
+      "file": "clean/frame_002.png"
+    },
+    {
+      "name": "03-a2",
+      "file": "clean/frame_003.png"
+    },
+    {
+      "name": "04-a3",
+      "file": "clean/frame_004.png"
+    },
+    {
+      "name": "05-a4",
+      "file": "clean/frame_005.png"
+    },
+    {
+      "name": "06-b2",
+      "file": "clean/frame_006.png"
+    },
+    {
+      "name": "07-a5",
+      "file": "clean/frame_007.png"
+    },
+    {
+      "name": "08-a6",
+      "file": "clean/frame_008.png"
+    },
+    {
+      "name": "09-sprite",
+      "file": "clean/frame_009.png"
+    }
+  ],
+  "anchor_px": [
+    48,
+    108
+  ],
+  "sampling": "nearest",
+  "pixel_art": true,
+  "art_source": "mixed",
+  "clips": {
+    "sunforge_cleave": {
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "ticks": [
+        5,
+        5,
+        3,
+        4,
+        10,
+        8,
+        4,
+        5,
+        5,
+        5
+      ],
+      "loop_policy": "oneshot",
+      "events": [
+        {
+          "at": 5,
+          "name": "hit"
+        },
+        {
+          "at": 5,
+          "name": "custom:release"
+        }
+      ]
+    }
+  }
+}

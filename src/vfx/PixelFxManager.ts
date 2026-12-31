@@ -188,6 +188,7 @@ export type PixelFxId = keyof typeof PIXELFX_MODULES;
 export const CLASS_FX_PALETTES = {
   warriorSteel: ['#14204a', '#214596', '#3385de', '#68ccf7', '#b8ebff', '#eef8ff', '#ffffff'],
   warriorGold: ['#4a200a', '#8c4212', '#cc7a1c', '#f2b82e', '#ffe066', '#fff5b8', '#ffffff'],
+  warriorSunforge: ['#28150c', '#6e1e1a', '#b43a0a', '#de9424', '#facf48', '#fdeea3', '#ffffff'],
   mageArcane: ['#1e104d', '#3e1e8a', '#6d35d4', '#59a6ff', '#8be8ff', '#dcf9ff', '#ffffff'],
   mageFire: ['#4a1410', '#8a1e16', '#cf2b1d', '#f55d1d', '#ff922e', '#ffc942', '#fff3a6', '#ffffff'],
   mageIce: ['#121b42', '#1f3678', '#2d63ba', '#42a3e8', '#78ddff', '#c2f6ff', '#f0fdff', '#ffffff'],
@@ -290,6 +291,7 @@ export interface PooledPixelFxBillboard {
   setFrame(frameIndex: number): void;
   setOpacity(opacity: number): void;
   setFlipX(flipSign: 1 | -1): void;
+  setRollZ(radians: number): void;
   release(): void;
 }
 
@@ -450,6 +452,7 @@ export class PixelFxManager {
       root.position.set(0, 0, 0);
       root.rotation.set(0, 0, 0);
       root.scale.set(1, 1, 1);
+      mesh.rotation.set(0, 0, 0);
     } else {
       material = new THREE.MeshBasicMaterial({
         map: texture,
@@ -493,11 +496,15 @@ export class PixelFxManager {
       setFlipX: (flipSign: 1 | -1) => {
         if (!released) root.scale.x = flipSign;
       },
+      setRollZ: (radians: number) => {
+        if (!released) mesh.rotation.z = radians;
+      },
       release: () => {
         if (released) return;
         released = true;
         root.parent?.remove(root);
         root.visible = false;
+        mesh.rotation.set(0, 0, 0);
         material.map = null;
         this.releaseSheetTexture(sheet, texture);
         if (this.freeBillboards.length < MAX_POOLED_BILLBOARDS) {

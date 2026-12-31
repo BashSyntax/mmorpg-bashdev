@@ -1,0 +1,31 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "view",
+ "key": "magenta",
+ "cell": 9,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  8,
+  8
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "b4fbf7f6a8de825f889b12daef2c771058e5de2da1a7909b9f3517bec4926d5f",
+  "size": [
+   68,
+   96
+  ]
+ },
+ "references": [
+  "reference.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --size 1536x1024 --out-dir <take>; then pixel_look.py view --image <take>/generated.png --request <this folder>",
+ "view": "back",
+ "viewWords": "seen from behind, standing upright, facing away from the viewer",
+ "outline": "rule"
+}

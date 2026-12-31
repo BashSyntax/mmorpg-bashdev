@@ -1,0 +1,142 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "a",
+  "kind": "fit",
+  "marks": {},
+  "dyes": {},
+  "painting": {
+    "path": "gen-a/generated.jpg",
+    "sha256": "093a61f9fe2fa3c5f9b1a3fa41841eff07be3559efb37b017b05131af18f9041",
+    "bytes": 1619825
+  },
+  "squares": {
+    "asked": 4,
+    "painted": [
+      4.025,
+      4.0
+    ]
+  },
+  "drawings": {
+    "a1": {
+      "file": "a1.png",
+      "unrest": 12.4,
+      "off": 0.029,
+      "against": [
+        0,
+        0
+      ],
+      "link": null,
+      "dx": -28,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        64,
+        97
+      ]
+    },
+    "a2": {
+      "file": "a2.png",
+      "unrest": 12.9,
+      "off": 0.029,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a1",
+      "dx": -12,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        92,
+        97
+      ]
+    },
+    "a3": {
+      "file": "a3.png",
+      "unrest": 12.6,
+      "off": 0.028,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a2",
+      "dx": 9,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        81,
+        97
+      ]
+    },
+    "a4": {
+      "file": "a4.png",
+      "unrest": 10.6,
+      "off": 0.032,
+      "against": [
+        1,
+        0
+      ],
+      "link": "a3",
+      "dx": -10,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        137,
+        100
+      ]
+    },
+    "a5": {
+      "file": "a5.png",
+      "unrest": 12.6,
+      "off": 0.028,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a4",
+      "dx": 29,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        63,
+        96
+      ]
+    },
+    "a6": {
+      "file": "a6.png",
+      "unrest": 11.4,
+      "off": 0.029,
+      "against": [
+        0,
+        0
+      ],
+      "link": "a5",
+      "dx": 0,
+      "edge": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        62,
+        96
+      ]
+    }
+  },
+  "place": "dx = dots from the left edge of the drawing named by link (or from the anchor) to its own left edge, y = dots from the ground up to its lowest row",
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

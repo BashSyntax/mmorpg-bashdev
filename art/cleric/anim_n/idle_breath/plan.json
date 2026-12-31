@@ -1,0 +1,38 @@
+{
+  "sprite": "../../views/view-n/cleric_n.png",
+  "key": "magenta",
+  "who": "a compact heroic-chibi young female holy cleric (67x96, about 2.8 heads tall) seen from STRAIGHT PURE BACK VIEW (N, turned directly away, NO face visible), wearing a smooth symmetrical ivory-white rounded cloth hood from behind with small pointed hood tip resting gently at upper center back, symmetrical ivory shoulder capelet featuring a prominent centered golden cross and golden filigree border trim, flowing symmetrical ivory clerical cloak back with golden filigree hem border and deep royal-blue inner lining visible in the lower center split and outer corners, and grounded symmetrical cuffed brown leather boots facing straight away",
+  "view": "straight pure back view (N) in 32-bit HD-2D JRPG view, turned directly AWAY from the viewer",
+  "limbs": "her symmetrical cloaked back and shoulders (book held in front out of sight except during raised cast), and two symmetrical cuffed brown leather boots planted squarely on the ground line facing away",
+  "keep": "exact 67x96 proportions, straight pure back view turned directly away (NO face visible!), symmetrical ivory-white rounded hood back with centered pointed hood tip, prominent centered golden cross on her ivory shoulder capelet back, flowing ivory cloak back with golden filigree hem and deep royal-blue inner lining at center split and outer corners, BOTH cuffed brown boots planted 100% motionless on the exact same ground spots, NO floating runes or stray sparkles outside the silhouette",
+  "measure": [
+    13,
+    0,
+    53,
+    37
+  ],
+  "moves": {
+    "idle_breath": {
+      "what": "a calm, serene RPG idle breathing loop standing in place (N view): subtle organic rise and settle of shoulders, hood, coat hem, and gentle warm golden shimmer while both boots remain 100% planted motionless on the ground",
+      "loop": true,
+      "room": [
+        92,
+        108
+      ],
+      "order": "sprite:22 a1:20 a2:24 a3:20",
+      "keys": [
+        "GENTLE INHALE RISE (PURE BACK N): standing calmly facing straight AWAY (NO face visible) with both symmetrical cuffed brown boots planted 100% motionless on the exact ground line, her ivory hood back and golden-cross shoulder capelet rise subtly 1 pixel as she inhales; the symmetrical ivory cloak hem billows gently outward 1 pixel on both sides softly revealing a crisp touch more deep royal-blue lining at the lower center split and outer corners",
+        "PEAK SERENE BREATH (PURE BACK N): at the calm peak of her breath facing straight AWAY (NO face visible) with both cuffed brown boots planted 100% motionless on the exact ground line, her symmetrical ivory hood back, pointed center hood tip, and golden-cross shoulder capelet sit 2 pixels gently lifted; the ivory cloak back breathes gracefully outward with soft subtle warm gold glint along the capelet cross and lower hem filigree",
+        "SOFT EXHALE SETTLE (PURE BACK N): exhaling smoothly back toward rest facing straight AWAY (NO face visible) with both cuffed brown boots planted 100% motionless on the exact ground line, her symmetrical ivory hood back and golden-cross shoulder capelet settle 1 pixel back down; the ivory cloak hem drifts gently inward back toward neutral symmetry"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "idle_breath"
+    },
+    "a": {
+      "fit": "k"
+    }
+  }
+}

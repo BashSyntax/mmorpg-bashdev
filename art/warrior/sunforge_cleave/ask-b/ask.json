@@ -1,0 +1,189 @@
+{
+  "schema": "generate2dsprite.painted_motion_ask.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "sheet": "b",
+  "kind": "between",
+  "key": "magenta",
+  "size": [
+    1536,
+    1024
+  ],
+  "references": [
+    "1-before.png",
+    "2-after.png",
+    "3-sprite.png"
+  ],
+  "marks": {
+    "near right gauntlet hand": "lime",
+    "far left sword hand": "violet"
+  },
+  "dyes": {
+    "near right gauntlet hand": [
+      [
+        [
+          214,
+          255,
+          140
+        ],
+        [
+          136,
+          146,
+          158
+        ]
+      ],
+      [
+        [
+          160,
+          240,
+          20
+        ],
+        [
+          70,
+          72,
+          82
+        ]
+      ],
+      [
+        [
+          112,
+          184,
+          8
+        ],
+        [
+          22,
+          26,
+          37
+        ]
+      ],
+      [
+        [
+          76,
+          130,
+          4
+        ],
+        [
+          8,
+          6,
+          6
+        ]
+      ],
+      [
+        [
+          46,
+          84,
+          2
+        ],
+        [
+          4,
+          4,
+          4
+        ]
+      ]
+    ],
+    "far left sword hand": [
+      [
+        [
+          217,
+          166,
+          255
+        ],
+        [
+          70,
+          72,
+          82
+        ]
+      ],
+      [
+        [
+          166,
+          77,
+          255
+        ],
+        [
+          44,
+          48,
+          61
+        ]
+      ],
+      [
+        [
+          138,
+          54,
+          224
+        ],
+        [
+          25,
+          30,
+          42
+        ]
+      ],
+      [
+        [
+          106,
+          34,
+          176
+        ],
+        [
+          4,
+          4,
+          4
+        ]
+      ],
+      [
+        [
+          74,
+          21,
+          128
+        ],
+        [
+          2,
+          2,
+          2
+        ]
+      ]
+    ]
+  },
+  "cell": 4,
+  "places": [
+    {
+      "name": "b1",
+      "origin": [
+        96,
+        180
+      ],
+      "box": [
+        -36,
+        54,
+        0,
+        105
+      ],
+      "link": "a1",
+      "at": -36,
+      "next": -28
+    },
+    {
+      "name": "b2",
+      "origin": [
+        208,
+        180
+      ],
+      "box": [
+        2,
+        115,
+        0,
+        93
+      ],
+      "link": "a4",
+      "at": 2,
+      "next": 5
+    }
+  ],
+  "next": "generate2dmedia/scripts/route_media.py image --prompt-file <this folder>/prompt.txt --reference <this folder>/1-before.png --reference <this folder>/2-after.png --reference <this folder>/3-sprite.png --size 1536x1024 --out-dir NEW, then painted_motion.py read --plan <the plan> --ask <this folder> --painting NEW/generated.png --output-dir <beside the plan>/b",
+  "qa": {
+    "status": "pass",
+    "warnings": []
+  }
+}

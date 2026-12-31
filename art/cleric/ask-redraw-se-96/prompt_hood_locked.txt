@@ -1,0 +1,22 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the FIRST attached image.
+
+Two images are attached.
+
+The FIRST image: at its left stands a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The rest of the picture, to the right of it, is empty.
+
+The SECOND image is a picture of another character of the same game: compact heroic-chibi young female holy cleric wearing an IVORY-WHITE ROUNDED HOOD PULLED UP OVER HER HEAD (NOT bare hair — the full ivory-white cloth hood completely covers the top and back of her head, with a small pointed hood tip sticking out on the upper-left, a prominent arched royal-blue-and-gold filigree trim band running around the hood opening, blue diamond gems and two hanging golden tassels on the left side of the hood, and deep royal-blue inner hood lining visibly framing both sides of her face and neck). Inside the open hood: silver-white hair with soft bangs and cheek locks, golden winged-cross forehead circlet/diadem, warm golden-violet eyes, gentle smile. Body: ivory-white clerical vestment coat with deep royal-blue inner cape lining, golden filigree trim, ivory front cross-emblem tabard/stole with golden fringes, hanging golden censer (incense burner) on her right hip (viewer left), two tiny glowing glass potion vials on her left hip (viewer right), cuffed chestnut-brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook/grimoire steadily with BOTH hands (clean silhouette, NO floating runes, NO sparkles, NO feather). It shows WHO to draw: the design and the colours, not its style and not its proportions.
+
+Reproduce the FIRST image: the same figure at the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline (#28150c) one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty area to the right, add a SECOND figure: the character of the SECOND image, drawn as a clean, crisp hand-crafted 1x pixel-art sprite of the same game by the same pixel artist, right after the first sprite.
+
+CRITICAL DESIGN LOCK FOR THE SECOND FIGURE:
+- She MUST be wearing the FULL IVORY-WHITE ROUNDED HOOD UP OVER HER HEAD matching the FIRST ruler's exact hood silhouette and the SECOND image's hood design: ivory-white cloth dome on top, small pointed hood tail to the upper-left, arched royal-blue-and-gold border trim around the hood edge, small blue gem + hanging gold tassels on the left, and dark royal-blue inner hood lining framing her silver hair and cheeks. Do NOT draw bare silver hair on top of her head!
+- Crisp open ornate brown-and-gold winged-cross spellbook held steadily with BOTH hands (exact 2 hands, 1 book, no floating runes or sparkles).
+- Clear hanging golden censer on viewer-left hip and tiny glass potion vials on viewer-right hip, crisp front ivory cross tabard with gold fringe, dark royal-blue inner cape lining, cuffed brown leather boots.
+
+The second figure is drawn on the exact same pixel grid, with pixels exactly as large as the first figure's, and stands on the exact same ground line: the soles of its feet are on the same horizontal line as the first figure's, and the top of its ivory-white hood reaches the exact same top horizontal line as the first figure's hood. It has the exact same compact heroic-chibi body build, head size, eye height, 1-pixel dark brown (#28150c) outline, crisp shading, and colour harmony. The face reads clearly at this pixel size: warm smiling face with clear golden-violet eyes (dark pupil pixel + bright specular pixel), soft warm chin contour (NO harsh black bar under the chin), and golden winged-cross forehead circlet beneath the hood rim.
+
+Pose: exact right-facing 3/4 stance matching the first figure — grounded boots, open spellbook held steadily in both hands, facing right 3/4.
+
+The two figures stand well apart and do not touch. The background stays flat pure green (#00FF00) everywhere, with no green on the second figure, and no shadow, no floor, no glow, no floating runes, no text, and nothing else in the picture.

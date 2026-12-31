@@ -1,0 +1,46 @@
+{
+  "schema": "generate2dsprite.animation_clips.v2",
+  "frames": [
+    {
+      "name": "00-sprite",
+      "file": "clean/frame_000.png"
+    },
+    {
+      "name": "01-a1",
+      "file": "clean/frame_001.png"
+    },
+    {
+      "name": "02-a2",
+      "file": "clean/frame_002.png"
+    },
+    {
+      "name": "03-a3",
+      "file": "clean/frame_003.png"
+    }
+  ],
+  "anchor_px": [
+    64,
+    163
+  ],
+  "sampling": "nearest",
+  "pixel_art": true,
+  "art_source": "mixed",
+  "clips": {
+    "idle_breath": {
+      "frames": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "ticks": [
+        22,
+        20,
+        24,
+        20
+      ],
+      "loop_policy": "cycle",
+      "events": []
+    }
+  }
+}

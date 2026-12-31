@@ -1,0 +1,79 @@
+{
+  "schema": "generate2dsprite.animation_clips.v2",
+  "frames": [
+    {
+      "name": "00-a1",
+      "file": "clean/frame_000.png"
+    },
+    {
+      "name": "01-b1",
+      "file": "clean/frame_001.png"
+    },
+    {
+      "name": "02-a2",
+      "file": "clean/frame_002.png"
+    },
+    {
+      "name": "03-a3",
+      "file": "clean/frame_003.png"
+    },
+    {
+      "name": "04-a4",
+      "file": "clean/frame_004.png"
+    },
+    {
+      "name": "05-b2",
+      "file": "clean/frame_005.png"
+    },
+    {
+      "name": "06-a5",
+      "file": "clean/frame_006.png"
+    },
+    {
+      "name": "07-a6",
+      "file": "clean/frame_007.png"
+    }
+  ],
+  "anchor_px": [
+    58,
+    139
+  ],
+  "sampling": "nearest",
+  "pixel_art": true,
+  "art_source": "mixed",
+  "clips": {
+    "radiant_cast": {
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "ticks": [
+        4,
+        4,
+        5,
+        10,
+        8,
+        6,
+        5,
+        5
+      ],
+      "loop_policy": "oneshot",
+      "events": [
+        {
+          "at": 4,
+          "name": "hit"
+        },
+        {
+          "at": 4,
+          "name": "custom:release"
+        }
+      ]
+    }
+  }
+}

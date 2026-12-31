@@ -1,0 +1,99 @@
+{
+  "sprite": "../../views/view-s/cleric_s.png",
+  "key": "magenta",
+  "who": "a compact heroic-chibi young female holy cleric (65x96, about 2.8 heads tall) facing straight FORWARD toward the viewer, wearing a symmetrical full ivory-white rounded cloth hood with royal-blue inner lining and royal-blue-and-gold arched filigree border trim framing her silver-white bangs, golden winged-cross forehead diadem, warm golden-violet eyes, gentle smile, and soft warm chin contour (NO harsh dark chin bar); dressed in an ivory clerical vestment coat with royal-blue inner cape lining flanking both sides, ivory front cross tabard with golden fringe, hanging golden censer on viewer-left hip, tiny sky-blue and warm-amber glass potion vials on viewer-right hip, cuffed brown leather boots, holding ONE ornate brown-and-gold winged-cross open spellbook centered steadily in front of her waist with BOTH hands",
+  "view": "straight front-facing 3/4 slanted top-down JRPG view, facing directly FORWARD toward the viewer",
+  "limbs": "two symmetrical arms holding ONE centered open brown-and-gold spellbook calmly at waist height with both hands, and two short cuffed brown boots beneath the ivory robe hem: {near right boot} (LIME, viewer-left boot) and {far left boot} (VIOLET, viewer-right boot)",
+  "keep": "STRICTLY COMPOSED UPRIGHT WALK \u2014 ZERO forward sprint lean (0-degree upright spine!), ZERO airborne frames (at least one boot stays grounded on the floor line in EVERY drawing), ZERO high rear heel kick, exact 65x96 proportions, symmetrical full ivory-white rounded hood pulled up over her head, crisp open warm golden-violet eyes (NO blinking), soft warm chin contour (STRICTLY NO dark or black bar under the chin), ONE centered open brown-and-gold spellbook held with both hands, hanging golden censer on viewer-left hip, tiny sky-blue and amber vials on viewer-right hip, NO floating runes or stray pixels",
+  "measure": [
+    12,
+    0,
+    53,
+    37
+  ],
+  "marks": {
+    "near right boot": {
+      "area": [
+        18,
+        82,
+        28,
+        96
+      ],
+      "colors": [
+        "#391f1e",
+        "#4e2f2a",
+        "#603a31",
+        "#7c523c",
+        "#8f6543",
+        "#a1764c",
+        "#af8354",
+        "#c2945d"
+      ],
+      "signal": "lime"
+    },
+    "far left boot": {
+      "area": [
+        35,
+        82,
+        45,
+        96
+      ],
+      "colors": [
+        "#391f1e",
+        "#4e2f2a",
+        "#603a31",
+        "#7c523c",
+        "#8f6543",
+        "#a1764c",
+        "#af8354",
+        "#c2945d"
+      ],
+      "signal": "violet"
+    }
+  },
+  "moves": {
+    "cleric_walk": {
+      "what": "one calm, dignified, STRICTLY UPRIGHT walking half-stride walking straight FORWARD toward the viewer (0-degree upright spine, zero sprint lean, short natural forward stepping boots beneath the robe hem, at least one foot planted flat on the ground in every drawing, centered spellbook held calmly in both hands)",
+      "loop": true,
+      "legs": [
+        "far left boot",
+        "near right boot"
+      ],
+      "beat": 6,
+      "ticks": [
+        5,
+        7
+      ],
+      "room": [
+        96,
+        108
+      ],
+      "order": "a1 a2 a3 s1 s2 s3",
+      "events": {
+        "step_r": "a1",
+        "step_l": "s1"
+      },
+      "keys": [
+        "COMPOSED FRONT WALK CONTACT (UPRIGHT): walking calmly straight FORWARD toward the viewer with a 100% UPRIGHT 0-degree spine, {near right boot} (viewer-left) steps moderately FORWARD closer toward the viewer planting firmly flat on the ground line, while {far left boot} (viewer-right) trails gently a short step BEHIND beneath the robe hem with its toe still touching the ground line (NO airborne frame); both hands hold the centered open brown-and-gold spellbook steadily at waist height, ivory-and-blue cape flanks and golden censer sway subtly, open golden-violet eyes and soft warm chin spotless facing straight FORWARD",
+        "UPRIGHT FRONT WALK PASSING (+2 PX GENTLE BOB): calm passing beat walking straight FORWARD with a 100% UPRIGHT 0-degree spine and hooded head/shoulders rising gently 2 pixels; {near right boot} (viewer-left) stands planted solidly flat on the ground line bearing her weight, while {far left boot} (viewer-right) lifts gently 1 to 2 pixels beneath the ivory robe hem swinging neatly forward for the next step (calm low step, NEVER a high knee); centered open spellbook held smoothly in both hands, cape flanks settling gently, open eyes and soft warm chin spotless facing straight FORWARD",
+        "GENTLE FRONT WALK PUSH-OFF (UPRIGHT): calm grounded push-off beat walking straight FORWARD with a 100% UPRIGHT 0-degree spine, {near right boot} (viewer-left) pushes gently off the toe slightly back beneath the robe hem still grounded on the floor line, while {far left boot} (viewer-right) reaches calmly FORWARD ahead ready to plant on the ground line just 1 pixel up; centered open spellbook poised steadily in both hands with tiny natural rhythm, ivory-and-blue cape flanks and golden censer following through softly, open eyes and soft warm chin spotless facing straight FORWARD"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "cleric_walk"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "s": {
+      "swap": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "say": "{near right boot} and {far left boot} exchange places completely beneath the ivory clerical robe hem while keeping the exact same 0-degree upright walk posture"
+    }
+  }
+}

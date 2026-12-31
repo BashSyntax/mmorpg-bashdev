@@ -1,0 +1,132 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "warrior_e",
+ "size": [
+  67,
+  97
+ ],
+ "cells": 3107,
+ "colours": 39,
+ "palette": [
+  "#000000",
+  "#010000",
+  "#020202",
+  "#040404",
+  "#080606",
+  "#161a25",
+  "#191e2a",
+  "#28150c",
+  "#2c303d",
+  "#2f3440",
+  "#41444d",
+  "#464852",
+  "#481614",
+  "#531715",
+  "#641b18",
+  "#6a6368",
+  "#6e1e1a",
+  "#828c99",
+  "#88929e",
+  "#8e7060",
+  "#8e96a4",
+  "#98430a",
+  "#9f6e54",
+  "#a0480c",
+  "#a84d0d",
+  "#aa7656",
+  "#b05810",
+  "#b43a0a",
+  "#b82729",
+  "#c06811",
+  "#de9424",
+  "#e59c2a",
+  "#f4bf45",
+  "#facf48",
+  "#fcd550",
+  "#fcdbb7",
+  "#fce2bf",
+  "#fde2a0",
+  "#fdeea3"
+ ],
+ "feet": {
+  "middle": 9.5,
+  "row": 96
+ },
+ "anchor": [
+  10.0,
+  97
+ ],
+ "view": "side-right",
+ "lattice": {
+  "cell": 7.312,
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "equal": 3296,
+  "cells": 3317,
+  "share": 0.9937
+ },
+ "rulerEqualShare": 0.9937,
+ "heightRows": 97,
+ "masterHeightRows": 94,
+ "solesBelowMasters": 0.0,
+ "ownLattice": {
+  "shift": [
+   -2.0,
+   0.0
+  ],
+  "flat": 9693,
+  "flatUnshifted": 8752,
+  "cells": 10509
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 1
+  },
+  "keyTinted": 1,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 6,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 0,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 10,
+  "bareCells": 4,
+  "lineCellsAdded": 4,
+  "closed": true,
+  "offset": [
+   -1,
+   -1
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 9,
+ "warnings": [
+  "the new view's body is 97 rows tall, the master's 94: it is not the same height; generate again"
+ ],
+ "source": {
+  "image": "art/warrior/views/take-e/generated.jpg",
+  "sha256": "014692504ba8d409e10961034752810fb10e603afae7359d27e020356858eed8"
+ },
+ "files": {
+  "sprite": "warrior_e.png",
+  "how": "warrior_e-how.png",
+  "review": "warrior_e-review.png",
+  "grounds": "warrior_e-grounds.png"
+ }
+}

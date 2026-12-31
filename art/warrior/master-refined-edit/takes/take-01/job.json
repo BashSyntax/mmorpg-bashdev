@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 2,
+  "provider": "gemini",
+  "kind": "image",
+  "route": "rest",
+  "apiBase": "https://generativelanguage.googleapis.com/v1beta",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+  "requestedModel": "gemini-3.1-flash-image",
+  "options": {
+    "model": "gemini-3.1-flash-image",
+    "generationConfig": {
+      "responseModalities": [
+        "IMAGE"
+      ],
+      "imageConfig": {
+        "aspectRatio": "1:1",
+        "imageSize": "1K"
+      }
+    }
+  },
+  "promptSha256": "8af10e18404c784e03e8d1b51d3cf3160da6b46f92420c25842fb9aff432e64e",
+  "references": [
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/warrior/master-take3/master.png",
+      "sha256": "bdfa4a9708b3d2fc0de9e339a56d927823f8d2f6debf21984cf57bf5c30b1b7d",
+      "size": [
+        1024,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 169470
+    }
+  ],
+  "lastFrame": null,
+  "keyEnv": "GOOGLE_API_KEY or GEMINI_API_KEY",
+  "paidRequests": 1,
+  "automaticPostRetries": 0,
+  "outDir": "/Users/bash/game-dev/mmorpg/art/warrior/.master-refined-edit.stage-1220a575/takes/take-01",
+  "execution": "execute",
+  "capability": {
+    "verifiedAt": "2026-10-06",
+    "docs": [
+      "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image"
+    ],
+    "async": false
+  },
+  "pricing": {
+    "unit": "output_image",
+    "quantity": 1,
+    "qualifiers": {
+      "resolution": "1K"
+    },
+    "inputs": null,
+    "note": "thinking and text tokens are not included; input image tokens are not included"
+  },
+  "fingerprint": "1da3ef7defb9d1a73ff3c6dc82c224fe74407ed0509ccd548b646ad706b3d843",
+  "estimate": {
+    "usd": 0.067,
+    "currency": "USD",
+    "basis": "1 output_image x 0.067 = 0.067 USD list price (verified 2026-10-06); excludes tax and rejected attempts; thinking and text tokens are not included; input image tokens are not included",
+    "pricesVersion": "2026-12-27",
+    "items": [
+      {
+        "unit": "output_image",
+        "quantity": 1,
+        "usdEach": 0.067,
+        "usd": 0.067,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verifiedAt": "2026-10-06",
+        "resolution": "1K"
+      }
+    ]
+  },
+  "consent": {
+    "provider": "gemini",
+    "model": "gemini-3.1-flash-image",
+    "calls": 1,
+    "estimateUsd": 0.067,
+    "apiHost": "generativelanguage.googleapis.com"
+  },
+  "status": "failed",
+  "clientRequestId": "193ded151b0f44b8820306b477b0c336",
+  "receipt": {
+    "startedAt": "2026-12-30T04:41:12.524Z",
+    "submittedAt": "2026-12-30T04:41:12.526Z",
+    "completedAt": "2026-12-30T04:41:12.971Z",
+    "wallMs": 448,
+    "providerMs": 445,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "generate_media/1.1.3",
+    "outcomeCode": "quota"
+  },
+  "ledger": {
+    "projectDir": "/Users/bash/game-dev/mmorpg",
+    "reservationId": "64e88d1fa356405ebef37991cd551246",
+    "status": "failed"
+  },
+  "error": {
+    "httpStatus": 429,
+    "code": "429",
+    "type": "RESOURCE_EXHAUSTED",
+    "message": "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: [url] To monitor your current usage, head to: [url] * Quota exceeded for metric: generativelanguage.googleapis.[blob], limit: 0, model: gemini-3.1-flash-image, description: Gener"
+  },
+  "errorType": "MediaError"
+}

@@ -1,0 +1,65 @@
+{
+  "sprite": "../../views/view-ne/cleric_ne.png",
+  "key": "magenta",
+  "loose": true,
+  "who": "a compact heroic-chibi young female holy cleric (61x96, about 2.8 heads tall) seen from BACK-RIGHT 3/4 VIEW (NE, turned away facing up-right, NO face visible), wearing a smooth ivory-white rounded cloth hood from behind with small pointed hood tip on the upper-left and royal-blue-and-gold rim peeking along the far right edge, ivory shoulder capelet with golden filigree trim, flowing ivory clerical cloak back with golden filigree hem border and deep royal-blue inner lining peeking along the bottom hem corners, grounded cuffed brown leather boots angled away up-right, holding ONE ornate brown-and-gold open spellbook whose corner and hand peek forward on the right side",
+  "view": "back-right three-quarter (NE) slanted top-down JRPG view, turned away from the viewer and facing up-right",
+  "limbs": "her cloaked back and shoulders with the outer corner of her single brown-and-gold open spellbook and right hand peeking cleanly forward on the right side, and two cuffed brown boots planted solidly beneath the ivory cloak hem on the ground line",
+  "keep": "exact 61x96 proportions, back-right 3/4 view turned away up-right (NO face visible!), smooth ivory-white rounded hood back with pointed tip upper-left, ivory shoulder capelet with golden filigree border, flowing ivory cloak back with golden filigree lower hem and deep royal-blue inner lining at bottom corners, single open brown-and-gold spellbook corner peeking calmly on the right side; all holy golden light/cross-star/rune VFX are painted strictly as CRISP SOLID OPAQUE 1x PIXELS (bright ivory-white core, vivid sunlit gold body, warm amber edge \u2014 ZERO blurry glow or semi-transparent halo!) and stay well inside the cell bounds with generous margin",
+  "measure": [
+    8,
+    0,
+    51,
+    37
+  ],
+  "moves": {
+    "radiant_cast": {
+      "what": "one crisp holy spellcast facing away UP-RIGHT (back-right 3/4 NE view, NO face visible): raising her open spellbook up-right past her right shoulder as golden light gathers, peak holy charge updraft on her ivory cloak back, explosive radiant golden-white cross-star flare and rising golden runes bursting clearly upward-right past her right shoulder/hood, gentle cloak recoil with fading golden motes, and smooth composed return to idle",
+      "room": [
+        128,
+        128
+      ],
+      "order": "a1:4 b1:4 a2:5 a3:10 a4:8 b2:6 a5:5 a6:5",
+      "events": {
+        "hit": "a4",
+        "release": "a4"
+      },
+      "keys": [
+        "POISED BOOK LIFT (BACK-RIGHT NE): grounded solidly in back-right 3/4 view (NO face visible) with both brown boots planted on the ground line, she lifts her open brown-and-gold spellbook slightly higher up-right past her right shoulder as warm sunlit-gold light begins glowing on the visible open pages, ivory cloak back and golden capelet poised steadily",
+        "SWIRLING RADIANT GATHER (BACK-RIGHT NE): bracing gracefully in back-right 3/4 view on both grounded boots, she raises the open spellbook higher on the right side as crisp solid bright-gold and ivory-white ribbons of holy light curl 6 to 8 pixels upward past her right hood edge with 2 to 3 tiny crisp solid golden pixel sparkles rising cleanly, ivory cloak back and royal-blue inner hem lifting slightly from gathering magic",
+        "PEAK HOLY CHARGE HOLD (BACK-RIGHT NE): at full dramatic holy anticipation in back-right 3/4 view with both boots planted firmly, her raised spellbook on the right side blazes brilliant solid ivory-white and sunlit gold with a crisp upright golden-white radiance crest rising 12 to 15 pixels cleanly above her right shoulder/book spine, her ivory hood tip, golden-trimmed capelet, and flowing ivory cloak hem lifted dramatically by warm holy updraft revealing deep royal-blue inner lining underneath",
+        "RADIANT RELEASE BURST (BACK-RIGHT NE HIT / RELEASE): lunging into a decisive grounded back-right 3/4 casting stance (boots braced solidly on the ground line), thrusting the open spellbook decisively up-right to unleash a vivid, razor-crisp SOLID OPAQUE golden-white 8-point cross-star light burst (22 to 28 pixels across, bright ivory-white core, vivid sunlit gold rays, warm amber edge \u2014 ZERO blurry halo!) plus 4 to 6 crisp solid tiny golden holy runes and diamond sparks bursting clearly up-and-right past her right shoulder/hood (her clean ivory hood & golden-trimmed cloak back staying 100% readable on the left!), ivory cloak billowing back-left revealing royal-blue inner lining",
+        "GENTLE HOLY RECOIL (BACK-RIGHT NE): easing smoothly back upright in back-right 3/4 view on both grounded brown boots, lowering the peeking open spellbook slightly on the right side as the big cross-star burst vanishes leaving 4 to 5 tiny crisp solid fading gold and ivory pixel motes drifting upward off the right page edge, ivory cloak hem settling softly downward",
+        "COMPOSED RETURN TO IDLE (BACK-RIGHT NE): standing smoothly upright in back-right 3/4 view (NO face visible) with both brown boots planted squarely on the ground line, open brown-and-gold spellbook corner lowered cleanly back to calm rest on the right (all golden motes completely gone), ivory hood back and golden-trimmed cloak resting neatly"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "radiant_cast"
+    },
+    "a": {
+      "fit": "k",
+      "each": {
+        "k5": 4.29,
+        "k6": 4.22
+      }
+    },
+    "b": {
+      "between": [
+        {
+          "from": "a1",
+          "to": "a2",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a1, poised NE book lift) and AFTER (a2, swirling golden gather): back-right 3/4 view (NO face visible) with grounded boots, spellbook peeking halfway higher on the right side while warm golden light brightens halfway on the visible open pages with 1 to 2 tiny crisp solid golden sparkles starting to rise cleanly past her right hood edge"
+        },
+        {
+          "from": "a4",
+          "to": "a5",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a4, blazing NE golden-white cross-star burst) and AFTER (a5, gentle NE recoil with tiny motes): back-right 3/4 view on grounded boots, drawing the spellbook halfway back on the right side as the golden cross-star shrinks halfway into a crisp smaller golden sparkle star on the peeking book edge plus 4 tiny rising solid golden holy runes drifting skyward right of her hood, ivory cloak settling halfway back down"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,122 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "cleric_n",
+ "size": [
+  67,
+  96
+ ],
+ "cells": 3841,
+ "colours": 31,
+ "palette": [
+  "#28150c",
+  "#303554",
+  "#353e5f",
+  "#391f1e",
+  "#3f5e94",
+  "#4e2f2a",
+  "#526898",
+  "#603a31",
+  "#654a52",
+  "#684c53",
+  "#72585f",
+  "#7a5f69",
+  "#7c523c",
+  "#7c606a",
+  "#837283",
+  "#8f6543",
+  "#94858f",
+  "#a1764c",
+  "#ad9c9d",
+  "#af8354",
+  "#c2945d",
+  "#c2b2ab",
+  "#cfc4c0",
+  "#d4aa6a",
+  "#dab362",
+  "#e2b973",
+  "#e6d3b8",
+  "#eec87f",
+  "#f6e2be",
+  "#f6ecda",
+  "#f9d3af"
+ ],
+ "feet": {
+  "middle": 32.5,
+  "row": 95
+ },
+ "anchor": [
+  33.0,
+  96
+ ],
+ "view": "back",
+ "lattice": {
+  "cell": 14.888,
+  "offset": [
+   -6.95,
+   0.9
+  ],
+  "equal": 3855,
+  "cells": 3882,
+  "share": 0.993
+ },
+ "rulerEqualShare": 0.993,
+ "heightRows": 96,
+ "masterHeightRows": 95,
+ "solesBelowMasters": 0.93,
+ "ownLattice": {
+  "shift": [
+   -0.5,
+   -1.0
+  ],
+  "flat": 10368,
+  "flatUnshifted": 10248,
+  "cells": 10396
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 2,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 5,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 0,
+  "bareCells": 0,
+  "lineCellsAdded": 0,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "art/cleric/views/gen-n/generated.jpg",
+  "sha256": "4eb7e779d5e5e16216aa430b9a72e2e9e38111742905c2b14a5bb4c675d3757a"
+ },
+ "files": {
+  "sprite": "cleric_n.png",
+  "how": "cleric_n-how.png",
+  "review": "cleric_n-review.png",
+  "grounds": "cleric_n-grounds.png"
+ }
+}

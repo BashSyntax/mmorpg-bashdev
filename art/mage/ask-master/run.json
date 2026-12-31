@@ -1,0 +1,37 @@
+{
+  "schema": "generate2dsprite.master_run.v1",
+  "tool": {
+    "name": "master_still",
+    "version": "1.1.3"
+  },
+  "command": "prompt",
+  "created": "2026-12-30T14:34:27.238Z",
+  "name": "mage_prismatic",
+  "class": "hero",
+  "finish": "hibit",
+  "facing": "right",
+  "key": "#FF00FF",
+  "prompt": {
+    "path": "prompt.txt",
+    "sha256": "169be3cdb5e9c178ac41536b4f9d2e52580899d4a591746a8d4982ab66401696",
+    "bytes": 6174
+  },
+  "spec": {
+    "path": "spec.json",
+    "sha256": "322947d1e6a284f63235d1821216bc985cb4029cc690ffd5d14d8fce09ede144",
+    "bytes": 6024
+  },
+  "references": [
+    {
+      "role": "identity",
+      "ordinal": "FIRST",
+      "path": "../reference/uploaded_mage.png",
+      "sha256": "4cd12cd3818fb6b77d641a805b81d825e6e231d2a6cb2a951b6b3f5cd587a730",
+      "bytes": 3382190
+    }
+  ],
+  "media": null,
+  "takes": [],
+  "status": "ok",
+  "warnings": []
+}

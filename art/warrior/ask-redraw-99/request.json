@@ -1,0 +1,50 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "redraw",
+ "key": "green",
+ "cell": 8,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  2,
+  25
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "a2dbb23793343abee02d907b0e44a6543de471631c722287d107780088ec64b7",
+  "size": [
+   68,
+   99
+  ]
+ },
+ "references": [
+  "reference.png",
+  "design.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --reference design.png --size 1536x1024 --out-dir <take>; then pixel_look.py redraw --image <take>/generated.png --request <this folder>",
+ "subject": "sturdy young male Sunforge Aether-Vanguard warrior in compact 32-bit JRPG proportions with an open uncovered face, tousled obsidian-black hair, forged bronze brow-circlet half-guard, dark fur-lined high armored collar, matte charcoal-obsidian forged steel lamellar armor with burnished bronze rivets and trim, oversized asymmetrical chained bronze-and-obsidian bastion pauldron on his forward shoulder, glowing molten amber-gold aether furnace buckle at his chest/belt, bold crimson-vermilion asymmetrical war-sash tabard drifting at his hip, heavy dark armored gauntlets and greaves, and a broad dark obsidian-iron Sunforge Aether-Greatsword with glowing molten amber-gold runic vent slots along the spine and a heavy brass-and-iron crossguard with an amber core gripped in both hands",
+ "sameHeight": true,
+ "ruler": {
+  "finish": "hibit",
+  "colors": 16,
+  "size": [
+   68,
+   99
+  ],
+  "colours": 17,
+  "targetHeight": 100,
+  "heightAsked": 100,
+  "heightMade": 99,
+  "lowered": []
+ },
+ "line": "#28150c",
+ "design": {
+  "path": "art/warrior/master",
+  "sha256": "b0cad9b343244c11432e197e8f8e5959fdd9803ba661eef3929720b1c09baab7"
+ },
+ "outline": "rule"
+}

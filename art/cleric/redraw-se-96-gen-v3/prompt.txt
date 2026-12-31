@@ -1,0 +1,21 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the FIRST attached image.
+
+Two images are attached.
+
+The FIRST image: at its left stands a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The rest of the picture, to the right of it, is empty.
+
+The SECOND image is a picture of another character of the same game: compact heroic-chibi young female holy cleric wearing an ivory-white rounded cloth hood PULLED UP OVER HER HEAD (ivory-white hood dome with pointed back-left hood tail, royal-blue-and-gold filigree arched hood trim, tiny side tassels, and royal-blue inner hood lining framing her silver-white bangs, golden winged-cross forehead diadem, warm golden-violet eyes, and gentle smile), dressed in an ivory clerical vestment coat with royal-blue inner cape lining, gold trim, front cross tabard with gold fringe, hanging golden censer on her right hip, two tiny glowing glass potion vials on her left hip, cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook steadily with both hands, clean silhouette with no floating runes. It shows WHO to draw: the design and the colours, not its style and not its proportions.
+
+Reproduce the FIRST image: the same figure at the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline (#28150c) one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty area to the right, add a SECOND figure: the character of the SECOND image, drawn as a clean, crisp sprite of the same game by the same pixel artist, right after the first sprite.
+
+STRICT SIZE & HOOD LOCK:
+- The second figure is drawn on the exact same pixel grid, with pixels exactly as large as the first figure's, and stands on the exact same ground line: the soles of its boots are on the EXACT SAME horizontal line as the first figure's boots.
+- The top of its ivory-white hood is on the EXACT SAME horizontal line as the top of the first figure's ivory-white hood — STRICTLY ZERO PIXELS TALLER and ZERO PIXELS WIDER than the first figure.
+- Keep the FULL ivory-white rounded hood pulled up over her head with royal-blue-and-gold arched border trim and royal-blue inner lining (do NOT omit the hood or show bare hair on top).
+- It has the exact same compact head size, body build, eye level, 1-pixel `#28150c` outline, crisp shading, and colour mood as the first figure. The face reads clearly at this size: warm golden-violet eyes (dark pupil pixel + bright specular pixel) and soft warm chin contour (no harsh black chin bar).
+
+Pose: exact right-facing 3/4 stance matching the first figure — grounded boots, open winged-cross spellbook held steadily with both hands, facing right 3/4.
+
+The two figures stand well apart and do not touch. The background stays spotless flat pure green (#00FF00) everywhere with no smudges, no green on the second figure, no shadow, no floor, no glow, no floating runes, no text, and nothing else in the picture.

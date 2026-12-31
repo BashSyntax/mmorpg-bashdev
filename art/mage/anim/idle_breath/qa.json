@@ -1,0 +1,57 @@
+{
+  "S": {
+    "changed_px": 1095,
+    "shimmer_px": 10,
+    "colors": 23,
+    "off_palette": 0,
+    "semi_alpha": 0,
+    "durations_ms": [
+      660,
+      540
+    ]
+  },
+  "SE": {
+    "changed_px": 808,
+    "shimmer_px": 17,
+    "colors": 23,
+    "off_palette": 0,
+    "semi_alpha": 0,
+    "durations_ms": [
+      660,
+      540
+    ]
+  },
+  "E": {
+    "changed_px": 557,
+    "shimmer_px": 18,
+    "colors": 22,
+    "off_palette": 0,
+    "semi_alpha": 0,
+    "durations_ms": [
+      660,
+      540
+    ]
+  },
+  "NE": {
+    "changed_px": 779,
+    "shimmer_px": 19,
+    "colors": 20,
+    "off_palette": 0,
+    "semi_alpha": 0,
+    "durations_ms": [
+      660,
+      540
+    ]
+  },
+  "N": {
+    "changed_px": 713,
+    "shimmer_px": 10,
+    "colors": 22,
+    "off_palette": 0,
+    "semi_alpha": 0,
+    "durations_ms": [
+      660,
+      540
+    ]
+  }
+}

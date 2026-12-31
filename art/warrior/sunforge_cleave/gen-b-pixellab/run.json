@@ -1,0 +1,50 @@
+{
+  "balance_before": {
+    "credits": {
+      "type": "usd",
+      "usd": 0.0
+    },
+    "subscription": {
+      "type": "generations",
+      "status": "trial",
+      "plan": null,
+      "generations": 5.0,
+      "total": 40.0
+    }
+  },
+  "balance_after": {
+    "credits": {
+      "type": "usd",
+      "usd": 0.0
+    },
+    "subscription": {
+      "type": "generations",
+      "status": "trial",
+      "plan": null,
+      "generations": 3.0,
+      "total": 40.0
+    }
+  },
+  "results": [
+    {
+      "name": "b1",
+      "elapsed_s": 10.28,
+      "usage": {
+        "type": "generations",
+        "generations": 1.0
+      },
+      "file": "/Users/bash/game-dev/mmorpg/art/warrior/sunforge_cleave/gen-b-pixellab/b1.png",
+      "seed": 44101
+    },
+    {
+      "name": "b2",
+      "elapsed_s": 10.35,
+      "usage": {
+        "type": "generations",
+        "generations": 1.0
+      },
+      "file": "/Users/bash/game-dev/mmorpg/art/warrior/sunforge_cleave/gen-b-pixellab/b2.png",
+      "seed": 44202
+    }
+  ]
+}

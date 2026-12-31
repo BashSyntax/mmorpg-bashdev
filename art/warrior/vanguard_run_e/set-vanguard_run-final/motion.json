@@ -1,0 +1,101 @@
+{
+  "schema": "generate2dsprite.painted_motion.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "name": "vanguard_run",
+  "frameSize": [
+    86,
+    98
+  ],
+  "anchor": [
+    35,
+    97
+  ],
+  "durationsMs": [
+    83,
+    50,
+    67,
+    83,
+    50,
+    67
+  ],
+  "loopPolicy": "cycle",
+  "drawings": [
+    "a1",
+    "a2",
+    "a3",
+    "s1",
+    "s2",
+    "s3"
+  ],
+  "ticks": [
+    5,
+    3,
+    4,
+    5,
+    3,
+    4
+  ],
+  "loop": true,
+  "events": {
+    "step_r": 0,
+    "step_l": 3
+  },
+  "advance": 0,
+  "paintings": {
+    "a": {
+      "path": "gen-a/generated.jpg",
+      "sha256": "c36c2eddef6ce7d737407f8521b36c7ddb4a5d5ea710eac7e39623e1c6c1732d",
+      "bytes": 423054
+    },
+    "s": {
+      "path": "gen-s/generated.png",
+      "sha256": "d49ef36e4280dae95ca9874738ccd6c259f87503434528b2d0b36e48b962450d",
+      "bytes": 35110
+    }
+  },
+  "speed": 5.72,
+  "feet": {
+    "feet": 6,
+    "slip": 0.2,
+    "shifts": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "leaned": {
+      "a1": {
+        "near right leg": -1
+      },
+      "a2": {
+        "near right leg": 3
+      },
+      "a3": {
+        "near right leg": -2
+      },
+      "s1": {
+        "far left leg": -1
+      },
+      "s2": {
+        "far left leg": 3
+      },
+      "s3": {
+        "far left leg": -2
+      }
+    }
+  },
+  "qa": {
+    "status": "pass",
+    "warnings": [],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

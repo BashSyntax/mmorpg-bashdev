@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 2,
+  "provider": "gemini",
+  "kind": "image",
+  "route": "rest",
+  "apiBase": "https://generativelanguage.googleapis.com/v1beta",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+  "requestedModel": "gemini-3.1-flash-image",
+  "options": {
+    "model": "gemini-3.1-flash-image",
+    "generationConfig": {
+      "responseModalities": [
+        "IMAGE"
+      ],
+      "imageConfig": {
+        "aspectRatio": "3:2",
+        "imageSize": "2K"
+      }
+    }
+  },
+  "promptSha256": "d372b735e3d7bb0d9c6c143f232abdd219061038ace725ba0f95a743ae28cda1",
+  "references": [
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/cleric/anim_s/radiant_cast/ask-b/1-before.png",
+      "sha256": "cbde6822b99b1f6e51f73859957680b77fe78e0263afad23adf1f3cd2767ce9c",
+      "size": [
+        1536,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 32610
+    },
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/cleric/anim_s/radiant_cast/ask-b/2-after.png",
+      "sha256": "6125b2454f3a0ea8baa666ef022bebdbbdd9eaa2f605e6b43e67ebb075bf8717",
+      "size": [
+        1536,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 32531
+    },
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/cleric/anim_s/radiant_cast/ask-b/3-sprite.png",
+      "sha256": "4e885a053e0c0c10820d040c69a75071487efdc2ad3980614c5e5a1b1ca03ed0",
+      "size": [
+        1024,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 16915
+    }
+  ],
+  "lastFrame": null,
+  "keyEnv": "GOOGLE_API_KEY or GEMINI_API_KEY",
+  "paidRequests": 1,
+  "automaticPostRetries": 0,
+  "outDir": "/Users/bash/game-dev/mmorpg/art/cleric/anim_s/radiant_cast/gen-b",
+  "execution": "execute",
+  "capability": {
+    "verifiedAt": "2026-10-06",
+    "docs": [
+      "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image"
+    ],
+    "async": false
+  },
+  "pricing": {
+    "unit": "output_image",
+    "quantity": 1,
+    "qualifiers": {
+      "resolution": "2K"
+    },
+    "inputs": null,
+    "note": "thinking and text tokens are not included; input image tokens are not included"
+  },
+  "fingerprint": "5fcaefca5057e82549bb3a3a37e8d200790b91964f116f8c6e06cdd6934d4b78",
+  "estimate": {
+    "usd": 0.101,
+    "currency": "USD",
+    "basis": "1 output_image x 0.101 = 0.101 USD list price (verified 2026-10-06); excludes tax and rejected attempts; thinking and text tokens are not included; input image tokens are not included",
+    "pricesVersion": "2026-12-27",
+    "items": [
+      {
+        "unit": "output_image",
+        "quantity": 1,
+        "usdEach": 0.101,
+        "usd": 0.101,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verifiedAt": "2026-10-06",
+        "resolution": "2K"
+      }
+    ]
+  },
+  "consent": {
+    "provider": "gemini",
+    "model": "gemini-3.1-flash-image",
+    "calls": 1,
+    "estimateUsd": 0.101,
+    "apiHost": "generativelanguage.googleapis.com"
+  },
+  "status": "done",
+  "clientRequestId": "ca7f044deac54ce7b98be22165dc4ebc",
+  "receipt": {
+    "startedAt": "2026-12-31T10:04:38.378Z",
+    "submittedAt": "2026-12-31T10:04:38.382Z",
+    "completedAt": "2026-12-31T10:04:56.139Z",
+    "wallMs": 17762,
+    "providerMs": 17746,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "generate_media/1.1.3",
+    "outcomeCode": "ok"
+  },
+  "ledger": {
+    "projectDir": "/Users/bash/game-dev/mmorpg",
+    "reservationId": "8c147f14cdd140538cee94a2079b04d4",
+    "status": "done"
+  },
+  "artifact": {
+    "path": "generated.jpg",
+    "bytes": 1559511,
+    "sha256": "7b73def621803587726f81a71fb599d3e4bd1f1e6ad66b07bcbf8795a821bbfe",
+    "size": [
+      2528,
+      1696
+    ],
+    "format": "JPEG",
+    "hasAlphaChannel": false
+  },
+  "returnedModel": "gemini-3.1-flash-image",
+  "providerUsage": {
+    "input_tokens": 1904,
+    "output_tokens": 2460,
+    "total_tokens": 4364
+  }
+}

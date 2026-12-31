@@ -1,0 +1,32 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "cast",
+ "key": "magenta",
+ "cell": 8,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  2,
+  28
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "06e911d343aeb657c25ca6668c3bbe8ecb84020f4b4ad798d6529dab9d6c9a5e",
+  "size": [
+   75,
+   96
+  ]
+ },
+ "references": [
+  "reference.png",
+  "art/cleric/approved-master/master.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --reference art/cleric/approved-master/master.png --size 1536x1024 --out-dir <take>; then pixel_look.py cast --image <take>/generated.png --request <this folder>",
+ "subject": "young female holy cleric wearing a full ivory-white rounded cloth hood with royal-blue inner lining, blue-and-gold filigree arched trim and side tassels over silver-white bangs and a golden winged-cross forehead diadem, warm golden-violet eyes and gentle smile, ivory clerical vestment coat with royal-blue lining, gold trim, front cross tabard with fringes, hanging golden censer on left hip, two tiny pale-blue and amber glass potion vials on right hip, cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook steadily with both hands, clean silhouette with no floating runes",
+ "sameHeight": false,
+ "outline": "rule"
+}

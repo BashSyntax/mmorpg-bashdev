@@ -1,0 +1,22 @@
+{
+ "schema": "forge-frame-selection/v2",
+ "sourceDirectory": "clean",
+ "sourceHashes": [
+  "37bc6411ec22c1b2c43c9f0615c5c55100e8a4621de49ec80d66379c97d98f18",
+  "65a460f3581d5a90bf24bd9ca26ef97f6697f7de7a1570394ac668d5933cf674"
+ ],
+ "start": 0,
+ "endExclusive": 2,
+ "sourceIndices": [
+  0,
+  1
+ ],
+ "durations_ms": [
+  680,
+  560
+ ],
+ "loopPolicy": "cycle",
+ "events": [],
+ "status": "selected",
+ "method": "pixel_motion breath: row 84 taken out"
+}

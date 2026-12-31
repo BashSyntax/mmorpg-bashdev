@@ -1,0 +1,289 @@
+{
+  "schema": "generate2dsprite.painted_motion_check.v1",
+  "tool": {
+    "name": "painted_motion",
+    "version": "1.1.3"
+  },
+  "move": "sunforge_cleave",
+  "order": [
+    "sprite",
+    "a1",
+    "a1",
+    "a2",
+    "a3",
+    "a4",
+    "a5",
+    "a5",
+    "a6",
+    "sprite"
+  ],
+  "drawings": [
+    {
+      "name": "sprite",
+      "high": 97,
+      "air": 0,
+      "head": [
+        0.5,
+        78.5
+      ],
+      "stands": [
+        [
+          -19,
+          -11
+        ]
+      ],
+      "hangsOn": null,
+      "right gauntlet hand": [
+        -17.1,
+        29.5
+      ],
+      "left sword hand": [
+        18.9,
+        42.0
+      ]
+    },
+    {
+      "name": "a1",
+      "high": 92,
+      "air": 0,
+      "head": [
+        0.5,
+        73.5
+      ],
+      "stands": [
+        [
+          -26,
+          -18
+        ]
+      ],
+      "hangsOn": "sprite",
+      "right gauntlet hand": [
+        8.5,
+        33.8
+      ],
+      "left sword hand": [
+        14.1,
+        40.3
+      ]
+    },
+    {
+      "name": "a1",
+      "high": 92,
+      "air": 0,
+      "head": [
+        0.5,
+        73.5
+      ],
+      "stands": [
+        [
+          -26,
+          -18
+        ]
+      ],
+      "hangsOn": "sprite",
+      "right gauntlet hand": [
+        8.5,
+        33.8
+      ],
+      "left sword hand": [
+        14.1,
+        40.3
+      ]
+    },
+    {
+      "name": "a2",
+      "high": 104,
+      "air": 0,
+      "head": [
+        0.5,
+        74.5
+      ],
+      "stands": [
+        [
+          19,
+          27
+        ]
+      ],
+      "hangsOn": "a1",
+      "right gauntlet hand": null,
+      "left sword hand": [
+        -25.2,
+        64.7
+      ]
+    },
+    {
+      "name": "a3",
+      "high": 106,
+      "air": 0,
+      "head": [
+        0.5,
+        72.5
+      ],
+      "stands": [
+        [
+          18,
+          27
+        ]
+      ],
+      "hangsOn": "a2",
+      "right gauntlet hand": [
+        -15.6,
+        75.5
+      ],
+      "left sword hand": [
+        -3.2,
+        81.0
+      ]
+    },
+    {
+      "name": "a4",
+      "high": 91,
+      "air": 0,
+      "head": [
+        0.5,
+        72.5
+      ],
+      "stands": [
+        [
+          -28,
+          -19
+        ]
+      ],
+      "hangsOn": "a3",
+      "right gauntlet hand": [
+        7.3,
+        37.5
+      ],
+      "left sword hand": [
+        16.2,
+        40.7
+      ]
+    },
+    {
+      "name": "a5",
+      "high": 90,
+      "air": 0,
+      "head": [
+        0.5,
+        71.5
+      ],
+      "stands": [
+        [
+          -32,
+          -23
+        ],
+        [
+          21,
+          27
+        ]
+      ],
+      "hangsOn": "a4",
+      "right gauntlet hand": [
+        -2.8,
+        28.1
+      ],
+      "left sword hand": [
+        6.5,
+        32.2
+      ]
+    },
+    {
+      "name": "a5",
+      "high": 90,
+      "air": 0,
+      "head": [
+        0.5,
+        71.5
+      ],
+      "stands": [
+        [
+          -32,
+          -23
+        ],
+        [
+          21,
+          27
+        ]
+      ],
+      "hangsOn": "a4",
+      "right gauntlet hand": [
+        -2.8,
+        28.1
+      ],
+      "left sword hand": [
+        6.5,
+        32.2
+      ]
+    },
+    {
+      "name": "a6",
+      "high": 97,
+      "air": 0,
+      "head": [
+        0.5,
+        78.5
+      ],
+      "stands": [
+        [
+          -19,
+          -11
+        ]
+      ],
+      "hangsOn": "a5",
+      "right gauntlet hand": [
+        -17.0,
+        29.6
+      ],
+      "left sword hand": [
+        19.5,
+        41.9
+      ]
+    },
+    {
+      "name": "sprite",
+      "high": 97,
+      "air": 0,
+      "head": [
+        0.5,
+        78.5
+      ],
+      "stands": [
+        [
+          -19,
+          -11
+        ]
+      ],
+      "hangsOn": null,
+      "right gauntlet hand": [
+        -17.1,
+        29.5
+      ],
+      "left sword hand": [
+        18.9,
+        42.0
+      ]
+    }
+  ],
+  "slips": [
+    [
+      "sprite",
+      "a1",
+      -6
+    ]
+  ],
+  "marks": {
+    "right gauntlet hand": "mark-1.png",
+    "left sword hand": "mark-2.png"
+  },
+  "qa": {
+    "status": "warn",
+    "warnings": [
+      "sprite > a1: the standing foot slides by +6 dots (\"put\": {\"a1\": 0}, with a2, a3, a4, a5, a6 that hang on it, would hold it)"
+    ],
+    "notProven": [
+      "That every drawing is right: look at each one enlarged. Follow every hand up its own arm to its shoulder and every foot up its own leg to the hip; count them.",
+      "That the move reads: play look.webp at the game's size and speed, then the drawings one by one.",
+      "That things keep their size: compare the length of a weapon and the size of the head in every drawing."
+    ]
+  }
+}

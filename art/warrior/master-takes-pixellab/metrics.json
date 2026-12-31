@@ -1,0 +1,83 @@
+[
+  {
+    "take": 1,
+    "path": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-01/generated.png",
+    "magenta_path": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-01/magenta.png",
+    "canvas": [
+      128,
+      128
+    ],
+    "bbox": [
+      25,
+      22,
+      99,
+      105
+    ],
+    "opaque_size": [
+      74,
+      83
+    ],
+    "unique_colors": 29,
+    "touches_edge": [],
+    "endpoint": "/create-image-bitforge",
+    "style_strength": 50,
+    "usage": {
+      "type": "generations",
+      "generations": 1.0
+    }
+  },
+  {
+    "take": 2,
+    "path": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-02/generated.png",
+    "magenta_path": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-02/magenta.png",
+    "canvas": [
+      128,
+      128
+    ],
+    "bbox": [
+      16,
+      24,
+      110,
+      101
+    ],
+    "opaque_size": [
+      94,
+      77
+    ],
+    "unique_colors": 31,
+    "touches_edge": [],
+    "endpoint": "/create-image-bitforge",
+    "style_strength": 34,
+    "usage": {
+      "type": "generations",
+      "generations": 1.0
+    }
+  },
+  {
+    "take": 3,
+    "path": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-03/generated.png",
+    "magenta_path": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-03/magenta.png",
+    "canvas": [
+      128,
+      128
+    ],
+    "bbox": [
+      8,
+      4,
+      121,
+      125
+    ],
+    "opaque_size": [
+      113,
+      121
+    ],
+    "unique_colors": 41,
+    "touches_edge": [],
+    "endpoint": "/create-image-pixflux",
+    "style_strength": null,
+    "usage": {
+      "type": "generations",
+      "generations": 1.0
+    }
+  }
+]

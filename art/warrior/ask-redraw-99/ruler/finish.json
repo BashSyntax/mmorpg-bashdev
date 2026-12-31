@@ -1,0 +1,243 @@
+{
+  "schema": "video2dsprite.finish.v1",
+  "tool": {
+    "name": "finish_frames",
+    "version": "1.1.3"
+  },
+  "mode": "hibit",
+  "clip": "ruler",
+  "character": "ruler",
+  "role": null,
+  "source": {
+    "frames": "../source",
+    "count": 1,
+    "size": [
+      1024,
+      1024
+    ],
+    "pattern": "*.png",
+    "registration": null
+  },
+  "rest": {
+    "frame": 0,
+    "topPx": 139,
+    "feetPx": 925,
+    "heightPx": 786,
+    "areaPx": 208682,
+    "stanceX": 320.5,
+    "centroid": [
+      445.3006009143098,
+      503.30733364640935
+    ],
+    "minRun": 6
+  },
+  "anchorMode": "feet",
+  "anchorSource": [
+    320.5,
+    925.0
+  ],
+  "scale": 0.12468193384223919,
+  "scaleSource": "target-height",
+  "targetHeight": 100.0,
+  "scaleRef": null,
+  "size": [
+    70,
+    102
+  ],
+  "anchor": [
+    11,
+    101
+  ],
+  "canvas": null,
+  "engine": {
+    "sourceSize": [
+      70,
+      102
+    ],
+    "sourceAnchor": [
+      11,
+      101
+    ],
+    "sampling": "nearest",
+    "pixelArt": true,
+    "note": "engine_export.py package --clean-dir <out>/frames --source-size W,H --source-anchor X,Y (no --registration; add --pixel-art --sampling nearest for pixel and hibit)"
+  },
+  "resampler": "box",
+  "restOutput": {
+    "heightPx": 100.0,
+    "areaPx": 3244.084,
+    "bodyHeightPx": 98.0,
+    "outlinePx": 1,
+    "measuredHeightPx": 99,
+    "measuredAreaPx": 3716
+  },
+  "displaySizes": [
+    {
+      "label": "1x",
+      "dir": "frames",
+      "scale": 0.12468193384223919,
+      "size": [
+        70,
+        102
+      ],
+      "anchor": [
+        11,
+        101
+      ],
+      "targetHeight": 100.0,
+      "flicker": null,
+      "alphaBinary": true
+    }
+  ],
+  "palette": {
+    "path": "palette.json",
+    "sha256": "cdd65ca06762060718523d6a41258b8fecf3dedd5830a0609d823e1d32abab44",
+    "bytes": 906,
+    "colors": 17,
+    "built": true,
+    "reserved": 0,
+    "transparentIndex": 255,
+    "outlineIndex": 16,
+    "outlineColor": "#28150c",
+    "derivedFrom": null
+  },
+  "pixel": null,
+  "hibit": {
+    "schema": "forge.hibit.v1",
+    "alphaThreshold": 0.5,
+    "dither": false,
+    "loopPolicy": "oneshot",
+    "margin": 0.0004,
+    "supersample": 8,
+    "coverage": 0.45,
+    "holdShare": 0.8,
+    "coverageHold": 0.12,
+    "keepContrast": 90.0,
+    "rgbWeights": [
+      0.547723,
+      0.768115,
+      0.331662
+    ],
+    "despeckle": true,
+    "outline": "#28150c",
+    "outlineColor": "#28150c",
+    "outlinePx": 441,
+    "bodyColors": 16,
+    "coloursPerFrameMax": 17,
+    "noiseFlipReduction": null,
+    "plainMajority": null,
+    "heldIndexPx": 0,
+    "lonePixelsFixed": 204
+  },
+  "colourLock": null,
+  "indexedSheet": null,
+  "loopPolicy": "oneshot",
+  "frames": [
+    {
+      "file": "frames/0000.png",
+      "sha256": "e2d7e936b2e086080f1e0e80740fdba6b7d4ef80e4ead37bb8764f35677d82ef",
+      "sourceFile": "0000.png",
+      "sourceSha256": "b0cad9b343244c11432e197e8f8e5959fdd9803ba661eef3929720b1c09baab7",
+      "opaquePx": 3716
+    }
+  ],
+  "flicker": null,
+  "specksRemoved": 13,
+  "alphaBinary": true,
+  "review": {
+    "path": "review-contact.png",
+    "frames": [
+      0
+    ]
+  },
+  "qa": {
+    "status": "needs-visual-review",
+    "method": "finish_frames hibit v1 (the hi-bit studio recipe, forge_hibit): the hd registration; one palette per character (given, or k-means++ on luminance-weighted RGB of up to 200000 opaque source pixels, 16 colours by default); every sub-pixel of an 8x8 supersampled box downscale takes its nearest palette colour and every output pixel the colour covering most of its cell (a majority vote, never a blend; under 45% coverage transparent; the previous frame's colour kept while it holds 80% of the winner, an opaque cell kept down to 33%); forge_palette.quantize_sequence and cleanup_alpha; forge_hibit.clean_isolated (a lone pixel takes its 4-neighbours' majority unless 90 apart in luminance-weighted RGB, so eyes and glints stay; 1 px islands dropped), 2 passes; a 1 px outline outside the 4-connected silhouette in a colour taken from the image (auto: the dominant saturated hue, OKLab L 0.22), a given #RRGGBB, the palette's dark shade (selective) or its darkest colour (dark); the target height includes the outline; no lift, no dither, binary alpha; flicker counted against the smooth box frames, held vs the same majority without hysteresis",
+    "notProven": [
+      "identity, pose and readability at the finished size (look at review-contact.png and the frames)",
+      "that the target height suits the game camera and the rest of the cast (run lineup)",
+      "loop seams and timing (gait_loop, retime); finished frames keep the source names",
+      "hysteresis follows file order: the seam pair of a loop window chosen later is not held",
+      "the palette's fit to the character's other clips (finish them with --palette and this clip's palette.json)",
+      "that the outline colour reads against the game's backgrounds (auto takes it from the sprite)"
+    ],
+    "checks": [
+      {
+        "id": "no-upscale",
+        "status": "pass",
+        "value": 0.124682,
+        "threshold": 1.0
+      },
+      {
+        "id": "rest-height",
+        "status": "pass",
+        "value": 1.0,
+        "threshold": 1.5,
+        "note": "|measured - nominal| rest-pose body height at 1x (outline included), output px"
+      },
+      {
+        "id": "empty-frames",
+        "status": "pass",
+        "value": [],
+        "threshold": 0
+      },
+      {
+        "id": "flicker",
+        "status": "skipped",
+        "value": null,
+        "threshold": null
+      },
+      {
+        "id": "pixel-reduction",
+        "status": "pass",
+        "value": 8.02,
+        "threshold": 4.0,
+        "note": "source px per output px; pixel art comes from about 8-12x"
+      },
+      {
+        "id": "alpha-binary",
+        "status": "pass",
+        "value": true,
+        "threshold": true
+      },
+      {
+        "id": "palette-fit",
+        "status": "pass",
+        "value": {
+          "colorsUsed": 17,
+          "paletteColors": 17,
+          "offPaletteColors": 0,
+          "coloursPerFrameMax": 17
+        },
+        "threshold": 0
+      }
+    ],
+    "inputs": [
+      {
+        "path": "../source/0000.png",
+        "sha256": "b0cad9b343244c11432e197e8f8e5959fdd9803ba661eef3929720b1c09baab7"
+      }
+    ],
+    "outputs": [
+      {
+        "path": "frames/0000.png",
+        "sha256": "e2d7e936b2e086080f1e0e80740fdba6b7d4ef80e4ead37bb8764f35677d82ef",
+        "bytes": 4529
+      },
+      {
+        "path": "review-contact.png",
+        "sha256": "073085f53542a6163e071df7425d97c880eaaa21d80c9e164be9827656eda634",
+        "bytes": 10548
+      },
+      {
+        "path": "palette.json",
+        "sha256": "cdd65ca06762060718523d6a41258b8fecf3dedd5830a0609d823e1d32abab44",
+        "bytes": 906
+      }
+    ],
+    "tool": {
+      "name": "finish_frames",
+      "version": "1.1.3"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the attached image.
+
+One image is attached: on its left half stands a pixel-art game sprite on a flat magenta (#FF00FF) background, shown enlarged. Every square of 9 px in it is one pixel of the sprite. The right half is empty.
+
+Reproduce the attached image: the same figure on the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty right half, add a SECOND figure: the SAME character turned to a true side view, a profile, facing the viewer's right, standing upright: we see its right side.
+
+The second figure is drawn by the same pixel artist on the same pixel grid, with pixels exactly as large as the first figure's. It is exactly as tall as the first figure: its highest point and the soles of its feet are on the same two horizontal lines as the first figure's. It has the same head size, the same body and legs, the same colours, the same kind of outline and the same kind of shading. It is not taller, not thinner and not more detailed than the first figure.
+
+In this view: pure side profile facing straight to the right in the same slightly elevated top-down JRPG camera angle, both heavy bronze-trimmed war boots planted in a sturdy combat stride on the ground line. head in clean right profile showing tousled spiky obsidian-black hair swept back, bronze brow-circlet band across his forehead, fierce right amber-gold eye looking straight right, and dark charcoal fur-lined high collar. near side (character's right side facing viewer) displays the oversized matte charcoal-obsidian and burnished-bronze bastion pauldron with chain clasp, right dark armored gauntlet ready at his hip, glowing amber-gold buckle edge at his waist, and bold crimson-vermilion war-sash tabard hanging cleanly at his hip without obscuring his legs. his forward left gauntleted hand grips the ornate bronze-and-amber crossguard hilt of the heavy Sunforge Aether-Greatsword, holding the broad dark obsidian-iron blade with glowing molten amber-gold spine vent dots cleanly forward and angled upward to the right, well clear of his face and torso. strictly capeless back with crisp matte charcoal-obsidian lamellar back armor profile, no cape, no shield.
+
+The two figures stand well apart and do not touch. The background stays the same flat pure magenta (#FF00FF) everywhere, with no shadow, no floor, no text and nothing else in the picture.

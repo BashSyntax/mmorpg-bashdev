@@ -1,0 +1,22 @@
+{
+  "schema": "generate2dsprite.master_spec.v1",
+  "name": "cleric",
+  "subject": "compact heroic-chibi young female holy cleric",
+  "identity": "compact heroic-chibi young female holy cleric wearing an ivory-white rounded hood with royal-blue inner lining, golden filigree border trim, side tassels and blue diamond gems, silver-white hair with soft bangs, golden winged-cross forehead diadem, warm golden-violet eyes, gentle smile, ivory clerical vestment coat with royal-blue lining, gold trim, front cross tabard with fringes, hanging golden censer on right hip, two tiny glowing glass potion vials on left hip, cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook with both hands, clean silhouette with no floating runes",
+  "pose": null,
+  "recap": "compact heroic-chibi young female holy cleric (compact heroic-chibi young female holy cleric wearing an ivory-white rounded hood with royal-blue inner lining, golden filigree border trim, side tassels and blue diamond gems, silver-white hair with soft bangs, golden winged-cross forehead diadem, warm golden-violet eyes, gentle smile, ivory clerical vestment coat with royal-blue lining, gold trim, front cross tabard with fringes, hanging golden censer on right hip, two tiny glowing glass potion vials on left hip, cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook with both hands, clean silhouette with no floating runes)",
+  "facing": "right",
+  "facing_parts": null,
+  "view": null,
+  "class": "hero",
+  "finish": "hibit",
+  "key": "#FF00FF",
+  "genre": null,
+  "pronoun": "they",
+  "identity_ref": null,
+  "style_ref": null,
+  "allowed_text": null,
+  "extra_bans": [],
+  "opaque_parts": null,
+  "extra": null
+}

@@ -1,0 +1,42 @@
+{
+ "schema": "video2dsprite.pixel_motion.v1",
+ "tool": {
+  "name": "pixel_motion",
+  "version": "1.1.3"
+ },
+ "name": "warrior_idle_e",
+ "frames": null,
+ "picked": {
+  "mode": "breath",
+  "rowTakenOut": 76,
+  "cost": 3,
+  "cellsThatChange": 1975
+ },
+ "videoFrames": [],
+ "flipped": false,
+ "trimmedTo": null,
+ "madeFrom": {
+  "sprite": "art/warrior/views/view-e/warrior_e.png",
+  "sha256": "0eace4b0110444651fdf35166c6f7afd4958be79f7a0d6dcab2ccc4c14ec275f"
+ },
+ "durationsMs": [
+  680,
+  560
+ ],
+ "totalMs": 1240,
+ "loopPolicy": "cycle",
+ "events": [],
+ "frameSize": [
+  69,
+  99
+ ],
+ "anchor": [
+  11.0,
+  98.0
+ ],
+ "strip": "strip.png",
+ "differenceToNext": [
+  1975,
+  1975
+ ]
+}

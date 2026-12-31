@@ -1,0 +1,133 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "cleric_ne",
+ "size": [
+  61,
+  96
+ ],
+ "cells": 3679,
+ "colours": 42,
+ "palette": [
+  "#28150c",
+  "#303554",
+  "#353e5f",
+  "#391f1e",
+  "#3f5e94",
+  "#414b6e",
+  "#4e2f2a",
+  "#526898",
+  "#535d81",
+  "#603a31",
+  "#715362",
+  "#725664",
+  "#75617e",
+  "#765860",
+  "#785b6a",
+  "#7c523c",
+  "#7c5567",
+  "#837283",
+  "#8f6543",
+  "#94858f",
+  "#9e723a",
+  "#a1764c",
+  "#ad9c9d",
+  "#af8354",
+  "#b06252",
+  "#b26653",
+  "#b75f4e",
+  "#c2945d",
+  "#c2b2ab",
+  "#cfc4c0",
+  "#d4aa6a",
+  "#dab362",
+  "#e28068",
+  "#e2b973",
+  "#e4987a",
+  "#e6d3b8",
+  "#eec87f",
+  "#f2e0b2",
+  "#f6b590",
+  "#f6e2be",
+  "#f6ecda",
+  "#f9d3af"
+ ],
+ "feet": {
+  "middle": 39.5,
+  "row": 94
+ },
+ "anchor": [
+  40.0,
+  95
+ ],
+ "view": "custom",
+ "lattice": {
+  "cell": 14.888,
+  "offset": [
+   -7.15,
+   1.3
+  ],
+  "equal": 3865,
+  "cells": 3882,
+  "share": 0.9956
+ },
+ "rulerEqualShare": 0.9956,
+ "heightRows": 95,
+ "masterHeightRows": 95,
+ "solesBelowMasters": -0.03,
+ "ownLattice": {
+  "shift": [
+   0.0,
+   -0.5
+  ],
+  "flat": 10362,
+  "flatUnshifted": 10346,
+  "cells": 10396
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 10,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 10,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 0,
+  "bareCells": 2,
+  "lineCellsAdded": 1,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "art/cleric/views/gen-ne/generated.jpg",
+  "sha256": "c0e798afea08ca40d24ac7f684891d940e54323b2b45bfd8e2785fe13ca2215f"
+ },
+ "files": {
+  "sprite": "cleric_ne.png",
+  "how": "cleric_ne-how.png",
+  "review": "cleric_ne-review.png",
+  "grounds": "cleric_ne-grounds.png"
+ }
+}

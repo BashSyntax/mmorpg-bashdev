@@ -1,0 +1,48 @@
+{
+  "usage": {
+    "type": "generations",
+    "generations": 2.0
+  },
+  "id": "1fdc29b5-6560-476b-b477-386d00f540cb",
+  "status": "completed",
+  "created_at": "2026-12-30T14:56:12.792890+00:00",
+  "last_response": {
+    "status": "completed",
+    "character_id": "d38ddf42-e9bf-4242-951b-8cf6cc3c72d5",
+    "storage_urls": {
+      "east": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/east.png",
+      "west": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/west.png",
+      "north": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/north.png",
+      "south": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/south.png",
+      "north-east": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/north-east.png",
+      "north-west": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/north-west.png",
+      "south-east": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/south-east.png",
+      "south-west": "https://backblaze.pixellab.ai/file/pixellab-characters/7035e531-f49f-46fe-ab27-d4985315e2f3/d38ddf42-e9bf-4242-951b-8cf6cc3c72d5/rotations/south-west.png"
+    },
+    "billing_usage": {
+      "type": "generations",
+      "generations": 2.0
+    },
+    "generation_id": "75437962-a135-4707-9d64-b8963c70755d",
+    "billing_stages": [
+      {
+        "stage": "rotations",
+        "usage": {
+          "usd": 0.0,
+          "type": "generations",
+          "generations": 2,
+          "cost_if_paid": 0.013067250702116225
+        },
+        "generation_id": "75437962-a135-4707-9d64-b8963c70755d"
+      }
+    ],
+    "character_name": "mage_prismatic",
+    "billing_charged": true,
+    "directions_type": "8-directions",
+    "generation_mode": "pro_flash",
+    "source_image_id": null,
+    "directions_count": 8,
+    "character_description": "Chibi-heroic HD-2D JRPG arcane mage girl (~2.7 heads tall) in crisp 1x pixel art with dark espresso #28150c outlines, calm upright standing stance, low top-down (~20 deg) RPG view. Wears a wide-brimmed slightly tattered cerulean-blue pointed wizard hat with a crooked tip curving back-left, brown leather hatband with golden runes and front orange diamond gem, subtle gold runes on the brim edge, and dark indigo underside. Wavy shoulder-length silver-white hair with wispy bangs framing large violet-blue anime eyes and rosy cheeks; from side and back views, full wavy silver-white hair cascades neatly beneath the wide blue wizard hat brim onto the capelet. Cream-ivory tunic with crimson V-collar, deep sapphire-blue gold-trimmed shoulder capelet draping cleanly over shoulders and upper back, fastened in front by a teal rectangular clasp flanked by ruby-red (right) and sapphire-blue (left) diamond gems. Cream-ivory bell sleeves with crimson gold-trimmed cuffs and maroon inner lining; crossed brown leather chest straps over a brown waist belt carrying a rolled scroll and brass-cornered brown leather grimoire with blue gem clasp on her right hip, and two small corked glass potions (red and blue) on her left hip. Split cerulean-blue gold-trimmed long coat tails with crimson inner trim sweep around her hips and back over a cream-ivory gold-trimmed center tabard and dark navy trousers. Warm chestnut-brown cuffed leather boots planted solidly on the ground line. Right hand grips an upright spiral-carved wooden magic staff topped with an ornate golden winged finial cradling a faceted cyan-white prismatic crystal; left hand poised open at waist height. Strictly NO floating magic orbs, NO flames, NO lightning, NO water droplets, NO glowing aura, NO drop shadow.",
+    "first_direction_generated": false
+  }
+}

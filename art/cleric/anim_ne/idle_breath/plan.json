@@ -1,0 +1,38 @@
+{
+  "sprite": "../../views/view-ne/cleric_ne.png",
+  "key": "magenta",
+  "who": "a compact heroic-chibi young female holy cleric (61x96, about 2.8 heads tall) seen from BACK-RIGHT 3/4 VIEW (NE, turned away facing up-right, NO face visible), wearing a smooth ivory-white rounded cloth hood from behind with small pointed hood tip on the upper-left and royal-blue-and-gold rim peeking along the far right edge, ivory shoulder capelet with golden filigree trim, flowing ivory clerical cloak back with golden filigree hem border and deep royal-blue inner lining peeking along the bottom hem corners, grounded cuffed brown leather boots angled away up-right, holding ONE ornate brown-and-gold open spellbook whose corner and hand peek forward on the right side",
+  "view": "back-right three-quarter (NE) slanted top-down JRPG view, turned away from the viewer and facing up-right",
+  "limbs": "her cloaked back and shoulders with the outer corner of her single brown-and-gold open spellbook and right hand peeking cleanly forward on the right side, and two cuffed brown boots planted solidly beneath the ivory cloak hem on the ground line",
+  "keep": "exact 61x96 proportions, back-right 3/4 view turned away up-right (NO face visible!), smooth ivory-white rounded hood back with pointed tip upper-left, ivory shoulder capelet with golden filigree border, flowing ivory cloak back with golden filigree lower hem and deep royal-blue inner lining at bottom corners, single open brown-and-gold spellbook corner peeking calmly on the right side, BOTH cuffed brown boots planted 100% motionless on the exact same ground spots, NO floating runes or stray sparkles outside the silhouette",
+  "measure": [
+    8,
+    0,
+    51,
+    37
+  ],
+  "moves": {
+    "idle_breath": {
+      "what": "a calm, serene RPG idle breathing loop standing in place (NE view): subtle organic rise and settle of shoulders, hood, coat hem, and gentle warm golden shimmer while both boots remain 100% planted motionless on the ground",
+      "loop": true,
+      "room": [
+        92,
+        108
+      ],
+      "order": "sprite:22 a1:20 a2:24 a3:20",
+      "keys": [
+        "GENTLE INHALE RISE (BACK-RIGHT NE): standing calmly turned away up-right (NO face visible) with both cuffed brown boots planted 100% motionless on the exact ground line, her cloaked shoulders and ivory hood back lift subtly 1 pixel as she inhales; the peeking right edge of her open brown-and-gold spellbook lifts 1 pixel higher with faint warm pale-gold highlights glowing softly along the page edge, the golden-trimmed ivory cloak hem eases outward 1 pixel softly revealing a sliver more royal-blue inner lining",
+        "PEAK SERENE BREATH (BACK-RIGHT NE): at the calm peak of her breath turned away up-right (NO face visible) with both cuffed brown boots planted 100% motionless on the exact ground line, her ivory hood back, pointed hood tip, and golden-trimmed shoulder capelet sit 2 pixels gently lifted; the peeking open spellbook on the right side sits 2 pixels higher with warm sunlit-gold highlights gleaming along its open pages (zero floating particles), the ivory cloak hem breathes gently outward with soft royal-blue lining accent",
+        "SOFT EXHALE SETTLE (BACK-RIGHT NE): exhaling smoothly back toward rest turned away up-right (NO face visible) with both cuffed brown boots planted 100% motionless on the exact ground line, her ivory hood back and shoulder capelet settle 1 pixel back down; the peeking open spellbook lowers smoothly back as the warm page shimmer fades to cream parchment, ivory cloak hem settles gently inward"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "idle_breath"
+    },
+    "a": {
+      "fit": "k"
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "sprite": "../../views/view-se/cleric_se.png",
+  "key": "magenta",
+  "loose": true,
+  "who": "a compact heroic-chibi young female holy cleric in 32-bit HD-2D JRPG proportions (68x96, about 2.8 heads tall) wearing a full ivory-white rounded cloth hood pulled up over her head with a small pointed back-left hood tail, royal-blue-and-gold arched filigree border trim, tiny left tassels, and deep royal-blue inner hood lining framing her silver-white bangs, golden winged-cross forehead circlet/diadem, warm golden-violet eyes, gentle smile, and soft warm chin contour; dressed in an ivory-white clerical vestment coat with royal-blue inner cape lining, golden filigree trim, ivory front cross-emblem tabard with golden fringes, hanging golden censer on her viewer-left hip, two tiny sparkling sky-blue and warm-amber glass potion vials on her viewer-right hip, and cuffed brown leather boots; holding ONE ornate brown-and-gold winged-cross open spellbook/grimoire steadily with BOTH hands",
+  "view": "3/4 slanted top-down JRPG view, clearly facing RIGHT",
+  "limbs": "two slender clerical arms in white gold-trimmed sleeves whose two bare hands steadily grip the left and right sides of ONE single ornate brown-and-gold winged-cross open spellbook (never duplicate books or extra hands), and two short legs in cuffed brown leather boots planted solidly on the ground line",
+  "keep": "exact 68x96 proportions (compact 2.8-heads-tall heroic-chibi build, do NOT stretch legs), full ivory-white rounded hood pulled up over her head (never bare hair on top), crisp open warm golden-violet eyes and soft warm chin contour clearly visible in every drawing (book stays below face/eyes!), ONE single brown-and-gold winged-cross open spellbook held steadily with BOTH hands, hanging golden censer on viewer-left hip, sky-blue and amber potion vials on viewer-right hip; all holy golden light/cross-star/rune VFX are painted strictly as CRISP SOLID OPAQUE 1x PIXELS (bright ivory-white core, vivid sunlit gold body, warm amber edge — ZERO blurry glow or semi-transparent halo!) and stay well inside the cell bounds with generous margin",
+  "measure": [12, 0, 52, 37],
+  "moves": {
+    "radiant_cast": {
+      "what": "one crisp holy spellcast aimed to the RIGHT from her open winged-cross grimoire: poised lift, swirling golden gather, peak blazing holy charge hold with subtle updraft, explosive radiant golden-white cross-star flare and rising crisp golden runes bursting from the open pages, gentle holy recoil with fading golden motes, and smooth composed return to idle",
+      "room": [128, 128],
+      "order": "a1:4 b1:4 a2:5 a3:10 a4:8 b2:6 a5:5 a6:5",
+      "events": {
+        "hit": "a4",
+        "release": "a4"
+      },
+      "keys": [
+        "POISED BOOK LIFT: taking a poised subtle half-step grounded solidly with both cuffed brown boots planted on the ground line, she lifts her single open brown-and-gold winged-cross spellbook slightly higher and angled forward-right with both hands (clearly below her chin so her face stays uncovered), warm sunlit-gold light beginning to brighten across the open parchment pages, ivory-and-blue cloak and golden censer poised calmly, open golden-violet eyes focused RIGHT",
+        "SWIRLING RADIANT GATHER: bracing gracefully with both boots planted on the ground line, both hands raise the open brown-and-gold winged-cross spellbook chest-high and tilt the open pages slightly forward toward the RIGHT as crisp solid bright-gold and ivory-white ribbons of holy light curl 6 to 8 pixels upward off the open pages with 2 to 3 tiny crisp solid golden pixel sparkles rising cleanly just above the book, her ivory-and-blue cloak hem and hanging golden censer gently lifting back-left from gathering magic, warm eyes glowing intently RIGHT",
+        "PEAK HOLY CHARGE HOLD: at full dramatic holy anticipation with both boots firmly grounded, she leans slightly back and holds the open brown-and-gold winged-cross spellbook poised high near upper-chest level (still below her eyes/face!), the entire open book pages blazing brilliant solid ivory-white and vivid sunlit gold with a crisp upright solid golden-white radiance crest rising 12 to 15 pixels cleanly above the open book spine, her silver bangs, hood edges, royal-blue-lined ivory cape hem, and hanging golden censer lifted subtly by a warm holy updraft, serene determined golden-violet eyes locked RIGHT",
+        "RADIANT RELEASE BURST (HIT / RELEASE FRAME): thrusting both hands crisply forward-right with the open brown-and-gold winged-cross spellbook extended in a decisive holy casting gesture (forward boot braced solidly on the ground line, rear boot grounded behind), unleashing a vivid, razor-crisp SOLID OPAQUE golden-white 4-point cross-star light burst (18 to 24 pixels across, bright ivory-white core, sunlit gold rays, warm amber outer edge — ZERO blurry halo!) plus 4 to 6 crisp solid tiny golden holy runes and diamond sparks bursting forward-and-upward cleanly from the open spellbook pages (all VFX well inside canvas with generous margin), ivory-and-blue cloak billowing dramatically back-left, censer swinging back, fierce serene gaze locked RIGHT",
+        "GENTLE HOLY RECOIL: easing gently back upright on both grounded brown boots after releasing the spell, both hands lowering the open brown-and-gold spellbook slightly back toward waist height as the blazing cross-star burst vanishes leaving only 4 to 5 tiny crisp solid fading gold and ivory pixel motes drifting gently upward off the cooling parchment pages, ivory-and-blue cloak hem and hanging golden censer settling softly downward, warm serene eyes facing RIGHT",
+        "COMPOSED RETURN TO IDLE: standing smoothly upright in her balanced grounded stance with both brown boots planted squarely on the ground line, both hands lowering the single open brown-and-gold winged-cross spellbook cleanly back to calm waist rest (all golden sparkles and motes completely gone, pages back to warm cream parchment), ivory-and-blue cloak hem and hanging golden censer resting neatly at her sides, gentle serene smile and open golden-violet eyes looking RIGHT"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "radiant_cast"
+    },
+    "a": {
+      "fit": "k",
+      "each": {"k4": 4.31, "k5": 4.24, "k6": 4.24},
+      "wrong": {
+        "a6": "keep her warm golden-violet eyes clearly open like the standing sprite (do not close her eyes) so recovery transitions smoothly back into idle"
+      }
+    },
+    "b": {
+      "between": [
+        {
+          "from": "a1",
+          "to": "a2",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a1, poised book lift) and AFTER (a2, swirling radiant gather): both boots planted steadily on the ground line while both hands lift the single open brown-and-gold spellbook halfway higher toward chest level and warm sunlit-gold light brightens halfway across the open pages with 1 to 2 tiny crisp solid golden sparkles beginning to rise cleanly off the book spine, cloak hem starting to stir gently, open golden-violet eyes focused RIGHT"
+        },
+        {
+          "from": "a4",
+          "to": "a5",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a4, blazing golden-white cross-star release burst) and AFTER (a5, gentle holy recoil with tiny motes): both boots grounded steadily as both hands pull the single open brown-and-gold spellbook halfway back from the forward cast toward waist height, the bright solid golden-white cross-star burst shrinking halfway into a crisp smaller golden sparkle cluster and 4 to 5 rising solid pixel runes drifting away from the open pages, ivory-and-blue cloak hem easing halfway back down, serene eyes facing RIGHT"
+        }
+      ]
+    }
+  }
+}

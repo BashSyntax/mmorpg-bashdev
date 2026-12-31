@@ -1,0 +1,129 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "warrior_ne",
+ "size": [
+  69,
+  96
+ ],
+ "cells": 3244,
+ "colours": 38,
+ "palette": [
+  "#000000",
+  "#010000",
+  "#020202",
+  "#040404",
+  "#080606",
+  "#161a25",
+  "#191e2a",
+  "#28150c",
+  "#2c303d",
+  "#2f3440",
+  "#41444d",
+  "#464852",
+  "#481614",
+  "#531715",
+  "#641b18",
+  "#6a6368",
+  "#6e1e1a",
+  "#814e07",
+  "#828c99",
+  "#88929e",
+  "#8e96a4",
+  "#98430a",
+  "#9f6e54",
+  "#a0480c",
+  "#a84d0d",
+  "#aa7656",
+  "#b05810",
+  "#b82729",
+  "#c06811",
+  "#de9424",
+  "#e59c2a",
+  "#f4bf45",
+  "#facf48",
+  "#fcd550",
+  "#fcdbb7",
+  "#fce2bf",
+  "#fde2a0",
+  "#fdeea3"
+ ],
+ "feet": {
+  "middle": 31.0,
+  "row": 95
+ },
+ "anchor": [
+  31.5,
+  96
+ ],
+ "view": "custom",
+ "lattice": {
+  "cell": 7.312,
+  "offset": [
+   0.0,
+   0.0
+  ],
+  "equal": 3297,
+  "cells": 3317,
+  "share": 0.994
+ },
+ "rulerEqualShare": 0.994,
+ "heightRows": 95,
+ "masterHeightRows": 94,
+ "solesBelowMasters": 0.0,
+ "ownLattice": {
+  "shift": [
+   -3.0,
+   0.0
+  ],
+  "flat": 9692,
+  "flatUnshifted": 8382,
+  "cells": 10509
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 0,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 0,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 10,
+  "bareCells": 1,
+  "lineCellsAdded": 1,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "magenta",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "art/warrior/views/take-ne/generated.jpg",
+  "sha256": "4771bc877102a011fdc4fbcecaa21bda57c4c29338522560bb1055b68708b91d"
+ },
+ "files": {
+  "sprite": "warrior_ne.png",
+  "how": "warrior_ne-how.png",
+  "review": "warrior_ne-review.png",
+  "grounds": "warrior_ne-grounds.png"
+ }
+}

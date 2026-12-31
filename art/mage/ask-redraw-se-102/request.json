@@ -1,0 +1,50 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "redraw",
+ "key": "magenta",
+ "cell": 8,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  2,
+  22
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "60d7bcb0740f5e26f29db7ffaf6564bee96b9501b7a66568db738df01574ec14",
+  "size": [
+   58,
+   102
+  ]
+ },
+ "references": [
+  "reference.png",
+  "design.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --reference design.png --size 1536x1024 --out-dir <take>; then pixel_look.py redraw --image <take>/generated.png --request <this folder>",
+ "subject": "compact heroic-chibi young female elemental mage faithfully matching the reference image, with wavy silver-white hair, expressive violet-blue eyes, wide-brimmed tattered cerulean-blue pointed wizard hat with brown leather hatband and glowing orange diamond gem, sapphire-blue gold-trimmed capelet with teal, ruby, and sapphire gem clasps, cream-ivory bell-sleeved tunic with crimson-gold cuffs, crossed brown leather chest straps and belt with right-hip grimoire book and scroll plus left-hip red and blue potion flasks, split cerulean-blue gold-trimmed coat tails over crimson tabs and ivory center tabard, dark navy trousers, cuffed chestnut-brown boots, and her long wooden golden-winged prismatic crystal staff",
+ "sameHeight": true,
+ "ruler": {
+  "finish": "hibit",
+  "colors": 40,
+  "size": [
+   58,
+   102
+  ],
+  "colours": 41,
+  "targetHeight": 102,
+  "heightAsked": 102,
+  "heightMade": 102,
+  "lowered": []
+ },
+ "line": "#28150c",
+ "design": {
+  "path": "art/mage/master-se-102",
+  "sha256": "335c53b7ac6d0dc126b04c5c74b68150108e9d215ce1d0715579113212b236d6"
+ },
+ "outline": "rule"
+}

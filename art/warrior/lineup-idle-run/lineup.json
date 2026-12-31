@@ -1,0 +1,38 @@
+{
+ "schema": "generate2dsprite.pixel_lineup.v1",
+ "tool": "pixel_look",
+ "master": "art/warrior/pixel-sprite/warrior.png",
+ "masterHeight": 94,
+ "tolerance": 1,
+ "items": [
+  {
+   "item": "art/warrior/idle_breath",
+   "kind": "set",
+   "drawings": 2,
+   "heights": [
+    94,
+    93
+   ],
+   "firstDiffersBy": 0
+  },
+  {
+   "item": "art/warrior/vanguard_run/set-vanguard_run-final",
+   "kind": "set",
+   "drawings": 6,
+   "heights": [
+    96,
+    95,
+    100,
+    96,
+    95,
+    100
+   ],
+   "firstDiffersBy": 2
+  }
+ ],
+ "firstDrawingDiffers": [
+  "art/warrior/vanguard_run/set-vanguard_run-final"
+ ],
+ "verdict": "differs",
+ "note": "The first drawing of every item is an upright one and is compared with the master; the others are poses (a crouch is lower, a blade over the head is higher): look at lineup.png."
+}

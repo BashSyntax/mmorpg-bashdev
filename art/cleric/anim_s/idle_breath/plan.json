@@ -1,0 +1,38 @@
+{
+  "sprite": "../../views/view-s/cleric_s.png",
+  "key": "magenta",
+  "who": "a compact heroic-chibi young female holy cleric (65x96, about 2.8 heads tall) facing straight FORWARD toward the viewer, wearing a symmetrical full ivory-white rounded cloth hood with royal-blue inner lining and royal-blue-and-gold arched filigree border trim framing her silver-white bangs, golden winged-cross forehead diadem, warm golden-violet eyes, gentle smile, and soft warm chin contour (NO harsh dark chin bar); dressed in an ivory clerical vestment coat with royal-blue inner cape lining flanking both sides, ivory front cross tabard with golden fringe, hanging golden censer on viewer-left hip, tiny sky-blue and warm-amber glass potion vials on viewer-right hip, cuffed brown leather boots, holding ONE ornate brown-and-gold winged-cross open spellbook centered steadily in front of her waist with BOTH hands",
+  "view": "straight front-facing 3/4 slanted top-down JRPG view, facing directly FORWARD toward the viewer",
+  "limbs": "two symmetrical slender clerical arms in white gold-trimmed sleeves gripping the left and right edges of ONE centered open brown-and-gold winged-cross spellbook with both bare hands, and two short cuffed brown boots planted evenly on the ground line",
+  "keep": "exact 65x96 proportions, symmetrical full ivory-white rounded hood pulled up over her head, crisp open warm golden-violet eyes (NO blinking), soft warm chin contour (STRICTLY NO dark or black bar under the chin), ONE centered open brown-and-gold spellbook held with both hands, hanging golden censer on viewer-left hip, tiny sky-blue and amber vials on viewer-right hip, BOTH cuffed brown boots planted 100% motionless on the exact same ground spots, NO floating runes or stray sparkles outside the silhouette",
+  "measure": [
+    12,
+    0,
+    53,
+    37
+  ],
+  "moves": {
+    "idle_breath": {
+      "what": "a calm, serene RPG idle breathing loop standing in place (S view): subtle organic rise and settle of shoulders, hood, coat hem, and gentle warm golden shimmer while both boots remain 100% planted motionless on the ground",
+      "loop": true,
+      "room": [
+        92,
+        108
+      ],
+      "order": "sprite:22 a1:20 a2:24 a3:20",
+      "keys": [
+        "GENTLE INHALE RISE (FRONT): standing calmly facing straight FORWARD with both cuffed brown boots planted 100% motionless on the exact ground line, her shoulders, chest, and hooded head rise subtly 1 pixel as she inhales; both hands lift the centered open brown-and-gold spellbook 1 pixel higher as soft warm pale-gold highlights begin shimmering on the open pages, both royal-blue-lined ivory cape flanks ease softly outward by 1 pixel, golden censer on viewer-left hip tilts gently, open warm golden-violet eyes and soft warm chin contour crisp and serene",
+        "PEAK SERENE BREATH (FRONT): at the calm peak of her inhale facing straight FORWARD with both cuffed brown boots planted 100% motionless on the exact ground line, her chest, shoulders, hood rim, and silver bangs sit 2 pixels lifted; both hands poise the centered open spellbook 2 pixels higher while its open pages gleam warmly with bright ivory-gold pixel highlights (contained on the pages, zero floating particles), ivory-and-blue cape flanks breathe softly outward, golden censer sways subtly, open golden-violet eyes and soft warm chin spotless",
+        "SOFT EXHALE SETTLE (FRONT): exhaling calmly back toward rest facing straight FORWARD with both cuffed brown boots planted 100% motionless on the exact ground line, her chest, shoulders, and ivory hood settle 1 pixel downward; both hands ease the centered open spellbook gently back down as the warm golden page shimmer softens back to cream parchment, cape flanks and golden censer settle softly inward, open golden-violet eyes and soft warm chin spotless"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "idle_breath"
+    },
+    "a": {
+      "fit": "k"
+    }
+  }
+}

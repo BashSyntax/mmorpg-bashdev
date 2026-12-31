@@ -1,0 +1,13 @@
+{
+  "take": 3,
+  "endpoint": "/create-image-pixflux",
+  "elapsed_s": 19.41,
+  "usage": {
+    "type": "generations",
+    "generations": 1.0
+  },
+  "seed": 31337,
+  "style_strength": null,
+  "coverage_percentage": null,
+  "file": "/Users/bash/game-dev/mmorpg/art/warrior/master-takes-pixellab/take-03/generated.png"
+}

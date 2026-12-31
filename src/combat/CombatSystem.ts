@@ -10,6 +10,7 @@ import {
 import type { Engine } from '../core/Engine';
 import type { AudioSynth } from '../core/AudioSynth';
 import type { Entity } from '../entities/Entity';
+import { Direction8 } from '../entities/Direction8';
 import type { Player, PlayerActionRequest } from '../entities/Player';
 import { Enemy, type EnemyAttackEvent } from '../entities/Enemy';
 import type { EnemyProjectileKind } from '../systems/EnemyRegistry';
@@ -371,7 +372,7 @@ export class CombatSystem {
         this.audio.playAirAttack();
         this.spawnPixelFx('melee/sword-slash', impactPos.clone().add(new THREE.Vector3(0, 0.75, 0)), {
           variant: `air-slash-${actor.role}`,
-          palette: CLASS_FX_PALETTES.warriorGold,
+          palette: actor.role === 'warrior' ? CLASS_FX_PALETTES.warriorSunforge : CLASS_FX_PALETTES.warriorGold,
           worldHeight: 3.1,
           duration: 0.36,
           direction: dir,
@@ -472,7 +473,7 @@ export class CombatSystem {
               ? CLASS_FX_PALETTES.assassinShadow
               : actor.role === 'silat'
                 ? CLASS_FX_PALETTES.silatTiger
-                : CLASS_FX_PALETTES.warriorGold,
+                : CLASS_FX_PALETTES.warriorSunforge,
           worldHeight: 4.1,
           duration: 0.52,
           direction: dir,
@@ -554,18 +555,58 @@ export class CombatSystem {
       const isFinisherHit = step === 2;
       this.audio.playSwing(step);
 
+      // Align molten amber-gold cleave arc height & in-plane roll cleanly across all 8 Direction8 vectors
+      const dir8 = action.direction8;
+      const cleaveY =
+        dir8 === Direction8.N
+          ? 0.42
+          : dir8 === Direction8.NE || dir8 === Direction8.NW
+            ? 0.28
+            : dir8 === Direction8.S
+              ? 0.1
+              : 0.16;
+      const cleaveRollZ =
+        dir8 === Direction8.N
+          ? 0.35
+          : dir8 === Direction8.S
+            ? -0.32
+            : dir8 === Direction8.NE || dir8 === Direction8.NW
+              ? 0.22
+              : dir8 === Direction8.SE || dir8 === Direction8.SW
+                ? -0.14
+                : 0;
+      const cleaveReach =
+        dir8 === Direction8.N || dir8 === Direction8.S
+          ? isFinisherHit
+            ? 1.05
+            : 0.85
+          : isFinisherHit
+            ? 0.92
+            : 0.72;
+
+      const cleavePos = actor.position
+        .clone()
+        .addScaledVector(action.direction, cleaveReach)
+        .setY(cleaveY);
       this.spawnPixelFx(
         isFinisherHit ? 'melee/heavy-cleave' : 'melee/sword-slash',
-        actor.position.clone().addScaledVector(action.direction, isFinisherHit ? 0.8 : 0.65).setY(0.14),
+        cleavePos,
         {
-          variant: isFinisherHit ? 'warrior-finisher' : `warrior-slash-${step}`,
-          palette: isFinisherHit ? CLASS_FX_PALETTES.warriorGold : CLASS_FX_PALETTES.warriorSteel,
-          worldHeight: isFinisherHit ? 3.5 : 2.75,
-          duration: isFinisherHit ? 0.56 : 0.34,
+          variant: isFinisherHit ? 'warrior-sunforge-finisher' : `warrior-sunforge-slash-${step}`,
+          palette: CLASS_FX_PALETTES.warriorSunforge,
+          worldHeight: isFinisherHit ? 3.55 : 2.85,
+          duration: isFinisherHit ? 0.54 : 0.34,
           direction: action.direction,
+          rollZ: cleaveRollZ,
           fps: 18,
           maxFrames: 14,
         },
+      );
+      this.spawnPixelSparks(
+        cleavePos.clone().add(new THREE.Vector3(0, 0.72, 0)),
+        isFinisherHit ? 0xfdeea3 : 0xfacf48,
+        isFinisherHit ? 10 : 5,
+        isFinisherHit ? 6.2 : 4.2,
       );
 
       const range = (isFinisherHit ? 3.2 : 2.6) * actor.attackRangeMult;
@@ -930,8 +971,8 @@ export class CombatSystem {
 
     const bashPos = actor.position.clone().addScaledVector(direction, 1.25);
     this.spawnPixelFx('impacts/shield-block', bashPos.clone().setY(0.14), {
-      variant: 'warrior-bash',
-      palette: CLASS_FX_PALETTES.warriorGold,
+      variant: 'warrior-sunforge-bash',
+      palette: CLASS_FX_PALETTES.warriorSunforge,
       worldHeight: 3.0 * areaMult,
       duration: 0.48,
       direction,
@@ -970,8 +1011,8 @@ export class CombatSystem {
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
 
     this.spawnPixelFx('melee/spin-slash', actor.position.clone().setY(0.16), {
-      variant: 'warrior-whirlwind',
-      palette: CLASS_FX_PALETTES.warriorSteel,
+      variant: 'warrior-sunforge-whirlwind',
+      palette: CLASS_FX_PALETTES.warriorSunforge,
       worldHeight: 4.6 * areaMult,
       duration: 0.56,
       fps: 18,
@@ -1010,8 +1051,8 @@ export class CombatSystem {
     const impactCenter = actor.position.clone().addScaledVector(direction, 2.2);
     impactCenter.y = 0.16;
     this.spawnPixelFx('moves/earth-stomp', actor.position.clone().setY(0.16), {
-      variant: 'warrior-earth-stomp',
-      palette: CLASS_FX_PALETTES.warriorGold,
+      variant: 'warrior-sunforge-stomp',
+      palette: CLASS_FX_PALETTES.warriorSunforge,
       worldHeight: 4.6 * areaMult,
       duration: 0.88,
       direction,
@@ -1021,8 +1062,8 @@ export class CombatSystem {
       clipDuration: 1.35,
     });
     this.spawnPixelFx('impacts/ground-slam', impactCenter.clone(), {
-      variant: 'warrior-slam',
-      palette: CLASS_FX_PALETTES.warriorGold,
+      variant: 'warrior-sunforge-slam',
+      palette: CLASS_FX_PALETTES.warriorSunforge,
       worldHeight: 5.4 * areaMult,
       duration: 0.92,
       fps: 14,
@@ -3244,6 +3285,7 @@ export class CombatSystem {
       worldHeight: number;
       duration?: number;
       direction?: THREE.Vector3;
+      rollZ?: number;
       mode?: 'billboard' | 'ground';
       opacity?: number;
       usePivot?: boolean;
@@ -3293,6 +3335,7 @@ export class CombatSystem {
         }
       }
       pooled.setFlipX(flipSign);
+      pooled.setRollZ(opts.rollZ ?? 0);
       const camPos = this.engine.camera.position;
       pooled.root.rotation.y = Math.atan2(camPos.x - worldPos.x, camPos.z - worldPos.z);
     }

@@ -1,0 +1,47 @@
+{
+  "S": {
+    "tight_size": [
+      81,
+      112
+    ],
+    "unique_colors": 41,
+    "off_palette": 0,
+    "has_outline_28150c": true
+  },
+  "SE": {
+    "tight_size": [
+      69,
+      113
+    ],
+    "unique_colors": 41,
+    "off_palette": 0,
+    "has_outline_28150c": true
+  },
+  "E": {
+    "tight_size": [
+      66,
+      111
+    ],
+    "unique_colors": 40,
+    "off_palette": 0,
+    "has_outline_28150c": true
+  },
+  "NE": {
+    "tight_size": [
+      81,
+      112
+    ],
+    "unique_colors": 40,
+    "off_palette": 0,
+    "has_outline_28150c": true
+  },
+  "N": {
+    "tight_size": [
+      74,
+      111
+    ],
+    "unique_colors": 40,
+    "off_palette": 0,
+    "has_outline_28150c": true
+  }
+}

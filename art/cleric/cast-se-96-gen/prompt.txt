@@ -1,0 +1,17 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the FIRST attached image.
+
+Two images are attached.
+
+The FIRST image: at its left stands a pixel-art game sprite on a flat magenta (#FF00FF) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The rest of the picture, to the right of it, is empty.
+
+The SECOND image is a picture of another character of the same game: young female holy cleric wearing a full ivory-white rounded cloth hood with royal-blue inner lining, blue-and-gold filigree arched trim and side tassels over silver-white bangs and a golden winged-cross forehead diadem, warm golden-violet eyes and gentle smile, ivory clerical vestment coat with royal-blue lining, gold trim, front cross tabard with fringes, hanging golden censer on left hip, two tiny pale-blue and amber glass potion vials on right hip, cuffed brown leather boots, holding an ornate brown-and-gold winged-cross open spellbook steadily with both hands, clean silhouette with no floating runes. It shows WHO to draw: the design and the colours, not its style and not its proportions.
+
+Reproduce the FIRST image: the same figure at the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty area to the right, add a SECOND figure: the character of the SECOND image, drawn as a sprite of the same game by the same pixel artist, right after the first sprite.
+
+The second figure is drawn on the same pixel grid, with pixels exactly as large as the first figure's, and it stands on the same ground line: the soles of its feet are on the same horizontal line as the first figure's. the exact same total height as the first figure from boot soles to the top of her rounded ivory-white hood (same eye line, same compact head size, and same ground line). It has the same kind of body build and head size as the first figure, the same kind of outline, the same kind of shading and the same colour mood. It is not more detailed than the first figure. The face reads at this size, as pixel artists draw it: each eye is one or two whole pixels of the grid, a dark pixel with a light pixel where it shines, a little larger than in the SECOND image where the size needs it, never a dot or a line smaller than one pixel.
+
+Pose: right-facing 3/4 stance, grounded cuffed boots, holding the open brown-and-gold winged-cross spellbook steadily with both hands in front of her torso, full ivory-white rounded hood pulled up over her head.
+
+The two figures stand well apart and do not touch. The background stays the same flat pure magenta (#FF00FF) everywhere, there is no magenta or pink on the second figure, and there is no shadow, no floor, no glow, no text and nothing else in the picture.
