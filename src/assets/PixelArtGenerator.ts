@@ -48,7 +48,7 @@ export const JOB_SPRITE_FOLDERS: Record<JobType, string> = {
   archer: 'archer',
   silat: 'pendekar',
   support: 'cleric',
-  assassin: 'rogue',
+  assassin: 'assassin',
 };
 
 /** Baseline count of sprite sheets when manifest is unavailable */

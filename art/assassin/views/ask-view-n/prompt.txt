@@ -1,0 +1,13 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the attached image.
+
+One image is attached: on its left half stands a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The right half is empty.
+
+Reproduce the attached image: the same figure on the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty right half, add a SECOND figure: the SAME character seen from behind, standing upright, facing away from the viewer.
+
+The second figure is drawn by the same pixel artist on the same pixel grid, with pixels exactly as large as the first figure's. It is exactly as tall as the first figure: its highest point and the soles of its feet are on the same two horizontal lines as the first figure's. It has the same head size, the same body and legs, the same colours, the same kind of outline and the same kind of shading. It is not taller, not thinner and not more detailed than the first figure.
+
+In this view: straight-on rear view facing directly away from the viewer at the EXACT same 95-pixel height, 86-pixel hair crown, and 40-pixel belt height as the first figure. full back of short spiky windswept dark charcoal-indigo anime hair (NO hood, NO hat, clean tapered nape). wrapped midnight-violet neck scarf with TWO slim ragged swallowtail ribbon tails hanging neatly down-left across the upper back, leaving his fitted charcoal leather back armor, diagonal brown back strap, brown utility belt, thigh straps, and cuffed strapped brown boots clearly visible (NOT a wide full cape). single antique-silver shoulder guard on his left shoulder (viewer's LEFT ONLY in rear view), dark leather strap on his right shoulder (viewer's right). strictly two curved dark-steel crescent daggers with amethyst-violet runes and silver crescent ring pommels cleanly readable at his sides (viewer's left hand raised slightly in reverse-grip, viewer's right hand holding low angled dagger).
+
+The two figures stand well apart and do not touch. The background stays the same flat pure green (#00FF00) everywhere, with no shadow, no floor, no text and nothing else in the picture.

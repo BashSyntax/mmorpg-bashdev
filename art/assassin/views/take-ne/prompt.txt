@@ -1,0 +1,13 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the attached image.
+
+One image is attached: on its left half stands a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The right half is empty.
+
+Reproduce the attached image: the same figure on the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty right half, add a SECOND figure: the SAME character turned to a three-quarter rear view facing away and toward the viewer's right (back-right NE 45 degrees), standing poised at the exact same 95-pixel height and 40-pixel belt height.
+
+The second figure is drawn by the same pixel artist on the same pixel grid, with pixels exactly as large as the first figure's. It is exactly as tall as the first figure: its highest point and the soles of its feet are on the same two horizontal lines as the first figure's. It has the same head size, the same body and legs, the same colours, the same kind of outline and the same kind of shading. It is not taller, not thinner and not more detailed than the first figure.
+
+In this view: back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat), slight glimpse of cheek/ear/dark plum half-mask edge on the viewer's right. wrapped midnight-violet neck scarf with TWO slim ragged swallowtail ribbon tails trailing cleanly down and to the viewer's left across the upper back - NEVER ballooning into a wide cloak or covering the waist/legs. fitted dark charcoal-indigo tactical leather back armor with brown diagonal back strap, brown utility belt and side pouches cleanly visible below the scarf, single antique-silver left shoulder guard peeking on the far upper-left shoulder (viewer's left), dark charcoal trousers and strapped brown boots. strictly two curved dark-steel crescent daggers with amethyst-violet runes and silver crescent ring pommels clearly readable at his sides (viewer's right hand holding low forward dagger, viewer's left hand holding reverse-grip dagger).
+
+The two figures stand well apart and do not touch. The background stays the same flat pure green (#00FF00) everywhere, with no shadow, no floor, no text and nothing else in the picture.

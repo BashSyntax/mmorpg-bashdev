@@ -1,0 +1,9 @@
+Create exactly ONE square image.
+
+One image is attached: a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 10 px in it is one pixel of the sprite.
+
+Reproduce the attached image: the same single figure at exactly the same size and in the same place on the canvas, the same pixel art on the same coarse, regular square pixel grid, every pixel exactly as large as in the attached image, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: cleanly sharpen and hand-polish every interior pixel of this exact 83x95 Eclipse Night-Phantom Assassin sprite in place without changing its size, height (95 pixels), pose, head position, or foot position: crisp glowing bright amethyst-violet eyes with dark pupils, sharp dark eyebrows, and crisp 1-pixel white shines; clean dark midnight-plum half-mask with subtle silver crescent embroidery and crisp silver eclipse collar clasp; crisp short spiky dark charcoal-indigo hair with sharp pale moon-silver bang streak; crisp antique-silver left shoulder guard on viewer's right ONLY; three crisp tiny silver throwing knives along the diagonal brown leather chest strap; vibrant midnight-violet twin ragged swallowtail scarf tails cleanly separated from the outline; razor-clean twin curved dark-steel crescent daggers with glowing amethyst-violet runes and unbroken silver crescent ring pommels; crisp 1-pixel #28150c dark outline everywhere.
+
+Everything that the change does not name is NOT redrawn: it stays exactly as it is, pixel for pixel, in the same place. The background stays the same flat pure green (#00FF00) everywhere, with no shadow and nothing else in the picture.

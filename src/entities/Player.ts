@@ -269,6 +269,24 @@ export const MAGE_STAFF_ORB_ANCHORS: Readonly<Record<Direction8, MageStaffOrbAnc
 
 const MAGE_ORB_PITCH_TAN = Math.tan(CAMERA_FIXED_PITCH);
 
+/**
+ * Pixel-measured world anchor offsets for Cleric's (`support`, 200x200 8-dir flip-strip kit)
+ * open winged-cross spellbook / `f4` radiant golden cross-star release burst across all 8 directions.
+ */
+const CLERIC_BOOK_CAST_ANCHORS: Record<
+  Direction8,
+  { offsetRight: number; offsetUp: number; depthBias: number }
+> = {
+  [Direction8.S]:  { offsetRight:  0.0,   offsetUp: 0.265, depthBias: 0.14 },
+  [Direction8.SW]: { offsetRight: -0.2,   offsetUp: 0.34,  depthBias: 0.14 },
+  [Direction8.W]:  { offsetRight: -0.21,  offsetUp: 0.345, depthBias: 0.14 },
+  [Direction8.NW]: { offsetRight: -0.145, offsetUp: 0.425, depthBias: 0.1 },
+  [Direction8.N]:  { offsetRight:  0.0,   offsetUp: 0.465, depthBias: 0.08 },
+  [Direction8.NE]: { offsetRight:  0.145, offsetUp: 0.425, depthBias: 0.1 },
+  [Direction8.E]:  { offsetRight:  0.21,  offsetUp: 0.345, depthBias: 0.14 },
+  [Direction8.SE]: { offsetRight:  0.2,   offsetUp: 0.34,  depthBias: 0.14 },
+};
+
 export interface PlayerClassVisualSpec {
   role: PlayerClass;
   classLabel: string;
@@ -343,8 +361,12 @@ export const PLAYER_CLASS_SPECS: Record<PlayerClass, PlayerClassVisualSpec> = {
   support: {
     role: 'support',
     classLabel: 'Support',
-    worldHeight: 2.3,
-    pngYOffset: -0.045,
+    // Calibrated for 200x200 normalized 8-dir Cleric flip-strip cells (96px hood height / 200px cell):
+    // 4.21 / 200 = 0.02105 u/px === Mage (0.02104 u/px) & Archer (0.02097 u/px) (zero mixels!).
+    // Foot baseline at anchorY=192 (8px bottom pad = 0.1684u) + pngYOffset(-0.151) + 0.02 = +0.0374u === Archer/Warrior/Mage.
+    worldHeight: 4.21,
+    visualHeight: 2.16,
+    pngYOffset: -0.151,
     radius: 0.5,
     baseMoveSpeed: 6.4,
     dashSpeed: 16.4,
@@ -354,8 +376,12 @@ export const PLAYER_CLASS_SPECS: Record<PlayerClass, PlayerClassVisualSpec> = {
   assassin: {
     role: 'assassin',
     classLabel: 'Assassin',
-    worldHeight: 2.26,
-    pngYOffset: -0.095,
+    // Calibrated for 168x168 normalized 8-dir Assassin flip-strip cells (95px body / 168px cell):
+    // 3.54 / 168 = 0.02107 u/px === Warrior (0.02107 u/px), Cleric (0.02105 u/px), Mage (0.02104 u/px) (zero mixels!).
+    // Foot baseline at anchorY=160 (8px bottom pad = 0.1686u) + pngYOffset(-0.151) + 0.02 = +0.0376u === Archer/Warrior/Mage/Cleric.
+    worldHeight: 3.54,
+    visualHeight: 2.16,
+    pngYOffset: -0.151,
     radius: 0.48,
     baseMoveSpeed: 7.5,
     dashSpeed: 19.2,
@@ -731,6 +757,7 @@ export class Player extends Entity {
     if (
       act.type === 'archer-shot' ||
       act.type === 'mage-bolt' ||
+      act.type === 'support-bolt' ||
       act.type === 'class-skill' ||
       act.type === 'air-attack' ||
       act.type === 'charged-heavy'
@@ -744,6 +771,8 @@ export class Player extends Entity {
       }
     } else if (act.type === 'warrior-melee') {
       this.knockback.addScaledVector(pending.aimDir, act.comboStep === 2 ? 7.2 : 4.0);
+    } else if (act.type === 'assassin-melee') {
+      this.knockback.addScaledVector(pending.aimDir, act.comboStep === 2 ? 6.0 : 3.8);
     }
     this.pendingFrameActions.push(act);
     this.pendingRelease = null;
@@ -974,10 +1003,48 @@ export class Player extends Entity {
     );
   }
 
+  /**
+   * Returns the exact world-space position of Cleric's (`support`) blazing open spellbook /
+   * `f4` radiant cross-star release burst across all 8 displayed sprite directions and camera yaw.
+   */
+  public getClericBookCastWorldPosition(
+    cameraYaw: number,
+    options?: { out?: THREE.Vector3 },
+  ): THREE.Vector3 {
+    const out = options?.out ?? new THREE.Vector3();
+    const currentDisplayDir = this.sprite.getDirection8();
+    const anchor = CLERIC_BOOK_CAST_ANCHORS[currentDisplayDir] ?? CLERIC_BOOK_CAST_ANCHORS[Direction8.S];
+    const { width: spriteWidth, height: spriteHeight } = this.sprite.getWorldDimensions();
+
+    const rightX = Math.cos(cameraYaw);
+    const rightZ = -Math.sin(cameraYaw);
+    const fwdCamX = Math.sin(cameraYaw);
+    const fwdCamZ = Math.cos(cameraYaw);
+
+    const localRight = anchor.offsetRight * spriteWidth;
+    const localUp = anchor.offsetUp * spriteHeight;
+    const depthBias = anchor.depthBias;
+    const pitchCompY = depthBias * MAGE_ORB_PITCH_TAN;
+
+    const baseX = this.position.x + this.sprite.mesh.position.x;
+    const baseY = this.position.y + this.sprite.mesh.position.y;
+    const baseZ = this.position.z + this.sprite.mesh.position.z;
+
+    return out.set(
+      baseX + rightX * localRight + fwdCamX * depthBias,
+      baseY + localUp + pitchCompY,
+      baseZ + rightZ * localRight + fwdCamZ * depthBias,
+    );
+  }
+
   private getProjectileOrigin(aimDir: THREE.Vector3, camera?: THREE.Camera): THREE.Vector3 {
     if (this.role === 'mage') {
       const cameraYaw = camera ? getCameraYaw(camera) : this.sprite.mesh.rotation.y;
       return this.getMageStaffOrbWorldPosition(cameraYaw, { useCastReleaseAnchor: true });
+    }
+    if (this.role === 'support' && this.sprite.isFlipStrip) {
+      const cameraYaw = camera ? getCameraYaw(camera) : this.sprite.mesh.rotation.y;
+      return this.getClericBookCastWorldPosition(cameraYaw);
     }
     if (this.role === 'archer' && this.sprite.isFlipStrip) {
       // Match directional bow release height (overhead N arch, waist-level S crescent, shoulder-level E/W/diagonals)
@@ -1448,7 +1515,14 @@ export class Player extends Entity {
           lockedTarget: forcedAutoTarget,
         };
 
-        if ((this.role === 'archer' || this.role === 'warrior' || this.role === 'mage') && this.sprite.isFlipStrip) {
+        if (
+          (this.role === 'archer' ||
+            this.role === 'warrior' ||
+            this.role === 'mage' ||
+            this.role === 'support' ||
+            this.role === 'assassin') &&
+          this.sprite.isFlipStrip
+        ) {
           // Native 1.0x timing preserving full peak charge hold (`a3`/`f3`) and release/impact burst (`a4`/`f4`)
           const skillRate = 1.0;
           const clipDur = this.sprite.getClipDurationSec('skill', skillRate);
@@ -1544,7 +1618,10 @@ export class Player extends Entity {
                   lockedTarget: null,
                 };
 
-                if ((this.role === 'archer' || this.role === 'warrior' || this.role === 'mage') && this.sprite.isFlipStrip) {
+                if (
+                  (this.role === 'archer' || this.role === 'warrior' || this.role === 'mage' || this.role === 'support') &&
+                  this.sprite.isFlipStrip
+                ) {
                   const skillRate = 1.0;
                   const clipDur = this.sprite.getClipDurationSec('skill', skillRate);
                   const releaseTime =
@@ -1612,7 +1689,14 @@ export class Player extends Entity {
         direction: worldDir,
         direction8: dir8,
       };
-      if ((this.role === 'archer' || this.role === 'warrior' || this.role === 'mage') && this.sprite.isFlipStrip) {
+      if (
+        (this.role === 'archer' ||
+          this.role === 'warrior' ||
+          this.role === 'mage' ||
+          this.role === 'support' ||
+          this.role === 'assassin') &&
+        this.sprite.isFlipStrip
+      ) {
         const rate = 1.6 * Math.max(0.85, this.attackSpeedMult);
         this.attackCooldown = 0.32 / this.attackSpeedMult;
         this.actionAnimTimer = 0.42 / Math.max(0.85, this.attackSpeedMult);
@@ -1630,7 +1714,7 @@ export class Player extends Entity {
           playbackRate: rate,
           loop: false,
           restart: true,
-          startCol: this.role === 'mage' ? 2 : 3,
+          startCol: this.role === 'mage' || this.role === 'support' || this.role === 'assassin' ? 2 : 3,
         });
       } else {
         this.attackCooldown = 0.24 / this.attackSpeedMult;
@@ -1672,7 +1756,14 @@ export class Player extends Entity {
           direction: worldDir,
           direction8: dir8,
         };
-        if ((this.role === 'archer' || this.role === 'warrior' || this.role === 'mage') && this.sprite.isFlipStrip) {
+        if (
+          (this.role === 'archer' ||
+            this.role === 'warrior' ||
+            this.role === 'mage' ||
+            this.role === 'support' ||
+            this.role === 'assassin') &&
+          this.sprite.isFlipStrip
+        ) {
           // Already charged 0.65s: snap into peak charge hold (`f3`/`a3`) -> immediate explosive release (`f4`/`a4`)
           const rate = 1.35 * Math.max(0.85, this.attackSpeedMult);
           this.attackCooldown = 0.44 / this.attackSpeedMult;
@@ -1691,7 +1782,7 @@ export class Player extends Entity {
             playbackRate: rate,
             loop: false,
             restart: true,
-            startCol: this.role === 'mage' ? 3 : 4,
+            startCol: this.role === 'mage' || this.role === 'support' || this.role === 'assassin' ? 3 : 4,
           });
         } else {
           this.attackCooldown = 0.42 / this.attackSpeedMult;
@@ -1825,18 +1916,44 @@ export class Player extends Entity {
         const step = this.comboStep;
         this.comboStep = (this.comboStep + 1) % 3;
         this.comboResetTimer = 0.7;
-        this.attackCooldown = (step === 2 ? 0.24 : 0.15) / this.attackSpeedMult;
-        this.actionAnimTimer = step === 2 ? 0.24 : 0.17;
-        this.attackFacingLockTimer = step === 2 ? 0.2 : 0.14;
-        this.sprite.play('attack', { fps: step === 2 ? 17 : 20, loop: false, restart: true });
-        this.knockback.addScaledVector(worldDir, step === 2 ? 6.0 : 3.8);
-        actions.push({
+        const meleeAction: PlayerActionRequest = {
           type: 'assassin-melee',
           actor: this,
           comboStep: step,
           direction: worldDir,
           direction8: dir8,
-        });
+        };
+        if (this.sprite.isFlipStrip) {
+          // Razor-fast 1.35x Eclipse Slash playback (1.22x combo finisher), syncing hit & crescent VFX strictly to `f4`
+          const attackRate = (step === 2 ? 1.22 : 1.35) * Math.max(0.85, this.attackSpeedMult);
+          const clipDur = this.sprite.getClipDurationSec('attack', attackRate);
+          const hitTime =
+            this.sprite.getEventTimeSec('attack', 'hit', attackRate) ??
+            this.sprite.getEventTimeSec('attack', 'release', attackRate) ??
+            0.274;
+          this.attackCooldown = hitTime + (step === 2 ? 0.16 : 0.1) / Math.max(0.85, this.attackSpeedMult);
+          this.actionAnimTimer = clipDur;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = attackRate;
+          this.attackFacingLockTimer = hitTime + 0.12;
+          this.pendingRelease = {
+            action: meleeAction,
+            motion: 'attack',
+            aimDir: worldDir.clone(),
+            released: false,
+            fallbackTimer: hitTime + 0.08,
+          };
+          this.sprite.play('attack', { playbackRate: attackRate, loop: false, restart: true });
+        } else {
+          this.attackCooldown = (step === 2 ? 0.24 : 0.15) / this.attackSpeedMult;
+          this.actionAnimTimer = step === 2 ? 0.24 : 0.17;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = 1.0;
+          this.attackFacingLockTimer = step === 2 ? 0.2 : 0.14;
+          this.sprite.play('attack', { fps: step === 2 ? 17 : 20, loop: false, restart: true });
+          this.knockback.addScaledVector(worldDir, step === 2 ? 6.0 : 3.8);
+          actions.push(meleeAction);
+        }
       } else if (this.role === 'mage') {
         const boltAction: PlayerActionRequest = {
           type: 'mage-bolt',
@@ -1873,17 +1990,40 @@ export class Player extends Entity {
           actions.push(boltAction);
         }
       } else if (this.role === 'support') {
-        this.attackCooldown = 0.3 / this.attackSpeedMult;
-        this.actionAnimTimer = 0.25;
-        this.attackFacingLockTimer = 0.2;
-        this.sprite.play('attack', { fps: 14, loop: false, restart: true });
-        actions.push({
+        const holyBoltAction: PlayerActionRequest = {
           type: 'support-bolt',
           actor: this,
-          origin: this.getProjectileOrigin(worldDir),
+          origin: this.getProjectileOrigin(worldDir, camera),
           direction: worldDir,
           direction8: dir8,
-        });
+        };
+        if (this.sprite.isFlipStrip) {
+          // Snappy 1.30x radiant cast playback, launching holy sunburst bolt cleanly on `f4` release
+          const attackRate = 1.3 * Math.max(0.85, this.attackSpeedMult);
+          const clipDur = this.sprite.getClipDurationSec('attack', attackRate);
+          const releaseTime = this.sprite.getEventTimeSec('attack', 'release', attackRate) ?? 0.302;
+          this.attackCooldown = releaseTime + 0.15 / Math.max(0.85, this.attackSpeedMult);
+          this.actionAnimTimer = clipDur;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = attackRate;
+          this.attackFacingLockTimer = releaseTime + 0.14;
+          this.pendingRelease = {
+            action: holyBoltAction,
+            motion: 'attack',
+            aimDir: worldDir.clone(),
+            released: false,
+            fallbackTimer: releaseTime + 0.08,
+          };
+          this.sprite.play('attack', { playbackRate: attackRate, loop: false, restart: true });
+        } else {
+          this.attackCooldown = 0.3 / this.attackSpeedMult;
+          this.actionAnimTimer = 0.25;
+          this.actionAnimMotion = 'attack';
+          this.actionAnimPlaybackRate = 1.0;
+          this.attackFacingLockTimer = 0.2;
+          this.sprite.play('attack', { fps: 14, loop: false, restart: true });
+          actions.push(holyBoltAction);
+        }
       } else {
         const shotAction: PlayerActionRequest = {
           type: 'archer-shot',
@@ -1957,13 +2097,34 @@ export class Player extends Entity {
         (this.sprite.getFrameColumn() === 3 || this.sprite.getFrameColumn() === 4)
       ) {
         this.sprite.setEmissiveGlow(0x287ea8, 0.58);
+      } else if (
+        this.role === 'support' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimTimer > 0 &&
+        this.actionAnimMotion === 'skill' &&
+        (this.sprite.getFrameColumn() === 3 || this.sprite.getFrameColumn() === 4)
+      ) {
+        this.sprite.setEmissiveGlow(0xa88218, 0.56);
+      } else if (
+        this.role === 'assassin' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimTimer > 0 &&
+        this.actionAnimMotion === 'skill' &&
+        (this.sprite.getFrameColumn() === 3 || this.sprite.getFrameColumn() === 4)
+      ) {
+        this.sprite.setEmissiveGlow(0x7d32c8, 0.62);
       } else {
         this.sprite.setEmissiveGlow(0x000000, 1.0);
       }
       // Allow crisp movement recovery once flip-strip release (`f4`/`a4`) has already executed
-      const recoveryCol = this.role === 'mage' ? 6 : 7;
+      const recoveryCol =
+        this.role === 'mage' || this.role === 'support' || this.role === 'assassin' ? 6 : 7;
       const inFlipStripRecovery =
-        (this.role === 'archer' || this.role === 'warrior' || this.role === 'mage') &&
+        (this.role === 'archer' ||
+          this.role === 'warrior' ||
+          this.role === 'mage' ||
+          this.role === 'support' ||
+          this.role === 'assassin') &&
         this.sprite.isFlipStrip &&
         this.actionAnimMotion === 'attack' &&
         this.pendingRelease === null &&
@@ -2002,6 +2163,22 @@ export class Player extends Entity {
         (this.sprite.getFrameColumn() === 3 || this.sprite.getFrameColumn() === 4)
       ) {
         this.sprite.setEmissiveGlow(0x287ea8, 0.58);
+      } else if (
+        this.role === 'support' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimTimer > 0 &&
+        this.actionAnimMotion === 'skill' &&
+        (this.sprite.getFrameColumn() === 3 || this.sprite.getFrameColumn() === 4)
+      ) {
+        this.sprite.setEmissiveGlow(0xa88218, 0.56);
+      } else if (
+        this.role === 'assassin' &&
+        this.sprite.isFlipStrip &&
+        this.actionAnimTimer > 0 &&
+        this.actionAnimMotion === 'skill' &&
+        (this.sprite.getFrameColumn() === 3 || this.sprite.getFrameColumn() === 4)
+      ) {
+        this.sprite.setEmissiveGlow(0x7d32c8, 0.62);
       } else {
         this.sprite.setEmissiveGlow(0x000000, 1.0);
       }

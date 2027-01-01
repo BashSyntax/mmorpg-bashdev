@@ -1,0 +1,155 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "master",
+ "name": "assassin",
+ "size": [
+  99,
+  113
+ ],
+ "cells": 4626,
+ "colours": 38,
+ "palette": [
+  "#03010e",
+  "#07081d",
+  "#0e030a",
+  "#12122e",
+  "#1f1f37",
+  "#230b0f",
+  "#28150c",
+  "#2a2842",
+  "#323249",
+  "#3a0f6f",
+  "#3a1f22",
+  "#3a5e5c",
+  "#3f0f78",
+  "#3f3d59",
+  "#4d2927",
+  "#5a322c",
+  "#5c5b70",
+  "#68239e",
+  "#706a88",
+  "#762b4e",
+  "#78402f",
+  "#8425be",
+  "#848495",
+  "#89594e",
+  "#9d9daa",
+  "#a37c70",
+  "#aeaeb9",
+  "#b038ef",
+  "#b16154",
+  "#ca48fb",
+  "#cacacc",
+  "#d4b5e8",
+  "#d6735a",
+  "#e7dbd8",
+  "#ec8363",
+  "#fcfafc",
+  "#fd9d6c",
+  "#feb977"
+ ],
+ "feet": {
+  "middle": 30.5,
+  "row": 112
+ },
+ "anchor": [
+  31.0,
+  113
+ ],
+ "key": "green",
+ "howZoom": 8,
+ "read": {
+  "method": "redrawn beside its ruler",
+  "cellPx": [
+   13.242,
+   13.242
+  ],
+  "lattice": {
+   "cell": 13.242,
+   "offset": [
+    -7.94,
+    0.92
+   ],
+   "equal": 3420,
+   "cells": 3428,
+   "share": 0.9977
+  },
+  "ownLattice": {
+   "shift": [
+    1.0,
+    0.0
+   ],
+   "flat": 13419,
+   "flatUnshifted": 13216,
+   "cells": 13696
+  },
+  "key": [
+   2,
+   253,
+   4
+  ],
+  "edge": {
+   "keyMixed": {
+    "removed": 0,
+    "darkened": 0
+   },
+   "keyTinted": 2,
+   "keyNear": 0,
+   "keyHoles": 0,
+   "keyInked": 0,
+   "keySpill": {
+    "removed": 0,
+    "recoloured": 0
+   },
+   "islandCells": 0
+  },
+  "outline": {
+   "line": [
+    40,
+    21,
+    12
+   ],
+   "specks": 45,
+   "bareCells": 9,
+   "lineCellsAdded": 11,
+   "closed": true,
+   "offset": [
+    -1,
+    -1
+   ],
+   "mode": "rule"
+  }
+ },
+ "rulerEqualShare": 0.9977,
+ "heightRows": 106,
+ "masterHeightRows": 89,
+ "solesBelowMasters": 3.0,
+ "warnings": [
+  "the redrawn body is 106 rows tall, its ruler's 89: it was asked to be exactly as tall; generate again"
+ ],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/assassin/redraw-se-take1/generated.jpg",
+  "sha256": "4687c5b037893a79b7934c289b4753ba306ac3595e4715dfbb551a40d9ec83cb"
+ },
+ "files": {
+  "sprite": "assassin.png",
+  "how": "assassin-how.png",
+  "review": "assassin-review.png",
+  "grounds": "assassin-grounds.png"
+ },
+ "note": "Redrawn beside its ruler, which was made from the approved design at the planned height: one pixel of this sprite is one pixel of the game. Look at the review picture and at the sprite's edge on every ground before anything is made from it.",
+ "ruler": {
+  "finish": "hibit",
+  "colors": 16,
+  "size": [
+   81,
+   94
+  ],
+  "colours": 17,
+  "targetHeight": 95,
+  "heightAsked": 95,
+  "heightMade": 94,
+  "lowered": []
+ }
+}

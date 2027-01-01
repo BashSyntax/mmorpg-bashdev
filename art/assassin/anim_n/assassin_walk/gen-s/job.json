@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 2,
+  "provider": "gemini",
+  "kind": "image",
+  "route": "rest",
+  "apiBase": "https://generativelanguage.googleapis.com/v1beta",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+  "requestedModel": "gemini-3.1-flash-image",
+  "options": {
+    "model": "gemini-3.1-flash-image",
+    "generationConfig": {
+      "responseModalities": [
+        "IMAGE"
+      ],
+      "imageConfig": {
+        "aspectRatio": "3:2",
+        "imageSize": "2K"
+      }
+    }
+  },
+  "promptSha256": "3ef5778233e223fb382567af6d1db15cd2a0973bda37679c82c6e6b8787910d3",
+  "references": [
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/assassin/anim_n/assassin_walk/ask-s/1-half.png",
+      "sha256": "7e7bffcadb21bd42584e68ac19745a67e1ca8a6ba61084b824c3380ad24b6c9c",
+      "size": [
+        1536,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 26262
+    },
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/assassin/anim_n/assassin_walk/ask-s/2-sprite.png",
+      "sha256": "a736d2b989ebd65b027210976ba9c94a23b1cd380813d2400c277d8543dad132",
+      "size": [
+        1024,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 13764
+    }
+  ],
+  "lastFrame": null,
+  "keyEnv": "GOOGLE_API_KEY or GEMINI_API_KEY",
+  "paidRequests": 1,
+  "automaticPostRetries": 0,
+  "outDir": "/Users/bash/game-dev/mmorpg/art/assassin/anim_n/assassin_walk/gen-s",
+  "execution": "execute",
+  "capability": {
+    "verifiedAt": "2026-10-06",
+    "docs": [
+      "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image"
+    ],
+    "async": false
+  },
+  "pricing": {
+    "unit": "output_image",
+    "quantity": 1,
+    "qualifiers": {
+      "resolution": "2K"
+    },
+    "inputs": null,
+    "note": "thinking and text tokens are not included; input image tokens are not included"
+  },
+  "fingerprint": "81305ab1eabb8b907907920e9c461d38a1c79a0ebf175329f093e11dfdeb65e8",
+  "estimate": {
+    "usd": 0.101,
+    "currency": "USD",
+    "basis": "1 output_image x 0.101 = 0.101 USD list price (verified 2026-10-06); excludes tax and rejected attempts; thinking and text tokens are not included; input image tokens are not included",
+    "pricesVersion": "2026-12-27",
+    "items": [
+      {
+        "unit": "output_image",
+        "quantity": 1,
+        "usdEach": 0.101,
+        "usd": 0.101,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verifiedAt": "2026-10-06",
+        "resolution": "2K"
+      }
+    ]
+  },
+  "consent": {
+    "provider": "gemini",
+    "model": "gemini-3.1-flash-image",
+    "calls": 1,
+    "estimateUsd": 0.101,
+    "apiHost": "generativelanguage.googleapis.com"
+  },
+  "status": "done",
+  "clientRequestId": "c34b5209ac1c49fb96cf73f78c5b4582",
+  "receipt": {
+    "startedAt": "2027-01-01T06:47:29.104Z",
+    "submittedAt": "2027-01-01T06:47:29.106Z",
+    "completedAt": "2027-01-01T06:47:51.883Z",
+    "wallMs": 22780,
+    "providerMs": 22763,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "generate_media/1.1.3",
+    "outcomeCode": "ok"
+  },
+  "ledger": {
+    "projectDir": "/Users/bash/game-dev/mmorpg",
+    "reservationId": "c6e9f6bca5594fd281c79250622f070c",
+    "status": "done"
+  },
+  "artifact": {
+    "path": "generated.jpg",
+    "bytes": 1226585,
+    "sha256": "20879267cc305217d91b7e513218517695666b1d344de1e8132d6001eeebdf54",
+    "size": [
+      2528,
+      1696
+    ],
+    "format": "JPEG",
+    "hasAlphaChannel": false
+  },
+  "returnedModel": "gemini-3.1-flash-image",
+  "providerUsage": {
+    "input_tokens": 1789,
+    "output_tokens": 2327,
+    "total_tokens": 4116
+  }
+}

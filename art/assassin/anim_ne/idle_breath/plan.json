@@ -1,0 +1,38 @@
+{
+  "sprite": "../../views/view-ne/assassin_ne.png",
+  "key": "green",
+  "who": "a compact heroic-chibi male Eclipse Night-Phantom Assassin in 32-bit HD-2D JRPG proportions (about 2.8 heads tall, 94-96 px tall) with short spiky windswept dark charcoal-indigo anime hair and a sharp pale moon-silver bang streak (NO hood, NO hat), fierce glowing amethyst-violet eyes with sharp dark eyebrows, dark midnight-plum cloth half-mask with silver crescent embroidery and a round silver eclipse collar clasp, fitted charcoal-indigo tactical leather brigandine vest with diagonal brown leather chest strap holding three tiny silver throwing knives, full dark charcoal sleeves under wrapped leather forearm bracers and fingerless gloves, a SINGLE antique-silver left shoulder guard, iconic vibrant midnight-violet swallowtail scarf with TWO slim ragged violet tails (never ballooning into a full cape), brown leather utility belt with side pouches and thigh straps, cuffed strapped dark brown leather boots, and TWO dark curved crescent daggers etched with subtle amethyst-violet runes and silver crescent ring pommels (strictly two daggers total)",
+  "view": "3/4 rear top-down JRPG back-right view, facing AWAY AND RIGHT (NE)",
+  "limbs": "two nimble arms in dark charcoal sleeves and wrapped brown leather bracers gripping strictly TWO dark curved amethyst-runed crescent daggers (both hands hold one curved amethyst-runed crescent dagger cleanly out to each side (strictly two daggers total)), and two athletic legs in cuffed strapped brown leather boots planted 100% motionless on the ground line",
+  "keep": "exact 87x96 proportions, back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right, antique-silver shoulder guard on the upper shoulder, crossed brown back straps and brown utility belt cleanly visible below the slim scarf, TWO slim ragged midnight-violet swallowtail scarf tails flowing trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape) (never a wide cape), CRITICAL ARM & DAGGER LOCK: in EVERY drawing both arms and hands stay in the EXACT SAME position and grip as the reference sprite (both hands hold one curved amethyst-runed crescent dagger cleanly out to each side (strictly two daggers total) \u2014 NEVER lower a raised arm, NEVER flip a blade direction, NEVER drop a dagger!), BOTH strapped brown leather boots planted 100% motionless on the exact same ground spots, NO floating particles or dust outside the silhouette",
+  "measure": [
+    25,
+    0,
+    61,
+    35
+  ],
+  "moves": {
+    "idle_breath": {
+      "what": "a poised, predatory RPG idle breathing loop standing in place facing BACK-RIGHT away from the viewer: subtle organic chest/shoulder rise and settle, rhythmic breeze ripple along the two midnight-violet swallowtail scarf tails, and subtle steel-and-amethyst glint on the twin crescent daggers while both boots stay 100% planted motionless on the ground",
+      "loop": true,
+      "room": [
+        104,
+        108
+      ],
+      "order": "sprite:20 a1:19 a2:23 a3:19",
+      "keys": [
+        "PREDATORY INHALE RISE: standing poised in place facing BACK-RIGHT away from the viewer with BOTH cuffed brown boots planted 100% motionless on the exact ground line, his chest, shoulders, and head lift subtly by 1 pixel as he inhales; both hands poise the two curved amethyst-runed crescent daggers 1 pixel higher with a crisp silver-steel highlight catching the curved edges, the two slim ragged midnight-violet swallowtail scarf tails ripple gently 2 pixels upward trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape), and back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right stay razor-crisp and steady",
+        "PEAK POISED BREATH WITH SCARF WAVE & DAGGER GLINT: at the calm predatory peak of his breath facing BACK-RIGHT away from the viewer with BOTH cuffed brown boots planted 100% motionless on the exact ground line, his torso, shoulders, and spiky hair sit 2 pixels lifted; both hands hold the two curved crescent daggers poised steadily while bright amethyst-violet runes and moon-silver steel highlights glint subtly along both blades (contained strictly on the blades themselves, zero floating dust), the two slim ragged midnight-violet swallowtail scarf tails billow softly in a fluid wave trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape), and back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right stay razor-crisp",
+        "CONTROLLED EXHALE SETTLE: exhaling smoothly back toward ready guard facing BACK-RIGHT away from the viewer with BOTH cuffed brown boots planted 100% motionless on the exact ground line, his chest, shoulders, and arms ease 1 pixel down toward neutral poise; the two curved crescent daggers lower smoothly with blade glint softening back to resting tempered steel, the two slim ragged midnight-violet swallowtail scarf tails drift gently downward trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape) toward neutral rest, and back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right stay razor-crisp"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "idle_breath"
+    },
+    "a": {
+      "fit": "k"
+    }
+  }
+}

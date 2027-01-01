@@ -1,0 +1,347 @@
+{
+  "schema": "aetheria.flip_strip_kit.v2",
+  "character": "assassin",
+  "title": "Eclipse Night-Phantom Assassin",
+  "role": "assassin",
+  "cellSize": [
+    168,
+    168
+  ],
+  "anchorPx": [
+    84,
+    160
+  ],
+  "bodyHeightPx": 95,
+  "idleContentBounds": [
+    40,
+    62,
+    84,
+    98
+  ],
+  "defaultFacing": "right",
+  "tickRateHz": 60,
+  "portrait": "portrait.png",
+  "clips": {
+    "idle": {
+      "file": "idle.png",
+      "frames": 4,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NE",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": true
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": false
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "sprite",
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "ticks": [
+        20,
+        19,
+        23,
+        19
+      ],
+      "durationsMs": [
+        340,
+        320,
+        380,
+        320
+      ],
+      "loop": true,
+      "playbackRate": 1.0,
+      "events": {}
+    },
+    "walk": {
+      "file": "walk.png",
+      "frames": 6,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NE",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": true
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": false
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "a1",
+        "a2",
+        "a3",
+        "s1",
+        "s2",
+        "s3"
+      ],
+      "ticks": [
+        5,
+        6,
+        5,
+        5,
+        6,
+        5
+      ],
+      "durationsMs": [
+        90,
+        90,
+        90,
+        90,
+        90,
+        90
+      ],
+      "loop": true,
+      "playbackRate": 1.0,
+      "events": {
+        "step_r": 0,
+        "step_l": 3
+      }
+    },
+    "attack": {
+      "file": "attack.png",
+      "frames": 8,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NE",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": true
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": false
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "a4",
+        "b2",
+        "a5",
+        "a6"
+      ],
+      "ticks": [
+        4,
+        4,
+        5,
+        9,
+        8,
+        6,
+        5,
+        4
+      ],
+      "durationsMs": [
+        65,
+        70,
+        80,
+        155,
+        130,
+        95,
+        80,
+        75
+      ],
+      "loop": false,
+      "playbackRate": 1.35,
+      "events": {
+        "hit": 4,
+        "release": 4
+      }
+    },
+    "skill": {
+      "file": "attack.png",
+      "frames": 8,
+      "rows": 5,
+      "rowOrder": [
+        "S",
+        "SE",
+        "E",
+        "NE",
+        "N"
+      ],
+      "directions": {
+        "S": {
+          "row": 0,
+          "flipX": false
+        },
+        "SW": {
+          "row": 1,
+          "flipX": true
+        },
+        "W": {
+          "row": 2,
+          "flipX": true
+        },
+        "NW": {
+          "row": 3,
+          "flipX": true
+        },
+        "N": {
+          "row": 4,
+          "flipX": false
+        },
+        "NE": {
+          "row": 3,
+          "flipX": false
+        },
+        "E": {
+          "row": 2,
+          "flipX": false
+        },
+        "SE": {
+          "row": 1,
+          "flipX": false
+        }
+      },
+      "drawings": [
+        "a1",
+        "b1",
+        "a2",
+        "a3",
+        "a4",
+        "b2",
+        "a5",
+        "a6"
+      ],
+      "ticks": [
+        4,
+        4,
+        5,
+        9,
+        8,
+        6,
+        5,
+        4
+      ],
+      "durationsMs": [
+        65,
+        70,
+        80,
+        155,
+        130,
+        95,
+        80,
+        75
+      ],
+      "loop": false,
+      "playbackRate": 1.0,
+      "events": {
+        "hit": 4,
+        "release": 4
+      }
+    }
+  },
+  "fallbacks": {
+    "hurt": {
+      "clip": "idle",
+      "frame": 0,
+      "mode": "flash_tilt",
+      "useCurrentDirection": true
+    },
+    "death": {
+      "clip": "idle",
+      "frame": 0,
+      "mode": "tilt_fade",
+      "useCurrentDirection": true
+    }
+  }
+}

@@ -1,0 +1,142 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "master",
+ "name": "assassin",
+ "size": [
+  94,
+  102
+ ],
+ "cells": 3769,
+ "colours": 38,
+ "palette": [
+  "#060509",
+  "#0b090f",
+  "#181122",
+  "#211e30",
+  "#251418",
+  "#28150c",
+  "#2a173d",
+  "#2e2c3f",
+  "#301d1d",
+  "#363349",
+  "#3f2450",
+  "#3f3c50",
+  "#402624",
+  "#432855",
+  "#482c29",
+  "#4d4b63",
+  "#5b3b31",
+  "#625577",
+  "#655f79",
+  "#664234",
+  "#6d3d4d",
+  "#6f493c",
+  "#7a7685",
+  "#895a55",
+  "#8c8899",
+  "#9e9ca7",
+  "#a2635c",
+  "#aaa9b5",
+  "#b041dc",
+  "#b4746a",
+  "#bfbec8",
+  "#c48775",
+  "#ca907b",
+  "#cfced1",
+  "#e0a17c",
+  "#e3e2e0",
+  "#f2bb90",
+  "#f6c69a"
+ ],
+ "feet": {
+  "middle": 43.0,
+  "row": 101
+ },
+ "anchor": [
+  43.5,
+  102
+ ],
+ "key": "magenta",
+ "howZoom": 9,
+ "read": {
+  "method": "beside the first master",
+  "cellPx": [
+   13.242,
+   13.242
+  ],
+  "lattice": {
+   "cell": 13.242,
+   "offset": [
+    -7.51,
+    0.4
+   ],
+   "equal": 3503,
+   "cells": 3523,
+   "share": 0.9943
+  },
+  "ownLattice": {
+   "shift": [
+    1.5,
+    0.5
+   ],
+   "flat": 14207,
+   "flatUnshifted": 13952,
+   "cells": 14464
+  },
+  "key": [
+   252,
+   2,
+   251
+  ],
+  "edge": {
+   "keyMixed": {
+    "removed": 0,
+    "darkened": 0
+   },
+   "keyTinted": 0,
+   "keyNear": 0,
+   "keyHoles": 14,
+   "keyInked": 59,
+   "keySpill": {
+    "removed": 0,
+    "recoloured": 6
+   },
+   "islandCells": 0
+  },
+  "outline": {
+   "line": [
+    40,
+    21,
+    12
+   ],
+   "specks": 5,
+   "bareCells": 10,
+   "lineCellsAdded": 7,
+   "closed": true,
+   "offset": [
+    0,
+    0
+   ],
+   "mode": "rule"
+  }
+ },
+ "rulerEqualShare": 0.9943,
+ "heightRows": 101,
+ "masterHeightRows": 95,
+ "solesBelowMasters": 0.04,
+ "warnings": [
+  "the new character's body is 101 rows tall, the first master's 95: it was asked to be as tall; generate again, or accept another height knowingly"
+ ],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/assassin/cast-se-take1/generated.jpg",
+  "sha256": "45d8a4b109e01557b7b9369365c35835bf125ea20e738ea9c4f18675c371eceb"
+ },
+ "files": {
+  "sprite": "assassin.png",
+  "how": "assassin-how.png",
+  "review": "assassin-review.png",
+  "grounds": "assassin-grounds.png"
+ },
+ "note": "Drawn beside the first master, so one pixel of this sprite is one pixel of that one. Look at the review picture and at the sprite's edge on every ground before anything is made from it."
+}

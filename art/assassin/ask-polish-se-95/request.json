@@ -1,0 +1,30 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "pose",
+ "key": "green",
+ "cell": 10,
+ "canvas": [
+  1024,
+  1024
+ ],
+ "masterAt": [
+  9,
+  3
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "07363ab5d48ac6dc7609fe9a003e95adcf09726b72606c61e504ddd74e994f0f",
+  "size": [
+   83,
+   95
+  ]
+ },
+ "references": [
+  "reference.png"
+ ],
+ "size": "1024x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --size 1024x1024 --out-dir <take>; then pixel_look.py pose --image <take>/generated.png --request <this folder>",
+ "change": "cleanly sharpen and hand-polish every interior pixel of this exact 83x95 Eclipse Night-Phantom Assassin sprite in place without changing its size, height (95 pixels), pose, head position, or foot position: crisp glowing bright amethyst-violet eyes with dark pupils, sharp dark eyebrows, and crisp 1-pixel white shines; clean dark midnight-plum half-mask with subtle silver crescent embroidery and crisp silver eclipse collar clasp; crisp short spiky dark charcoal-indigo hair with sharp pale moon-silver bang streak; crisp antique-silver left shoulder guard on viewer's right ONLY; three crisp tiny silver throwing knives along the diagonal brown leather chest strap; vibrant midnight-violet twin ragged swallowtail scarf tails cleanly separated from the outline; razor-clean twin curved dark-steel crescent daggers with glowing amethyst-violet runes and unbroken silver crescent ring pommels; crisp 1-pixel #28150c dark outline everywhere",
+ "outline": "rule"
+}

@@ -1,0 +1,126 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "assassin_n",
+ "size": [
+  83,
+  94
+ ],
+ "cells": 3271,
+ "colours": 35,
+ "palette": [
+  "#26253e",
+  "#28150c",
+  "#282740",
+  "#2a2941",
+  "#2f2f48",
+  "#313048",
+  "#313148",
+  "#322a47",
+  "#360f6c",
+  "#361c27",
+  "#391d24",
+  "#3a0d74",
+  "#3a1072",
+  "#3a3952",
+  "#3c2229",
+  "#3c3c56",
+  "#3c3c58",
+  "#3d3a56",
+  "#423f56",
+  "#453848",
+  "#492725",
+  "#512d29",
+  "#555467",
+  "#5e5c71",
+  "#602097",
+  "#61372c",
+  "#622297",
+  "#6d23a1",
+  "#76606b",
+  "#7d3d58",
+  "#858493",
+  "#a86553",
+  "#c09286",
+  "#d6aa8b",
+  "#dacbc2"
+ ],
+ "feet": {
+  "middle": 56.5,
+  "row": 93
+ },
+ "anchor": [
+  57.0,
+  94
+ ],
+ "view": "back",
+ "lattice": {
+  "cell": 13.242,
+  "offset": [
+   -7.56,
+   0.74
+  ],
+  "equal": 3260,
+  "cells": 3290,
+  "share": 0.9909
+ },
+ "rulerEqualShare": 0.9909,
+ "heightRows": 92,
+ "masterHeightRows": 93,
+ "solesBelowMasters": -1.0,
+ "ownLattice": {
+  "shift": [
+   1.5,
+   0.0
+  ],
+  "flat": 12685,
+  "flatUnshifted": 12460,
+  "cells": 12928
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 0,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 0,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 20,
+  "bareCells": 8,
+  "lineCellsAdded": 11,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "green",
+ "howZoom": 10,
+ "warnings": [],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/assassin/views/take-n/generated.jpg",
+  "sha256": "42e07bb2623ed4495e7140379f31ef5e4dfc49103bb62a4539a41869b4648d78"
+ },
+ "files": {
+  "sprite": "assassin_n.png",
+  "how": "assassin_n-how.png",
+  "review": "assassin_n-review.png",
+  "grounds": "assassin_n-grounds.png"
+ }
+}

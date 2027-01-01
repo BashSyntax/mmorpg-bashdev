@@ -1,0 +1,131 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "pose",
+ "name": "assassin",
+ "size": [
+  83,
+  95
+ ],
+ "cells": 3289,
+ "colours": 42,
+ "palette": [
+  "#03010e",
+  "#07081d",
+  "#0e030a",
+  "#12122e",
+  "#1f1f37",
+  "#230b0f",
+  "#28150c",
+  "#2a2842",
+  "#323249",
+  "#3a0f6f",
+  "#3a1f22",
+  "#3a5e5c",
+  "#3f0f78",
+  "#3f3d59",
+  "#4d2927",
+  "#5a322c",
+  "#5c5b70",
+  "#68239e",
+  "#706a88",
+  "#762b4e",
+  "#78402f",
+  "#8425be",
+  "#848495",
+  "#89594e",
+  "#9232e0",
+  "#942ce0",
+  "#9631e0",
+  "#9d9daa",
+  "#a37c70",
+  "#aeaeb9",
+  "#b038ef",
+  "#b16154",
+  "#ca48fb",
+  "#cacacc",
+  "#d4b5e8",
+  "#d6735a",
+  "#e7dbd8",
+  "#ec8363",
+  "#fcfafc",
+  "#fd9d6c",
+  "#feb977",
+  "#ffe4ff"
+ ],
+ "feet": {
+  "middle": 25.5,
+  "row": 94
+ },
+ "anchor": [
+  26.0,
+  95
+ ],
+ "change": "cleanly sharpen and hand-polish every interior pixel of this exact 83x95 Eclipse Night-Phantom Assassin sprite in place without changing its size, height (95 pixels), pose, head position, or foot position: crisp glowing bright amethyst-violet eyes with dark pupils, sharp dark eyebrows, and crisp 1-pixel white shines; clean dark midnight-plum half-mask with subtle silver crescent embroidery and crisp silver eclipse collar clasp; crisp short spiky dark charcoal-indigo hair with sharp pale moon-silver bang streak; crisp antique-silver left shoulder guard on viewer's right ONLY; three crisp tiny silver throwing knives along the diagonal brown leather chest strap; vibrant midnight-violet twin ragged swallowtail scarf tails cleanly separated from the outline; razor-clean twin curved dark-steel crescent daggers with glowing amethyst-violet runes and unbroken silver crescent ring pommels; crisp 1-pixel #28150c dark outline everywhere",
+ "masterAt": [
+  0,
+  0
+ ],
+ "lattice": {
+  "cell": 10.0,
+  "offset": [
+   -0.5,
+   -0.0
+  ],
+  "equal": 3032,
+  "cells": 3284,
+  "share": 0.9233
+ },
+ "taken": {
+  "how": "the differing groups of 10 cells or more",
+  "smallest": 10,
+  "pictureEqual": 3063,
+  "cellsTaken": 169,
+  "groupCellsInside": 169,
+  "newCells": 5,
+  "cellsEmptied": 1
+ },
+ "masterCellsKept": 3120,
+ "masterCells": 3284,
+ "masterKeptShare": 0.9501,
+ "newColours": 4,
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 0,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 1,
+  "bareCells": 2,
+  "lineCellsAdded": 2,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/assassin/polish-se-take1/generated.jpg",
+  "sha256": "b5d8d2696936c98606acfad65c91a1b9d093191bf449dbfe2aa683e81d63504d"
+ },
+ "files": {
+  "sprite": "assassin.png",
+  "review": "assassin-review.png"
+ }
+}

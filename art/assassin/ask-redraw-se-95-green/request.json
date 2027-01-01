@@ -1,0 +1,50 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "redraw",
+ "key": "green",
+ "cell": 8,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  2,
+  30
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "3533d0654a2912f7ac5fd7d0374d46683b156d538ef6137d1af2dbb767a2478d",
+  "size": [
+   81,
+   94
+  ]
+ },
+ "references": [
+  "reference.png",
+  "design.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --reference design.png --size 1536x1024 --out-dir <take>; then pixel_look.py redraw --image <take>/generated.png --request <this folder>",
+ "subject": "a male Eclipse Night-Phantom Assassin with short spiky windswept dark charcoal-indigo anime hair and a sharp pale moon-silver bang streak (NO hood, NO hat, NO long hair), fierce glowing amethyst-violet eyes with sharp dark eyebrows, dark midnight-plum cloth half-mask with subtle silver crescent embroidery and a round silver eclipse collar clasp, fitted charcoal-indigo tactical leather brigandine vest with silver buckles and diagonal leather chest strap holding three tiny silver throwing knives, full dark charcoal long sleeves under wrapped leather forearm bracers and fingerless gloves, a SINGLE asymmetric silver-edged shoulder guard on his left shoulder (viewer's right ONLY), iconic vibrant midnight-violet swallowtail scarf with TWO ragged violet tails flowing cleanly to the viewer's left (never a full cape), brown leather utility belt with side pouches and thigh straps, strapped dark brown leather boots, and TWO curved dark steel crescent daggers with subtle amethyst-violet runes and silver crescent ring pommels (viewer's left hand holds dagger low pointing left, viewer's right hand holds dagger raised in reverse-grip pointing down-right; strictly two daggers total)",
+ "sameHeight": true,
+ "ruler": {
+  "finish": "hibit",
+  "colors": 16,
+  "size": [
+   81,
+   94
+  ],
+  "colours": 17,
+  "targetHeight": 95,
+  "heightAsked": 95,
+  "heightMade": 94,
+  "lowered": []
+ },
+ "line": "#28150c",
+ "design": {
+  "path": "/Users/bash/game-dev/mmorpg/art/assassin/reference/uploaded_assassin_rgba.png",
+  "sha256": "64e80dfd5fb00bdc9136d9df1652f4c03f86d0205fd25a28f227ee3a1f8a0125"
+ },
+ "outline": "rule"
+}

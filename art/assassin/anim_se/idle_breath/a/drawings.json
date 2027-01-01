@@ -1,0 +1,42 @@
+{
+  "schema": "generate2dsprite.painted_drawings.v1",
+  "sheet": "a",
+  "kind": "fit",
+  "marks": {},
+  "dyes": {},
+  "drawings": {
+    "a1": {
+      "file": "a1.png",
+      "link": null,
+      "dx": -42,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        83,
+        94
+      ]
+    },
+    "a2": {
+      "file": "a2.png",
+      "link": "a1",
+      "dx": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        81,
+        94
+      ]
+    },
+    "a3": {
+      "file": "a3.png",
+      "link": "a2",
+      "dx": 0,
+      "y": 0,
+      "placed": "feet",
+      "size": [
+        82,
+        93
+      ]
+    }
+  }
+}

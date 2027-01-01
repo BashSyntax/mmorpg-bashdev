@@ -1,0 +1,127 @@
+{
+ "schema": "generate2dsprite.pixel_look.v2",
+ "tool": "pixel_look",
+ "kind": "view",
+ "name": "assassin_s",
+ "size": [
+  84,
+  95
+ ],
+ "cells": 3311,
+ "colours": 34,
+ "palette": [
+  "#26253e",
+  "#28150c",
+  "#282740",
+  "#2a2941",
+  "#2f2f48",
+  "#313048",
+  "#313148",
+  "#322a47",
+  "#360f6c",
+  "#361c27",
+  "#391d24",
+  "#3a0d74",
+  "#3a1072",
+  "#3a3952",
+  "#3c2229",
+  "#3c3c56",
+  "#3c3c58",
+  "#3d3a56",
+  "#423f56",
+  "#492725",
+  "#512d29",
+  "#555467",
+  "#5e5c71",
+  "#602097",
+  "#61372c",
+  "#622297",
+  "#6d23a1",
+  "#76606b",
+  "#7d3d58",
+  "#858493",
+  "#a86553",
+  "#c09286",
+  "#d6aa8b",
+  "#dacbc2"
+ ],
+ "feet": {
+  "middle": 45.0,
+  "row": 94
+ },
+ "anchor": [
+  45.5,
+  95
+ ],
+ "view": "front",
+ "lattice": {
+  "cell": 13.242,
+  "offset": [
+   -7.56,
+   0.74
+  ],
+  "equal": 3261,
+  "cells": 3290,
+  "share": 0.9912
+ },
+ "rulerEqualShare": 0.9912,
+ "heightRows": 95,
+ "masterHeightRows": 93,
+ "solesBelowMasters": 0.0,
+ "ownLattice": {
+  "shift": [
+   1.0,
+   0.0
+  ],
+  "flat": 12655,
+  "flatUnshifted": 12556,
+  "cells": 12928
+ },
+ "edge": {
+  "keyMixed": {
+   "removed": 0,
+   "darkened": 0
+  },
+  "keyTinted": 0,
+  "keyNear": 0,
+  "keyHoles": 0,
+  "keyInked": 0,
+  "keySpill": {
+   "removed": 0,
+   "recoloured": 0
+  },
+  "islandCells": 0
+ },
+ "newColours": 0,
+ "outline": {
+  "line": [
+   40,
+   21,
+   12
+  ],
+  "specks": 17,
+  "bareCells": 6,
+  "lineCellsAdded": 6,
+  "closed": true,
+  "offset": [
+   0,
+   0
+  ],
+  "mode": "rule"
+ },
+ "key": "green",
+ "howZoom": 10,
+ "warnings": [
+  "the new view's body is 95 rows tall, the master's 93: it is not the same height; generate again"
+ ],
+ "source": {
+  "image": "/Users/bash/game-dev/mmorpg/art/assassin/views/take-s/generated.jpg",
+  "sha256": "8a2f5fc007ab9db4b4d325a9d3214c7868e5df793db6f97249952843639baac3"
+ },
+ "files": {
+  "sprite": "assassin_s.png",
+  "how": "assassin_s-how.png",
+  "review": "assassin_s-review.png",
+  "grounds": "assassin_s-grounds.png"
+ }
+}

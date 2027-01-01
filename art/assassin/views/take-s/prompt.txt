@@ -1,0 +1,13 @@
+Create exactly ONE wide landscape image (3:2), the same size and layout as the attached image.
+
+One image is attached: on its left half stands a pixel-art game sprite on a flat green (#00FF00) background, shown enlarged. Every square of 8 px in it is one pixel of the sprite. The right half is empty.
+
+Reproduce the attached image: the same figure on the left, at exactly the same size and in the same place, the same pixel art on the same coarse, regular square pixel grid, one flat colour per pixel, hard edges, the same dark outline one pixel wide, the same colours.
+
+THE ONLY CHANGE: in the empty right half, add a SECOND figure: the SAME character seen from the front, standing upright, facing the viewer.
+
+The second figure is drawn by the same pixel artist on the same pixel grid, with pixels exactly as large as the first figure's. It is exactly as tall as the first figure: its highest point and the soles of its feet are on the same two horizontal lines as the first figure's. It has the same head size, the same body and legs, the same colours, the same kind of outline and the same kind of shading. It is not taller, not thinner and not more detailed than the first figure.
+
+In this view: facing straight forward toward the viewer at the EXACT same 95-pixel height, 69-pixel eye line, 40-pixel belt height, and compact head width as the first figure. clean tailored dark midnight-plum cloth half-mask with subtle silver crescent embroidery and round silver eclipse collar clasp; NO harsh dark horizontal bar under the mask or chin; fierce glowing amethyst-violet eyes and sharp dark eyebrows with the pale moon-silver bang streak cleanly visible. single antique-silver shoulder guard on his left shoulder (viewer's right ONLY), diagonal brown leather chest strap with three tiny silver throwing knives, brown utility belt pouches and thigh straps, cuffed strapped brown leather boots planted symmetrically. two slim ragged midnight-violet swallowtail scarf tails drifting lightly behind his right shoulder (viewer's left), never ballooning into a wide cape. strictly two curved dark-steel crescent daggers with amethyst-violet runes and silver crescent ring pommels: viewer's left hand holds one dagger low and angled out-left, viewer's right hand holds the second dagger raised in sharp reverse-grip.
+
+The two figures stand well apart and do not touch. The background stays the same flat pure green (#00FF00) everywhere, with no shadow, no floor, no text and nothing else in the picture.

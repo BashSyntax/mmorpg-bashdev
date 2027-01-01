@@ -1,0 +1,32 @@
+{
+ "schema": "generate2dsprite.pixel_look_request.v1",
+ "tool": "pixel_look",
+ "kind": "cast",
+ "key": "green",
+ "cell": 8,
+ "canvas": [
+  1536,
+  1024
+ ],
+ "masterAt": [
+  2,
+  28
+ ],
+ "master": {
+  "file": "master.png",
+  "sha256": "06e911d343aeb657c25ca6668c3bbe8ecb84020f4b4ad798d6529dab9d6c9a5e",
+  "size": [
+   75,
+   96
+  ]
+ },
+ "references": [
+  "reference.png",
+  "/Users/bash/game-dev/mmorpg/art/assassin/reference/assassin_pixel_design_ref.png"
+ ],
+ "size": "1536x1024",
+ "next": "route_media.py image --prompt-file prompt.txt --reference reference.png --reference /Users/bash/game-dev/mmorpg/art/assassin/reference/assassin_pixel_design_ref.png --size 1536x1024 --out-dir <take>; then pixel_look.py cast --image <take>/generated.png --request <this folder>",
+ "subject": "the exact male Eclipse Night-Phantom Assassin from the SECOND image: short spiky windswept dark charcoal-indigo anime hair with sharp pale moon-silver bang streak (NO long hair, NO hood, NO hat), fierce glowing bright amethyst-violet eyes with dark pupils and white shines, dark midnight-plum cloth half-mask with silver crescent embroidery and silver eclipse collar clasp, fitted charcoal-indigo leather brigandine vest with diagonal brown leather chest strap holding three tiny silver throwing knives, full dark charcoal long sleeves under wrapped leather forearm bracers and fingerless gloves (NO bare arms), a SINGLE antique-silver shoulder guard on viewer's RIGHT shoulder ONLY, vibrant midnight-violet swallowtail scarf with TWO ragged violet tails trailing neatly to the viewer's left (never a full cape), brown leather utility belt with side pouches and thigh straps, cuffed strapped brown leather boots, and TWO dark curved crescent daggers with amethyst-violet runes and silver crescent ring pommels (strictly two daggers total)",
+ "sameHeight": true,
+ "outline": "rule"
+}

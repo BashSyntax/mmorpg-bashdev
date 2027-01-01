@@ -789,14 +789,19 @@ export class CombatSystem {
 
     if (action.type === 'support-bolt') {
       const dir = action.direction.clone().setY(0).normalize();
+      const camYaw = this.engine.cameraController.currentYaw;
+      const bookOrigin = actor.sprite.isFlipStrip
+        ? actor.getClericBookCastWorldPosition(camYaw)
+        : action.origin;
       this.audio.playMagic();
+      this.spawnPixelSparks(bookOrigin, 0xffe985, 5, 3.8);
 
       const projFx = this.createPixelFxProjectileMesh('holy/sunburst', 'support-bolt', 1.35, {
         palette: CLASS_FX_PALETTES.supportHoly,
         fps: 14,
         maxFrames: 14,
       });
-      projFx.mesh.position.copy(action.origin);
+      projFx.mesh.position.copy(bookOrigin);
       this.vfxGroup.add(projFx.mesh);
 
       this.projectiles.push({
@@ -1663,6 +1668,10 @@ export class CombatSystem {
     }
 
     const smitePos = chosenEnemy ? chosenEnemy.position.clone() : targetPos.clone();
+    const camYaw = this.engine.cameraController.currentYaw;
+    if (actor.sprite.isFlipStrip) {
+      this.spawnPixelSparks(actor.getClericBookCastWorldPosition(camYaw), 0xffe985, 7, 4.4);
+    }
     this.audio.playMagic();
     this.audio.playHit(true);
     this.engine.addScreenShake(0.24, 9.5);
@@ -1712,6 +1721,10 @@ export class CombatSystem {
     const healRadius = 6.0 * areaMult;
     const healMult = 0.42 * powerMult * (1 + actor.healingPowerPct);
 
+    if (actor.sprite.isFlipStrip) {
+      const camYaw = this.engine.cameraController.currentYaw;
+      this.spawnPixelSparks(actor.getClericBookCastWorldPosition(camYaw), 0xfff3a8, 7, 4.2);
+    }
     this.audio.playPotion(false);
     this.audio.playLevelUp();
     this.spawnPixelFx('holy/heal-aoe', center.clone().setY(0.08), {
@@ -1759,6 +1772,10 @@ export class CombatSystem {
     const radius = 5.4 * areaMult;
     const center = actor.position.clone();
 
+    if (actor.sprite.isFlipStrip) {
+      const camYaw = this.engine.cameraController.currentYaw;
+      this.spawnPixelSparks(actor.getClericBookCastWorldPosition(camYaw), 0xffe985, 9, 4.8);
+    }
     this.audio.playFinish();
     this.audio.playLevelUp();
     this.engine.addScreenShake(0.36, 8.0);

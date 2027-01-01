@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 2,
+  "provider": "gemini",
+  "kind": "image",
+  "route": "rest",
+  "apiBase": "https://generativelanguage.googleapis.com/v1beta",
+  "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+  "requestedModel": "gemini-3.1-flash-image",
+  "options": {
+    "model": "gemini-3.1-flash-image",
+    "generationConfig": {
+      "responseModalities": [
+        "IMAGE"
+      ],
+      "imageConfig": {
+        "aspectRatio": "3:2",
+        "imageSize": "2K"
+      }
+    }
+  },
+  "promptSha256": "23cca495776a1a419c1e5e519ee3a0a7c86032db750461be63e2a42804e9ea24",
+  "references": [
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/assassin/anim_ne/eclipse_slash/ask-b/1-before.png",
+      "sha256": "7c4dfc28476ca12d54fd7b873e384744251a18266e903e81a8c6c5fdfbb03b59",
+      "size": [
+        1536,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 23857
+    },
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/assassin/anim_ne/eclipse_slash/ask-b/2-after.png",
+      "sha256": "72d9a15787e2431023d8f94a7955066387b5d6a78b824565ec2e26370035f50f",
+      "size": [
+        1536,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 22740
+    },
+    {
+      "path": "/Users/bash/game-dev/mmorpg/art/assassin/anim_ne/eclipse_slash/ask-b/3-sprite.png",
+      "sha256": "b0499b68c24e99d69530e5dc5ca429768531d44cb9bf5cdc9f14d09bb126e83f",
+      "size": [
+        1024,
+        1024
+      ],
+      "mime": "image/png",
+      "bytes": 13223
+    }
+  ],
+  "lastFrame": null,
+  "keyEnv": "GOOGLE_API_KEY or GEMINI_API_KEY",
+  "paidRequests": 1,
+  "automaticPostRetries": 0,
+  "outDir": "/Users/bash/game-dev/mmorpg/art/assassin/anim_ne/eclipse_slash/gen-b",
+  "execution": "execute",
+  "capability": {
+    "verifiedAt": "2026-10-06",
+    "docs": [
+      "https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-image"
+    ],
+    "async": false
+  },
+  "pricing": {
+    "unit": "output_image",
+    "quantity": 1,
+    "qualifiers": {
+      "resolution": "2K"
+    },
+    "inputs": null,
+    "note": "thinking and text tokens are not included; input image tokens are not included"
+  },
+  "fingerprint": "d2f1493f0f6442cbd618a5cb41c864eaadf386fa31d645dbbebf1e43c1f42ee6",
+  "estimate": {
+    "usd": 0.101,
+    "currency": "USD",
+    "basis": "1 output_image x 0.101 = 0.101 USD list price (verified 2026-10-06); excludes tax and rejected attempts; thinking and text tokens are not included; input image tokens are not included",
+    "pricesVersion": "2026-12-27",
+    "items": [
+      {
+        "unit": "output_image",
+        "quantity": 1,
+        "usdEach": 0.101,
+        "usd": 0.101,
+        "source": "https://ai.google.dev/gemini-api/docs/pricing",
+        "verifiedAt": "2026-10-06",
+        "resolution": "2K"
+      }
+    ]
+  },
+  "consent": {
+    "provider": "gemini",
+    "model": "gemini-3.1-flash-image",
+    "calls": 1,
+    "estimateUsd": 0.101,
+    "apiHost": "generativelanguage.googleapis.com"
+  },
+  "status": "done",
+  "clientRequestId": "a8494c155e1a4bc49a94e980d512a31d",
+  "receipt": {
+    "startedAt": "2027-01-01T06:48:46.458Z",
+    "submittedAt": "2027-01-01T06:48:46.460Z",
+    "completedAt": "2027-01-01T06:49:09.439Z",
+    "wallMs": 22981,
+    "providerMs": 22967,
+    "attempt": 1,
+    "purpose": "route_media image",
+    "toolVersion": "generate_media/1.1.3",
+    "outcomeCode": "ok"
+  },
+  "ledger": {
+    "projectDir": "/Users/bash/game-dev/mmorpg",
+    "reservationId": "1ff2624ef84f4db4a756068892bd2897",
+    "status": "done"
+  },
+  "artifact": {
+    "path": "generated.jpg",
+    "bytes": 1134673,
+    "sha256": "e0e77cf9e9fda6afac76210ede89e505bbf307a251d8abe026996e07ff010b51",
+    "size": [
+      2528,
+      1696
+    ],
+    "format": "JPEG",
+    "hasAlphaChannel": false
+  },
+  "returnedModel": "gemini-3.1-flash-image",
+  "providerUsage": {
+    "input_tokens": 2058,
+    "output_tokens": 2410,
+    "total_tokens": 4468
+  }
+}

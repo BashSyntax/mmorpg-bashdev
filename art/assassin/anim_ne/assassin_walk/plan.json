@@ -1,0 +1,119 @@
+{
+  "sprite": "../../views/view-ne/assassin_ne.png",
+  "key": "green",
+  "who": "a compact heroic-chibi male Eclipse Night-Phantom Assassin in 32-bit HD-2D JRPG proportions (about 2.8 heads tall, 94-96 px tall) with short spiky windswept dark charcoal-indigo anime hair and a sharp pale moon-silver bang streak (NO hood, NO hat), fierce glowing amethyst-violet eyes with sharp dark eyebrows, dark midnight-plum cloth half-mask with silver crescent embroidery and a round silver eclipse collar clasp, fitted charcoal-indigo tactical leather brigandine vest with diagonal brown leather chest strap holding three tiny silver throwing knives, full dark charcoal sleeves under wrapped leather forearm bracers and fingerless gloves, a SINGLE antique-silver left shoulder guard, iconic vibrant midnight-violet swallowtail scarf with TWO slim ragged violet tails (never ballooning into a full cape), brown leather utility belt with side pouches and thigh straps, cuffed strapped dark brown leather boots, and TWO dark curved crescent daggers etched with subtle amethyst-violet runes and silver crescent ring pommels (strictly two daggers total)",
+  "view": "3/4 rear top-down JRPG back-right view, facing AWAY AND RIGHT (NE)",
+  "limbs": "two nimble arms in wrapped leather bracers holding strictly TWO dark curved amethyst-runed crescent daggers poised steadily at combat readiness (both hands hold one curved amethyst-runed crescent dagger cleanly out to each side (strictly two daggers total)), and two athletic legs in cuffed strapped leather boots: {near right boot} (CYAN) and {far left boot} (RED)",
+  "keep": "NIMBLE POISED STEALTH-STRIDE WALK \u2014 controlled athletic upright-to-slight-poise torso (NEVER hunched over awkwardly, NEVER a goofy wide sprint!), ZERO airborne frames (at least one boot stays firmly grounded on the floor line in EVERY drawing), exact 87x96 proportions, back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right, antique-silver shoulder guard on the upper shoulder, crossed brown back straps and brown utility belt cleanly visible below the slim scarf, strictly TWO dark curved amethyst-runed crescent daggers held poised and steady (never flailing or vanishing), TWO slim ragged midnight-violet swallowtail scarf tails flowing fluidly trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape), NO floating particles",
+  "measure": [
+    25,
+    0,
+    61,
+    35
+  ],
+  "marks": {
+    "near right boot": {
+      "area": [
+        [
+          23,
+          72
+        ],
+        [
+          39,
+          72
+        ],
+        [
+          39,
+          96
+        ],
+        [
+          23,
+          96
+        ]
+      ],
+      "colors": [
+        "#361c27",
+        "#391d24",
+        "#492725",
+        "#512d29",
+        "#61372c",
+        "#a86553"
+      ],
+      "signal": "cyan"
+    },
+    "far left boot": {
+      "area": [
+        [
+          49,
+          72
+        ],
+        [
+          67,
+          72
+        ],
+        [
+          67,
+          96
+        ],
+        [
+          49,
+          96
+        ]
+      ],
+      "colors": [
+        "#361c27",
+        "#391d24",
+        "#492725",
+        "#512d29",
+        "#61372c",
+        "#a86553"
+      ],
+      "signal": "red"
+    }
+  },
+  "moves": {
+    "assassin_walk": {
+      "what": "one nimble, poised stealth-stride walking half-cycle facing BACK-RIGHT away from the viewer (controlled athletic upright-to-slight-poise posture, crisp alternating grounded boot steps with zero airborne frames, steady dual crescent daggers, and fluid secondary flow on the twin swallowtail scarf tails)",
+      "loop": true,
+      "legs": [
+        "far left boot",
+        "near right boot"
+      ],
+      "beat": 6,
+      "ticks": [
+        5,
+        7
+      ],
+      "room": [
+        108,
+        108
+      ],
+      "order": "a1 a2 a3 s1 s2 s3",
+      "events": {
+        "step_r": "a1",
+        "step_l": "s1"
+      },
+      "keys": [
+        "POISED STEALTH CONTACT: striding crisply facing BACK-RIGHT away from the viewer with a controlled agile upright-to-slight-poise torso (NOT hunched over), {near right boot} steps cleanly FORWARD planting its sole solidly flat on the ground line while {far left boot} trails a neat athletic stride BEHIND with its toe still touching the ground line (ZERO airborne frame); both hands hold his two dark curved amethyst-runed crescent daggers poised and steady at combat readiness, the two slim ragged midnight-violet swallowtail scarf tails stream fluidly back trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape), and back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right stay sharp and focused",
+        "AGILE PASSING (+2 PX LIFT): smooth passing beat facing BACK-RIGHT away from the viewer with controlled upright-athletic spine and head/shoulders rising cleanly 2 pixels; {near right boot} stands planted solidly flat on the ground line directly under his hips carrying his weight, while {far left boot} bends smoothly low passing neatly beside the planted ankle just 2 to 3 pixels above the floor (controlled agile step, NOT a goofy high kick); both hands keep his two curved amethyst-runed crescent daggers balanced and steady, the two ragged midnight-violet swallowtail scarf tails whip softly in rhythm trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape), and back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right stay sharp",
+        "GROUNDED PUSH-OFF: athletic grounded push-off facing BACK-RIGHT away from the viewer with controlled poised spine (NOT bent forward), {near right boot} extends smoothly BACKWARD pushing off the ball of the boot still grounded on the floor line while {far left boot} reaches briskly FORWARD just 1 to 2 pixels above landing (ZERO airborne leap); both hands poise the two curved amethyst-runed crescent daggers steadily with slight natural combat counterbalance, the two slim ragged midnight-violet swallowtail scarf tails trail fluidly trailing cleanly down and to the viewer's left across the upper back (slim swallowtail ribbons, NOT a wide cape), and back and right-side profile of short spiky dark charcoal-indigo hair (NO hood, NO hat) with slight glimpse of cheek/ear/dark plum half-mask on viewer's right stay locked ahead"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "assassin_walk"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "s": {
+      "swap": [
+        "a1",
+        "a2",
+        "a3"
+      ],
+      "say": "{near right boot} and {far left boot} exchange places completely for the opposite half-stride while keeping the exact same nimble poised upright-athletic stealth posture, steady twin crescent daggers, and flowing midnight-violet swallowtail scarf"
+    }
+  }
+}

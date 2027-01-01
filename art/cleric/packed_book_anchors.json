@@ -1,0 +1,314 @@
+{
+  "S": {
+    "offsetRight": 0.0,
+    "offsetUp": 0.29,
+    "depthBias": 0.14,
+    "attackFrames": [
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.325
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.29
+      }
+    ]
+  },
+  "SW": {
+    "offsetRight": -0.09,
+    "offsetUp": 0.28,
+    "depthBias": 0.14,
+    "attackFrames": [
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.095,
+        "offsetUp": 0.345
+      },
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.09,
+        "offsetUp": 0.28
+      }
+    ]
+  },
+  "W": {
+    "offsetRight": -0.12,
+    "offsetUp": 0.28,
+    "depthBias": 0.14,
+    "attackFrames": [
+      {
+        "offsetRight": -0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.14,
+        "offsetUp": 0.37
+      },
+      {
+        "offsetRight": -0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.185,
+        "offsetUp": 0.365
+      },
+      {
+        "offsetRight": -0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": -0.12,
+        "offsetUp": 0.28
+      }
+    ]
+  },
+  "NW": {
+    "offsetRight": -0.08,
+    "offsetUp": 0.3,
+    "depthBias": 0.1,
+    "attackFrames": [
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": -0.095,
+        "offsetUp": 0.415
+      },
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": -0.105,
+        "offsetUp": 0.4
+      },
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.3
+      }
+    ]
+  },
+  "N": {
+    "offsetRight": 0.0,
+    "offsetUp": 0.46,
+    "depthBias": 0.08,
+    "attackFrames": [
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.46
+      },
+      {
+        "offsetRight": -0.08,
+        "offsetUp": 0.35
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.46
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.46
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.46
+      },
+      {
+        "offsetRight": 0.007,
+        "offsetUp": 0.598
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.46
+      },
+      {
+        "offsetRight": 0.0,
+        "offsetUp": 0.46
+      }
+    ]
+  },
+  "NE": {
+    "offsetRight": 0.08,
+    "offsetUp": 0.3,
+    "depthBias": 0.1,
+    "attackFrames": [
+      {
+        "offsetRight": 0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": 0.095,
+        "offsetUp": 0.415
+      },
+      {
+        "offsetRight": 0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": 0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": 0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": 0.105,
+        "offsetUp": 0.4
+      },
+      {
+        "offsetRight": 0.08,
+        "offsetUp": 0.3
+      },
+      {
+        "offsetRight": 0.08,
+        "offsetUp": 0.3
+      }
+    ]
+  },
+  "E": {
+    "offsetRight": 0.12,
+    "offsetUp": 0.28,
+    "depthBias": 0.14,
+    "attackFrames": [
+      {
+        "offsetRight": 0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.14,
+        "offsetUp": 0.37
+      },
+      {
+        "offsetRight": 0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.185,
+        "offsetUp": 0.365
+      },
+      {
+        "offsetRight": 0.12,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.12,
+        "offsetUp": 0.28
+      }
+    ]
+  },
+  "SE": {
+    "offsetRight": 0.09,
+    "offsetUp": 0.28,
+    "depthBias": 0.14,
+    "attackFrames": [
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.095,
+        "offsetUp": 0.345
+      },
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      },
+      {
+        "offsetRight": 0.09,
+        "offsetUp": 0.28
+      }
+    ]
+  }
+}

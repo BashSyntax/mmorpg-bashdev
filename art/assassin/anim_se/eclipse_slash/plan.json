@@ -1,0 +1,61 @@
+{
+  "sprite": "../../views/view-se/assassin_se.png",
+  "key": "green",
+  "loose": true,
+  "who": "a compact heroic-chibi male Eclipse Night-Phantom Assassin in 32-bit HD-2D JRPG proportions (about 2.8 heads tall, 94-96 px tall) with short spiky windswept dark charcoal-indigo anime hair and a sharp pale moon-silver bang streak (NO hood, NO hat), fierce glowing amethyst-violet eyes with sharp dark eyebrows, dark midnight-plum cloth half-mask with silver crescent embroidery and a round silver eclipse collar clasp, fitted charcoal-indigo tactical leather brigandine vest with diagonal brown leather chest strap holding three tiny silver throwing knives, full dark charcoal sleeves under wrapped leather forearm bracers and fingerless gloves, a SINGLE antique-silver left shoulder guard, iconic vibrant midnight-violet swallowtail scarf with TWO slim ragged violet tails (never ballooning into a full cape), brown leather utility belt with side pouches and thigh straps, cuffed strapped dark brown leather boots, and TWO dark curved crescent daggers etched with subtle amethyst-violet runes and silver crescent ring pommels (strictly two daggers total)",
+  "view": "3/4 slanted top-down JRPG front-right view, clearly facing FRONT-RIGHT (SE)",
+  "limbs": "two agile arms in dark charcoal sleeves and wrapped brown leather bracers gripping strictly TWO dark curved amethyst-runed crescent daggers (never extra blades or extra hands), and two athletic legs in cuffed strapped brown leather boots planted solidly on the ground line",
+  "keep": "exact 83x95 proportions (compact 2.8-heads-tall heroic-chibi build, do NOT stretch legs), fierce glowing open amethyst-violet eyes (NO blinking), pale moon-silver bang streak, and tailored dark plum half-mask with silver crescent embroidery, single antique-silver left shoulder guard on viewer's right ONLY, strictly TWO dark curved amethyst-runed crescent daggers with silver crescent ring pommels (never 3 daggers!), TWO slim ragged midnight-violet swallowtail scarf tails flowing dynamically; all eclipse crescent slash arcs and blade glints are painted strictly as CRISP SOLID OPAQUE 1x PIXELS (pure moon-white #f4f2ff core, vivid bright amethyst #c864ff highlight, deep eclipse-violet #9432f0 trail \u2014 ZERO blurry glow or semi-transparent haze!) and stay well inside the canvas with generous edge margin",
+  "measure": [
+    26,
+    0,
+    66,
+    35
+  ],
+  "moves": {
+    "eclipse_slash": {
+      "what": "one razor-sharp twin-dagger Eclipse Cross-Slash aimed forward toward the FRONT-RIGHT (viewer's right): poised ready stance, agile coil pulling both crescent daggers back as the violet scarf whips behind, peak telegraph hold with sharp moon-silver & amethyst glint along both blades, explosive forward twin amethyst-violet and moon-silver crescent cross-slash arc bursting along the cut, controlled agile follow-through with fading violet-silver trails, and crisp recovery back to guard",
+      "room": [
+        136,
+        128
+      ],
+      "order": "a1:4 b1:4 a2:5 a3:9 a4:8 b2:6 a5:5 a6:4",
+      "events": {
+        "hit": "a4",
+        "release": "a4"
+      },
+      "keys": [
+        "POISED DUAL-DAGGER READY: braced low and sharp on both grounded brown boots facing FRONT-RIGHT, tightening his grip on both curved amethyst-runed crescent daggers as he begins shifting weight onto his rear foot, twin midnight-violet swallowtail scarf tails lifting slightly behind, fierce glowing open amethyst-violet eyes (NO blinking), pale moon-silver bang streak, and tailored dark plum half-mask with silver crescent embroidery locked onto his target",
+        "AGILE COIL WIND-UP: taking a nimble half-step coil on grounded boots facing FRONT-RIGHT, twisting his shoulders to draw BOTH curved crescent daggers tightly back near his ribs/shoulders while the two slim ragged midnight-violet swallowtail scarf tails whip dynamically back to the viewer's left, faint crisp moon-silver pixel glints sparking along the curved steel edges",
+        "PEAK TELEGRAPH CHARGE HOLD: at razor-tight coiled anticipation on firmly grounded boots facing FRONT-RIGHT, both arms pulled back to peak spring-loaded tension holding strictly TWO curved crescent daggers with vivid CRISP SOLID OPAQUE moon-silver white (#f4f2ff) and bright amethyst-violet (#c864ff) glint streaks flaring cleanly along both blade curves (contained on and tightly around the blades, zero blurry haze), twin ragged violet scarf tails streaming taut behind, fierce glowing open amethyst-violet eyes (NO blinking), pale moon-silver bang streak, and tailored dark plum half-mask with silver crescent embroidery intense and focused",
+        "EXPLOSIVE TWIN CRESCENT CROSS-SLASH (HIT / RELEASE FRAME): lunging decisively forward toward the FRONT-RIGHT (viewer's right) with his lead boot planted solidly forward and rear boot anchored on the ground line, BOTH arms sweeping his twin curved crescent daggers across in a razor-sharp X / twin-crescent slash releasing a bold, crisp SOLID OPAQUE twin amethyst-violet and moon-silver crescent cross-slash arc (vivid moon-white #f4f2ff inner razor edge, bright amethyst #c864ff and eclipse-violet #9432f0 twin curved crescent arcs + 3 to 4 tiny crisp solid violet-white spark pixels \u2014 ZERO blurry glow, cleanly inside the frame with generous margin!), midnight-violet swallowtail scarf whipping dramatically behind, fierce glowing open amethyst-violet eyes (NO blinking), pale moon-silver bang streak, and tailored dark plum half-mask with silver crescent embroidery fierce",
+        "AGILE FOLLOW-THROUGH: balanced forward follow-through on both grounded brown boots facing FRONT-RIGHT right after the twin slash, both arms extended cleanly at the end of the cross-cut holding strictly TWO curved crescent daggers while the big crescent arc dissipates leaving only 4 to 5 crisp solid fading amethyst-violet and moon-silver pixel spark trails off the blade tips, twin violet swallowtail scarf tails billowing and starting to settle",
+        "CRISP GUARD RECOVERY: pulling smoothly back upright onto balanced grounded brown boots facing FRONT-RIGHT, returning both curved amethyst-runed crescent daggers cleanly into his poised ready stance (viewer's left hand holds one curved dark amethyst-runed crescent dagger low-left while viewer's right hand holds the second curved crescent dagger raised in sharp reverse-grip), all slash arcs and sparks completely gone, twin midnight-violet swallowtail scarf tails settling neatly to the viewer's left, fierce glowing open amethyst-violet eyes (NO blinking), pale moon-silver bang streak, and tailored dark plum half-mask with silver crescent embroidery calm and ready"
+      ]
+    }
+  },
+  "sheets": {
+    "k": {
+      "keys": "eclipse_slash"
+    },
+    "a": {
+      "fit": "k"
+    },
+    "b": {
+      "between": [
+        {
+          "from": "a1",
+          "to": "a2",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a1, poised ready stance) and AFTER (a2, agile wind-up coil) facing FRONT-RIGHT: both brown boots grounded cleanly while shoulders twist halfway into the coil pulling strictly TWO curved amethyst-runed crescent daggers halfway back, twin ragged midnight-violet swallowtail scarf tails starting to sweep back to the viewer's left, crisp moon-silver edge highlight beginning to show on the blades"
+        },
+        {
+          "from": "a4",
+          "to": "a5",
+          "at": 0.5,
+          "say": "strictly halfway between BEFORE (a4, explosive twin amethyst-violet and moon-silver crescent cross-slash burst) and AFTER (a5, agile follow-through with fading sparks) facing FRONT-RIGHT: both brown boots firmly grounded as arms carry both curved crescent daggers halfway toward follow-through rest, the bold solid crescent cross-slash arc breaking cleanly into two thinner crisp solid amethyst-violet and moon-white residual arc slivers and 4 to 5 tiny crisp pixel sparks, swallowtail scarf streaming and beginning to soften"
+        }
+      ]
+    }
+  }
+}
